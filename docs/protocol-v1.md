@@ -55,7 +55,7 @@ The file messages use the room id as `docId` and are sent directed to the host o
 
 ## Room document
 
-The room document has the room id as its guid. Its `meta` map holds the protocol version, host user id, creation time, keep-alive flag and scope kind (`file`, `files`, `folder` or `workspace`). Its `manifest` map holds one entry per shared path, keyed by a random file id: `path`, `kind` (`text`, `binary` or `dir`), `size`, `readOnly` and `protected`. Paths are relative, use `/`, and never contain `..`, empty segments, control characters or `\:*?"<>|`. A protected entry is a placeholder: guests see the name, its size is 0, and the host never sends its contents. Each text file is its own Yjs document with the file id as its guid and the text in `content`.
+The room document has the room id as its guid. Its `meta` map holds the protocol version, host user id, creation time, keep-alive flag and scope kind (`file`, `files`, `folder` or `workspace`). Its `manifest` map holds one entry per shared path, keyed by a random file id: `path`, `kind` (`text`, `binary` or `dir`), `size`, `readOnly` and `protected`. Paths are relative, use `/`, and never contain `..`, empty segments, control characters or `\:*?"<>|`. A protected entry is a placeholder: guests see the name, its size is 0, and the host never sends its contents. Each text file is its own Yjs document with the file id as its guid and the text in `content`. Its `users` map, added at M7 with the owner's approval, holds credit details keyed by user id: `name` and `email`, which may be null. Each editor writes their own entry. Only the host reads it, to credit contributors in Git, and like the rest of the room document it is end-to-end encrypted.
 
 ## Close codes
 

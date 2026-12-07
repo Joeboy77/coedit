@@ -193,6 +193,11 @@ export class HostFiles implements vscode.Disposable {
     return null;
   }
 
+  uriOfFile(fileId: string): vscode.Uri | null {
+    const entry = this.entryOf(fileId);
+    return entry?.kind === 'text' && !entry.protected ? this.uriOf(entry.path) : null;
+  }
+
   uriOf(path: string): vscode.Uri {
     return vscode.Uri.joinPath(this.options.scope.root, ...path.split('/'));
   }

@@ -1,6 +1,7 @@
 import { initCrypto, type GuestRole } from '@coedit/protocol';
 import * as vscode from 'vscode';
 import { VIEW_IDS } from '../constants.js';
+import type { GitCredit } from '../git/gitCredit.js';
 import type { GitHubLink } from '../identity/githubLink.js';
 import type { ProfileStore } from '../identity/profile.js';
 import type { RedactingLog } from '../log/redactingLog.js';
@@ -235,6 +236,7 @@ export function registerCommands(
   profiles: ProfileStore,
   github: GitHubLink,
   log: RedactingLog,
+  credit: GitCredit,
 ): vscode.Disposable[] {
   const guarded = guardWith(log);
   return [
@@ -275,6 +277,10 @@ export function registerCommands(
     vscode.commands.registerCommand(
       COMMAND_IDS.resumeKeptRoom,
       guarded(() => pickKeptRoom(sessions)),
+    ),
+    vscode.commands.registerCommand(
+      COMMAND_IDS.commitWithCoAuthors,
+      guarded(() => credit.commitWithCoAuthors()),
     ),
     vscode.commands.registerCommand(COMMAND_IDS.leaveSession, () => {
       sessions.end();

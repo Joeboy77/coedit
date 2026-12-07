@@ -4,6 +4,7 @@ import { z } from 'zod';
 export const ROOM_MAPS = {
   meta: 'meta',
   manifest: 'manifest',
+  users: 'users',
 } as const;
 
 const scopeKindSchema = z.enum(['file', 'files', 'folder', 'workspace']);

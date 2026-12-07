@@ -27,6 +27,8 @@ Keep-alive rooms store encrypted state. When `DATABASE_URL` is set to a `postgre
 
 To keep a room running while you are away, run `CoEdit: Keep This Room Alive (On/Off)` while hosting, or set `coedit.keepAliveDefault`. Guests keep editing the files they already have open or that the server stored. When you come back, CoEdit offers to resume, shows what changed with per-file diffs, and writes to your disk only after you approve. `CoEdit: End Session` then asks whether to leave the room running or end it and delete what the server stored.
 
+When you host a Git repository, CoEdit remembers who changed each file. Stage files in Source Control and CoEdit adds a `Co-authored-by` line to the commit message for every collaborator who changed them. Delete any line you do not want. Guests choose the email used for credit with `CoEdit: Edit Profile`. Without one, CoEdit uses their public GitHub email or their GitHub noreply address. Turn this off with `coedit.autoCoAuthors`, or use `CoEdit: Commit with Co-authors` to add the lines on demand.
+
 ## Development
 
 Requires Node 22 and pnpm 9.

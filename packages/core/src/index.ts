@@ -5,6 +5,34 @@ export {
   type SyncMessageType,
   type SyncTransport,
 } from './docRegistry.js';
+export {
+  AttributionLedger,
+  MAX_KNOWN_CLIENTS,
+  UpdateAuthors,
+  type AuthoredMessageType,
+  type Contributor,
+} from './credit/attribution.js';
+export {
+  applyCoAuthors,
+  GITHUB_API_URL,
+  lookupGitHubUser,
+  noreplyEmail,
+  resolveCreditEmail,
+  trailerFor,
+  type CoAuthor,
+  type GitHubUser,
+  type TrailerResult,
+  type TrailerState,
+} from './credit/coAuthors.js';
+export {
+  creditEmailSchema,
+  creditSchema,
+  isCreditEmail,
+  MAX_CREDIT_EMAIL_LENGTH,
+  readCredits,
+  writeCredit,
+  type Credit,
+} from './credit/credits.js';
 export { Emitter, type Listener, type Unsubscribe } from './emitter.js';
 export {
   COMPLETED_MILESTONE,

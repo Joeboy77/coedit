@@ -1,5 +1,6 @@
 import { filePendingStore } from './guest/pendingFiles.js';
 import { fileLeaveStore } from './host/leaveFiles.js';
+import { fileLedgerStore, GitCredit } from './git/gitCredit.js';
 import { initCrypto } from '@coedit/protocol';
 import * as vscode from 'vscode';
 import { DocumentBindings } from './binding/documentBindings.js';
@@ -26,6 +27,7 @@ export interface CoEditApi {
   readonly statusBar: SessionStatusBar;
   readonly profiles: ProfileStore;
   readonly log: RedactingLog;
+  readonly credit: GitCredit;
   setApprovals(prompt: ApprovalPrompt | null): void;
 }
 
@@ -50,6 +52,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
   const bindings = new DocumentBindings(log);
   const profiles = new ProfileStore(context.globalState);
   const github = new GitHubLink(context.globalState);
+  const credit = new GitCredit({
+    store: fileLedgerStore(context.globalStorageUri),
+    fetch: nodeFetch,
+    log,
+  });
   const previews = new MergePreviews();
   const notifications = new NotificationApprovals(previews);
   let approvals: ApprovalPrompt = notifications;
@@ -64,6 +71,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     secrets: context.secrets,
     pendingStore: filePendingStore(context.globalStorageUri),
     leaveStore: fileLeaveStore(context.globalStorageUri),
+    authorship: credit,
     approvals: {
       ask: (request) => approvals.ask(request),
       cancel: (userId) => {
@@ -78,6 +86,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
   const statusBar = new SessionStatusBar(sessions);
   context.subscriptions.push(
     channel,
+    credit,
     previews,
     vscode.workspace.registerFileSystemProvider(COEDIT_SCHEME, fileSystem, {
       isCaseSensitive: true,
@@ -86,7 +95,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     sessions,
     statusBar,
     ...registerSidebar(sessions),
-    ...registerCommands(sessions, profiles, github, log),
+    ...registerCommands(sessions, profiles, github, log, credit),
     vscode.window.registerUriHandler({
       handleUri: async (uri) => {
         const invite = inviteFromUri(uri);
@@ -124,12 +133,18 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
       );
     },
   );
+  void credit.start().catch((error: unknown) => {
+    log.warn(
+      `Git credit is unavailable: ${log.clean(error instanceof Error ? error.message : String(error))}`,
+    );
+  });
   log.info('CoEdit activated');
   return {
     sessions,
     statusBar,
     profiles,
     log,
+    credit,
     setApprovals: (prompt) => {
       approvals = prompt ?? notifications;
     },

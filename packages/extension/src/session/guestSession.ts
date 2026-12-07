@@ -1,10 +1,12 @@
 import {
   Compactor,
   Emitter,
+  isCreditEmail,
   readRoomMeta,
   ROOM_MAPS,
   RoomClientError,
   StoredDocs,
+  writeCredit,
   type RoomMeta,
 } from '@coedit/core';
 import { canEdit, encodeRoomKey, initCrypto, type Role } from '@coedit/protocol';
@@ -36,6 +38,14 @@ interface KeptParts {
   readonly roomDoc: Y.Doc;
   readonly stored: StoredDocs;
   readonly compactor: Compactor;
+}
+
+function publishCredit(roomDoc: Y.Doc, environment: SessionEnvironment): void {
+  const email = environment.creditEmail;
+  writeCredit(roomDoc, environment.userId, {
+    name: environment.displayName,
+    email: email !== null && isCreditEmail(email) ? email : null,
+  });
 }
 
 function isKept(roomDoc: Y.Doc): boolean {
@@ -85,6 +95,9 @@ export class GuestSession implements Session {
     client.onConnectionChange.on(refresh);
     client.onRoleChanged.on((change) => {
       if (change.userId === environment.userId) {
+        if (canEdit(change.role)) {
+          publishCredit(kept.roomDoc, environment);
+        }
         this.refreshLink();
         this.onRoleChanged.emit(change.role);
       }
@@ -146,6 +159,9 @@ export class GuestSession implements Session {
       const meta = readRoomMeta(roomDoc);
       if (meta === null) {
         throw new JoinError('This session is not sharing anything yet.');
+      }
+      if (canEdit(connection.client.role ?? 'viewer')) {
+        publishCredit(roomDoc, environment);
       }
       files = new GuestFiles({
         roomId: invite.roomId,

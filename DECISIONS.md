@@ -330,3 +330,25 @@ Each entry records the date, the decision, the reason and the alternatives consi
 
 - **Decision:** The relay imports the SQLite or Postgres module only when keep-alive storage is configured.
 - **Reason:** The VS Code integration tests bundle the relay. Loading `node:sqlite` at import time would tie every test to the Node version inside VS Code, and a relay without storage should not load either backend.
+
+## 2026-12-07. Credit details travel in the room document (owner)
+
+- **Decision:** Each editor writes `{ name, email }` for their own user id into the room document's `users` map when they join or become an editor. The email is the one they set in CoEdit, or null. It is end-to-end encrypted, so the relay never sees it, but other participants in the room can.
+- **Reason:** The owner chose this over a host-only message. Build spec section 5 already sketches a `users` map, so this is an additive change to protocol v1.
+- **Alternatives:** A directed `credit` message to the host only. Crediting only GitHub-linked guests.
+
+## 2026-12-07. The host attributes edits by the relay-checked sender
+
+- **Decision:** The host credits the sender of every live `doc-update` that changes a file, and remembers the Yjs client ids in it. A `sync-step2` credits the remembered owners of the content it brings, so edits that reach the host through another guest are still credited to their author. Edits returned from keep-alive storage credit their stored senders. The host's own edits are never credited. The ledger maps each file's real path to the people who changed it, with their name, email and GitHub login, and lives in global storage, so the host can commit after the session ends.
+- **Reason:** The relay rejects any envelope whose sender is not the socket's user, so the sender is trustworthy. A `clients` map written by clients, as the build spec sketches, could be filled in by anyone in the room.
+- **Alternatives:** The build spec's `clients` map in the room document.
+
+## 2026-12-07. Co-author trailers follow the staged files
+
+- **Decision:** While `coedit.autoCoAuthors` is on, which is the default, staging files rewrites the CoEdit lines in the commit message box. It adds `Co-authored-by: Name <email>` for everyone who changed a staged file and removes lines CoEdit added for people who no longer apply. It never touches lines the host wrote and never adds an email the message already has, ignoring case. If the host deletes a line CoEdit added, CoEdit does not add it again before the next commit. `CoEdit: Commit with Co-authors` updates the message and starts a commit. The email comes from the guest's CoEdit setting, then their public GitHub email, then `ID+login@users.noreply.github.com`. The last two need one unauthenticated request per login to `api.github.com/users/<login>`, which the owner approved. A guest with no email is skipped with a hint.
+- **Reason:** Build spec 8.8, PRD GT-2 to GT-4 and J5.
+
+## 2026-12-07. Only a new commit clears credit
+
+- **Decision:** When HEAD moves to a commit whose parents include the previous HEAD, CoEdit clears the files that were staged and the files that commit changed. Checkouts, resets and rebases clear nothing.
+- **Reason:** A checkout keeps uncommitted work, and its credit has to stay with it.

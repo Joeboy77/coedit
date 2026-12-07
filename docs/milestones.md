@@ -212,3 +212,32 @@
 - Guests cannot create, rename or delete files while the host is away, because only the host's computer has the disk.
 - A file the host never opened during the session has no stored copy, so guests cannot open it while the host is away.
 - If the host's editor holds unsaved text from before they left, that text counts as the host's version during the merge.
+
+## M7. Git co-author credit (2026-12-07)
+
+**What works**
+
+- The host's CoEdit records who changed each shared file. It uses the relay-checked sender of each edit, so one guest cannot claim another's work. The record survives the session ending and VS Code restarting.
+- When the host stages files in Source Control, the commit message gets one `Co-authored-by: Name <email>` line for each collaborator who changed them. Lines update as files are staged and unstaged. The host can delete any line, and CoEdit will not add it back before the next commit.
+- Guests choose their credit email in `CoEdit: Edit Profile`. Without one, the host uses their public GitHub email or GitHub noreply address. A guest with no email is skipped with a hint.
+- After a commit, credit for the committed files is cleared. Checkouts and resets keep it.
+- Changes on the host's disk, such as a checkout, pull or formatter run, still reach guests, as they have since M4.
+
+**How to see it**
+
+1. Share a folder that is a Git repository, and join from two other windows with different display names and credit emails.
+2. Have each guest change a different file. Wait for the host to save.
+3. In the host window, stage only the first guest's file. The commit message shows that guest's `Co-authored-by` line and not the other's.
+4. Commit. Staging the second guest's file now shows only the second guest.
+
+**Evidence**
+
+| Check | Result |
+|---|---|
+| Unit, property and fuzz tests | 627 passing. They cover credit storage, sender attribution, edits relayed by another guest, the ledger's saved form, the email order with GitHub lookups, and trailer formatting, deduplication and removals |
+| Integration tests in VS Code 1.149 | 26 passing. In a three-person session with a real Git repository, staging one file credits exactly the guest who changed it. The commit carries the trailer, and the ledger then forgets that file but keeps the other |
+
+**Known limits**
+
+- Other participants can read the credit emails in a room.
+- A guest who joined, edited and left before the host restarted VS Code is still credited, because the record keeps their name and email. If they change their email later, the old one is used until they edit again.

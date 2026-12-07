@@ -1,5 +1,5 @@
 import type * as vscode from 'vscode';
-import type { ConnectRelaySocket, Emitter, JoinRequest, RelayApi } from '@coedit/core';
+import type { ConnectRelaySocket, Contributor, Emitter, JoinRequest, RelayApi } from '@coedit/core';
 import type { GuestRole, Role } from '@coedit/protocol';
 import type { DocumentBindings } from '../binding/documentBindings.js';
 import type { SecretStore } from '../identity/deviceKeys.js';
@@ -54,6 +54,10 @@ export interface ApprovalPrompt {
   reviewReturn(review: ReturnReview): Promise<boolean>;
 }
 
+export interface Authorship {
+  record(file: vscode.Uri, people: readonly Contributor[]): Promise<void>;
+}
+
 export interface ReturnReview {
   readonly root: vscode.Uri;
   readonly summary: ReturnSummary;
@@ -67,6 +71,8 @@ export interface SessionEnvironment {
   readonly userId: string;
   readonly token: string;
   readonly displayName: string;
+  readonly creditEmail: string | null;
+  readonly authorship: Authorship;
   readonly api: RelayApi;
   readonly clientVersion: string;
   readonly connect: ConnectRelaySocket;

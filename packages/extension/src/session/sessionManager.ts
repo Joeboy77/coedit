@@ -24,6 +24,7 @@ import { HostSession, type ShareRequest } from './hostSession.js';
 import type { Invite } from './inviteLink.js';
 import type {
   ApprovalPrompt,
+  Authorship,
   Session,
   SessionEnd,
   SessionEnvironment,
@@ -46,6 +47,7 @@ export interface SessionManagerOptions {
   readonly secrets: SecretStore;
   readonly pendingStore: PendingStore;
   readonly leaveStore: LeaveStore;
+  readonly authorship: Authorship;
   readonly approvals: ApprovalPrompt;
   readonly log: RedactingLog;
 }
@@ -214,6 +216,8 @@ export class SessionManager implements vscode.Disposable {
       userId: session.userId,
       token: session.token,
       displayName: profile.displayName,
+      creditEmail: profile.creditEmail,
+      authorship: this.options.authorship,
       api,
       clientVersion: this.options.clientVersion,
       connect: this.options.connect,

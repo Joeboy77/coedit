@@ -142,6 +142,11 @@
         "command": "coedit.resumeKeptRoom",
         "title": "Resume a Kept Room",
         "category": "CoEdit"
+      },
+      {
+        "command": "coedit.commitWithCoAuthors",
+        "title": "Commit with Co-authors",
+        "category": "CoEdit"
       }
     ],
     "menus": {
@@ -283,6 +288,11 @@
           "type": "boolean",
           "default": false,
           "markdownDescription": "Start new rooms with keep-alive on. A kept room stays open when you leave: guests keep editing, the server stores their encrypted changes, and you review them before anything reaches your disk."
+        },
+        "coedit.autoCoAuthors": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "When you stage files that collaborators changed, add `Co-authored-by` lines for them to the commit message. You can delete any line before committing."
         }
       }
     },

@@ -309,10 +309,10 @@ Gate
 **PRD:** GT-2, GT-3, GT-4, GT-6.
 
 Tasks
-- [ ] Attribution ledger mapping Yjs client IDs to users per file.
-- [ ] Built-in Git extension API integration and Co-authored-by trailers without duplicates.
-- [ ] Email resolution order from build spec 8.8.
-- [ ] Ledger reset for committed files.
+- [x] Attribution ledger mapping Yjs client IDs to users per file.
+- [x] Built-in Git extension API integration and Co-authored-by trailers without duplicates.
+- [x] Email resolution order from build spec 8.8.
+- [x] Ledger reset for committed files.
 
 Tests
 - Trailer formatting and deduplication.
@@ -430,7 +430,7 @@ Gate
 | M4 Workspace sharing and protection | Complete on 2026-12-07. File messages added to protocol v1 with owner approval | |
 | M5 Resilience | Complete on 2026-12-07 | v0.1.0 |
 | M6 Keep-alive rooms | Complete on 2026-12-07. Store messages added to protocol v1 with owner approval | |
-| M7 Git co-author credit | Not started | |
+| M7 Git co-author credit | Complete on 2026-12-07. Room document `users` map added to protocol v1 with owner approval | |
 | M8 Run commands and masking | Not started | |
 | M9 Per-user undo | Not started | |
 | M10 Follow, comments, scope, expiry | Not started | v0.5.0 |

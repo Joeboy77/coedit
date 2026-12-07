@@ -16,4 +16,5 @@ export const COMMAND_IDS = {
   unlinkGitHub: 'coedit.unlinkGitHub',
   toggleKeepAlive: 'coedit.toggleKeepAlive',
   resumeKeptRoom: 'coedit.resumeKeptRoom',
+  commitWithCoAuthors: 'coedit.commitWithCoAuthors',
 } as const;

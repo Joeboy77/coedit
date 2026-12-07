@@ -1,11 +1,16 @@
 import {
   Compactor,
   Emitter,
+  readCredits,
   readManifest,
   readRoomMeta,
   StoredDocs,
+  UpdateAuthors,
   writeRoomMeta,
+  type Contributor,
+  type RoomClient,
   type RoomMeta,
+  type Unsubscribe,
 } from '@coedit/core';
 import {
   encodeRoomKey,
@@ -73,12 +78,29 @@ interface HostParts {
   readonly texts: SharedTexts;
   readonly presence: SessionPresence;
   readonly compactor: Compactor;
+  readonly stopAuthors: Unsubscribe;
 }
 
 interface KeptMerge {
   readonly files: MergedFile[];
   readonly updates: number;
   readonly senders: ReadonlySet<string>;
+  readonly fileSenders: ReadonlyMap<string, readonly string[]>;
+}
+
+function contributorOf(
+  roomDoc: Y.Doc,
+  client: Pick<RoomClient, 'profileOf'>,
+  userId: string,
+): Contributor {
+  const credit = readCredits(roomDoc).get(userId);
+  const profile = client.profileOf(userId);
+  return {
+    userId,
+    name: credit?.name ?? profile?.name ?? 'Collaborator',
+    email: credit?.email ?? null,
+    githubLogin: profile?.github?.login ?? null,
+  };
 }
 
 const decoder = new TextDecoder();
@@ -149,6 +171,7 @@ async function mergeKeptFiles(
 ): Promise<KeptMerge> {
   const files: MergedFile[] = [];
   const senders = new Set<string>();
+  const fileSenders = new Map<string, readonly string[]>();
   let updates = 0;
   for (const [fileId, entry] of readManifest(roomDoc)) {
     if (entry.kind !== 'text' || entry.protected) {
@@ -160,6 +183,7 @@ async function mergeKeptFiles(
       continue;
     }
     updates += state.loggedUpdates;
+    fileSenders.set(fileId, state.senders);
     for (const sender of state.senders) {
       senders.add(sender);
     }
@@ -173,7 +197,7 @@ async function mergeKeptFiles(
       }),
     );
   }
-  return { files, updates, senders };
+  return { files, updates, senders, fileSenders };
 }
 
 async function writeMerged(root: vscode.Uri, files: readonly MergedFile[]): Promise<void> {
@@ -207,6 +231,7 @@ export class HostSession implements Session {
   readonly texts: SharedTexts;
   readonly presence: SessionPresence;
   private readonly compactor: Compactor;
+  private readonly stopAuthors: Unsubscribe;
   private readonly stopFollowing: () => void;
   private keepAliveOn = false;
   private checkpointTimer: ReturnType<typeof setTimeout> | null = null;
@@ -223,6 +248,7 @@ export class HostSession implements Session {
     this.texts = parts.texts;
     this.presence = parts.presence;
     this.compactor = parts.compactor;
+    this.stopAuthors = parts.stopAuthors;
     this.stopFollowing = this.status.follow(room.connection.client);
   }
 
@@ -336,7 +362,7 @@ export class HostSession implements Session {
         }
         await writeMerged(scope.root, changed);
       }
-      return await HostSession.assemble(
+      const session = await HostSession.assemble(
         {
           roomId: kept.roomId,
           hostToken: kept.hostToken,
@@ -352,6 +378,15 @@ export class HostSession implements Session {
         environment,
         holder,
       );
+      for (const file of changed) {
+        const people = (merge.fileSenders.get(file.fileId) ?? [])
+          .filter((userId) => userId !== environment.userId)
+          .map((userId) => contributorOf(roomDoc, connection.client, userId));
+        await environment.authorship
+          .record(uriIn(scope.root, file.path), people)
+          .catch(() => undefined);
+      }
+      return session;
     } catch (error) {
       stored.dispose();
       connection.close();
@@ -430,6 +465,24 @@ export class HostSession implements Session {
       throw error;
     }
     await environment.secrets.store(roomKeySecret(roomId), encodeRoomKey(room.key));
+    const authors = new UpdateAuthors(environment.userId);
+    const stopAuthors = connection.client.onMessage.on((message) => {
+      if (
+        (message.type !== 'doc-update' && message.type !== 'sync-step2') ||
+        message.docId === roomId
+      ) {
+        return;
+      }
+      const uri = files.uriOfFile(message.docId);
+      const userIds =
+        uri === null
+          ? []
+          : authors.authorsOf(message.docId, message.type, message.from, message.payload);
+      if (uri !== null && userIds.length > 0) {
+        const people = userIds.map((userId) => contributorOf(roomDoc, connection.client, userId));
+        void environment.authorship.record(uri, people).catch(() => undefined);
+      }
+    });
     const presence = new SessionPresence({
       connection,
       roomId,
@@ -440,7 +493,7 @@ export class HostSession implements Session {
     });
     const session = new HostSession(
       room,
-      { files, texts, presence, compactor },
+      { files, texts, presence, compactor, stopAuthors },
       formatInviteLink({
         serverUrl: environment.serverUrl,
         roomId,
@@ -591,6 +644,7 @@ export class HostSession implements Session {
       this.checkpointTimer = null;
     }
     this.stopFollowing();
+    this.stopAuthors();
     this.status.dispose();
     this.compactor.dispose();
     this.room.stored.dispose();
