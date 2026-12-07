@@ -76,6 +76,8 @@ const CREDENTIALS = {
 
 type Member = readonly [string, Role];
 
+const PROFILE = { name: 'Someone', github: null };
+
 beforeAll(async () => {
   await initCrypto();
   key = generateRoomKey();
@@ -107,7 +109,11 @@ async function connected(
   socket.deliver(
     control('welcome', {
       role,
-      participants: participants.map(([userId, memberRole]) => ({ userId, role: memberRole })),
+      participants: participants.map(([userId, memberRole]) => ({
+        userId,
+        role: memberRole,
+        profile: { name: userId.toUpperCase(), github: null },
+      })),
     }),
   );
   await pending;
@@ -147,6 +153,8 @@ describe('RoomClient connecting', () => {
     expect(client.roleOf('bob')).toBe('host');
     expect(client.roleOf(ME)).toBe('editor');
     expect(client.roleOf('nobody')).toBeNull();
+    expect(client.profileOf('bob')).toEqual({ name: 'BOB', github: null });
+    expect(client.profileOf(ME)).toEqual({ name: 'ALICE', github: null });
   });
 
   it('fails when the relay closes before welcoming', async () => {
@@ -272,7 +280,9 @@ describe('RoomClient receiving', () => {
     const { socket, messages } = await connected();
     socket.deliver(fromPeer({ seq: 9 }));
     socket.deliver(control('participant-left', { userId: 'bob' }));
-    socket.deliver(control('participant-joined', { userId: 'bob', role: 'editor' }));
+    socket.deliver(
+      control('participant-joined', { userId: 'bob', role: 'editor', profile: PROFILE }),
+    );
     socket.deliver(fromPeer({ seq: 1 }));
 
     expect(messages).toHaveLength(2);
@@ -282,24 +292,42 @@ describe('RoomClient receiving', () => {
     ['garbage', () => new Uint8Array([7, 7])],
     [
       'control from a participant',
-      () => control('participant-joined', { userId: 'eve', role: 'editor' }, { from: 'bob' }),
+      () =>
+        control(
+          'participant-joined',
+          { userId: 'eve', role: 'editor', profile: PROFILE },
+          { from: 'bob' },
+        ),
     ],
     [
       'control for someone else',
-      () => control('participant-joined', { userId: 'eve', role: 'editor' }, { to: 'bob' }),
+      () =>
+        control(
+          'participant-joined',
+          { userId: 'eve', role: 'editor', profile: PROFILE },
+          { to: 'bob' },
+        ),
     ],
     [
       'another room',
-      () => control('participant-joined', { userId: 'eve', role: 'editor' }, { roomId: 'other' }),
+      () =>
+        control(
+          'participant-joined',
+          { userId: 'eve', role: 'editor', profile: PROFILE },
+          { roomId: 'other' },
+        ),
     ],
     [
       'a second welcome',
       () =>
-        control('welcome', { role: 'host', participants: [{ userId: 'mallory', role: 'host' }] }),
+        control('welcome', {
+          role: 'host',
+          participants: [{ userId: 'mallory', role: 'host', profile: PROFILE }],
+        }),
     ],
     [
       'a join notice about ourselves',
-      () => control('participant-joined', { userId: ME, role: 'editor' }),
+      () => control('participant-joined', { userId: ME, role: 'editor', profile: PROFILE }),
     ],
     ['a leave notice about a stranger', () => control('participant-left', { userId: 'zed' })],
   ])('drops %s', async (_label, frame) => {
@@ -316,13 +344,24 @@ describe('RoomClient receiving', () => {
     const left: string[] = [];
     client.onParticipantJoined.on((userId) => joined.push(userId));
     client.onParticipantLeft.on((userId) => left.push(userId));
-    socket.deliver(control('participant-joined', { userId: 'carol', role: 'viewer' }));
+    socket.deliver(
+      control('participant-joined', {
+        userId: 'carol',
+        role: 'viewer',
+        profile: {
+          name: 'Carol',
+          github: { login: 'carol', avatarUrl: 'https://a.example.com/c' },
+        },
+      }),
+    );
     socket.deliver(control('participant-left', { userId: 'bob' }));
 
     expect(joined).toEqual(['carol']);
     expect(left).toEqual(['bob']);
     expect([...client.participants]).toEqual(['carol']);
     expect(client.roleOf('carol')).toBe('viewer');
+    expect(client.profileOf('carol')?.github?.login).toBe('carol');
+    expect(client.profileOf('bob')).toBeNull();
   });
 
   it('reports when the connection closes', async () => {
@@ -367,7 +406,10 @@ describe('RoomClient approval and roles', () => {
     expect(waits).toEqual([60_000]);
     expect(scheduler.lastDelay).toBe(60_500);
     socket.deliver(
-      control('welcome', { role: 'viewer', participants: [{ userId: 'bob', role: 'host' }] }),
+      control('welcome', {
+        role: 'viewer',
+        participants: [{ userId: 'bob', role: 'host', profile: PROFILE }],
+      }),
     );
     await pending;
     expect(client.role).toBe('viewer');
@@ -392,7 +434,7 @@ describe('RoomClient approval and roles', () => {
     }
     const request = control('join-request', {
       userId: 'eve',
-      profile: { name: 'Eve', avatarUrl: null, verified: false },
+      profile: { name: 'Eve', github: null },
     });
     const cancel = control('join-cancelled', { userId: 'eve' });
     for (const { socket } of [asHost, asGuest]) {

@@ -112,6 +112,16 @@
         "command": "coedit.editProfile",
         "title": "Edit Profile\u2026",
         "category": "CoEdit"
+      },
+      {
+        "command": "coedit.linkGitHub",
+        "title": "Link GitHub Account (Optional)\u2026",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.unlinkGitHub",
+        "title": "Unlink GitHub Account",
+        "category": "CoEdit"
       }
     ],
     "menus": {

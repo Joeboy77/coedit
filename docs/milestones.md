@@ -85,3 +85,37 @@
 - The status bar shows only the participant count. Reconnecting and offline states arrive with M5.
 - Presence covers the one shared file. Following and visible-range use arrive in M10.
 
+## M3. Identity, invite links, approval and roles
+
+**What works**
+
+- No sign-in is needed. On first use CoEdit asks for a display name and a credit email, both prefilled from Git. Each device gets an Ed25519 key in SecretStorage and signs in to the relay by signing a challenge.
+- "Share with CoEdit" creates a room on the relay and copies an invite link such as `https://relay/j/<room>?i=<invite>#k=<key>`. The key stays in the fragment, so the server never sees it.
+- Opening the link shows a small page that opens VS Code. CoEdit asks before using a server other than the configured one, then waits for the host.
+- The host sees "Ada (not verified) wants to join" with Allow Editing, Allow Viewing and Decline. Nobody gets in without the host.
+- Viewers get a read-only file. The host can change roles or remove people from the Participants view, and removed people cannot rejoin with the same link.
+- "CoEdit: Link GitHub Account" adds a verified badge and avatar, checked by the server.
+- The relay rate limits sign-ins, room creation and join requests, and caps message size and participants.
+- The protocol is frozen as v1 in `docs/protocol-v1.md`.
+
+**How to see it**
+
+1. Run `pnpm build`, then `pnpm --filter @coedit/server dev`.
+2. Start two Extension Development Host windows.
+3. Share a file in the first window and open the copied link in a browser, or paste it into "CoEdit: Join Session from Invite Link…" in the second.
+4. Approve the request in the first window, as an editor or a viewer.
+
+**Evidence**
+
+| Check | Result |
+|---|---|
+| Unit, property and fuzz tests | 424 passing, 96.4% line coverage |
+| Relay tests | Auth with valid, forged, replayed and cross-server signatures. Room lifecycle, approval, roles, removal and rate limits over HTTP and WebSocket |
+| Integration tests in VS Code 1.149 | 13 passing. Approval, decline, removal, viewer read-only and promotion, both directions of editing, and a check that the room key is in no request or log |
+
+**Known limits**
+
+- The second participant in automated tests is a headless client on the same machine. Joining from a second machine through the landing page was not automated.
+- VS Code notifications cannot show images, so the approval prompt shows the name and GitHub login, and the avatar appears in the Participants view.
+- Rooms live in memory on one relay process. Keep-alive storage arrives in M6.
+

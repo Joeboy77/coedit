@@ -31,6 +31,8 @@ beforeAll(async () => {
   await initCrypto();
 });
 
+const ALICE = { name: 'Alice', github: null };
+
 describe('secure envelopes', () => {
   it('delivers the payload to a holder of the room key', () => {
     const key = generateRoomKey();
@@ -82,14 +84,17 @@ describe('secure envelopes', () => {
         roomId: 'room',
         from: SERVER_ID,
         seq: 0,
-        body: { role: 'editor', participants: [{ userId: 'alice', role: 'host' }] },
+        body: {
+          role: 'editor',
+          participants: [{ userId: 'alice', role: 'host', profile: ALICE }],
+        },
       }),
     );
 
     expect(envelope.nonce).toHaveLength(0);
     expect(decodeControlBody('welcome', envelope.body)).toEqual({
       role: 'editor',
-      participants: [{ userId: 'alice', role: 'host' }],
+      participants: [{ userId: 'alice', role: 'host', profile: ALICE }],
     });
   });
 });

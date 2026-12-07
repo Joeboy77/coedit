@@ -63,7 +63,11 @@ export class RelayApi {
     private readonly fetch: HttpFetch,
   ) {}
 
-  async authenticate(keys: DeviceKeyPair, name: string): Promise<RelaySession> {
+  async authenticate(
+    keys: DeviceKeyPair,
+    name: string,
+    githubToken?: string,
+  ): Promise<RelaySession> {
     const { challenge } = await this.call('POST', '/v1/auth/challenge', challengeSchema, null);
     return this.call('POST', '/v1/auth', sessionSchema, null, {
       publicKey: toBase64Url(keys.publicKey),
@@ -72,6 +76,7 @@ export class RelayApi {
         signChallenge(keys.secretKey, authAudience(this.serverUrl), challenge),
       ),
       name,
+      ...(githubToken === undefined ? {} : { githubToken }),
     });
   }
 

@@ -31,8 +31,15 @@ export class ParticipantsView implements vscode.TreeDataProvider<Person>, vscode
       new vscode.ThemeColor(cursorColorId(person.colorIndex)),
     );
     item.contextValue = person.isSelf ? 'coedit.self' : `coedit.participant.${person.role}`;
+    const tooltip = new vscode.MarkdownString();
+    if (person.github !== null) {
+      tooltip.appendMarkdown(`![](${person.github.avatarUrl}|width=48,height=48)\n\n`);
+      tooltip.appendText(`${person.name}, verified as GitHub user ${person.github.login}`);
+    } else {
+      tooltip.appendText(`${person.name}, not verified`);
+    }
+    item.tooltip = tooltip;
     if (!person.isSelf) {
-      item.tooltip = `Jump to ${person.name}`;
       item.command = {
         command: COMMAND_IDS.jumpToParticipant,
         title: 'Jump to Participant',

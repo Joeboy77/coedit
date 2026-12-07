@@ -6,6 +6,7 @@ import {
   SIGNATURE_BYTES,
   userIdFromPublicKey,
   verifyChallenge,
+  type GitHubAccount,
   type Profile,
 } from '@coedit/protocol';
 import { z } from 'zod';
@@ -33,6 +34,7 @@ export const authRequestSchema = z.strictObject({
   challenge: z.string().min(1).max(512),
   signature: z.string().min(1).max(256),
   name: profileSchema.shape.name,
+  githubToken: z.string().min(1).max(512).optional(),
 });
 
 export type AuthRequest = z.infer<typeof authRequestSchema>;
@@ -53,7 +55,8 @@ export interface Identity {
   readonly profile: Profile;
 }
 
-export type AuthFailure = 'invalid_challenge' | 'invalid_key' | 'invalid_signature';
+export type AuthFailure =
+  'invalid_challenge' | 'invalid_key' | 'invalid_signature' | 'invalid_github_token';
 
 export class AuthService {
   private readonly usedChallenges = new Map<string, number>();
@@ -73,7 +76,7 @@ export class AuthService {
     return { challenge, expiresAt };
   }
 
-  authenticate(request: AuthRequest): Session | AuthFailure {
+  authenticate(request: AuthRequest, github: GitHubAccount | null = null): Session | AuthFailure {
     const now = this.now();
     this.forgetExpiredChallenges(now);
     const claims = challengeClaimsSchema.safeParse(
@@ -98,7 +101,7 @@ export class AuthService {
     const expiresAt = now + SESSION_TTL_MS;
     const token = this.signer.sign(SESSION_PURPOSE, {
       sub: userId,
-      profile: { name: request.name, avatarUrl: null, verified: false },
+      profile: { name: request.name, github },
       exp: expiresAt,
     });
     return { token, userId, expiresAt };

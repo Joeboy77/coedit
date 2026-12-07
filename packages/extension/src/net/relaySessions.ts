@@ -17,8 +17,8 @@ export class RelaySessions {
     private readonly now: () => number = Date.now,
   ) {}
 
-  async signIn(serverUrl: string, name: string): Promise<SignedIn> {
-    const cacheKey = `${serverUrl}\n${name}`;
+  async signIn(serverUrl: string, name: string, githubToken?: string): Promise<SignedIn> {
+    const cacheKey = `${serverUrl}\n${name}\n${githubToken ?? ''}`;
     const cached = this.cache.get(cacheKey);
     if (cached !== undefined) {
       const signedIn = await cached.catch(() => null);
@@ -26,7 +26,7 @@ export class RelaySessions {
         return signedIn;
       }
     }
-    const pending = this.fresh(serverUrl, name);
+    const pending = this.fresh(serverUrl, name, githubToken);
     this.cache.set(cacheKey, pending);
     pending.catch(() => {
       if (this.cache.get(cacheKey) === pending) {
@@ -36,9 +36,9 @@ export class RelaySessions {
     return pending;
   }
 
-  private async fresh(serverUrl: string, name: string): Promise<SignedIn> {
+  private async fresh(serverUrl: string, name: string, githubToken?: string): Promise<SignedIn> {
     const api = new RelayApi(serverUrl, this.fetch);
-    const session = await api.authenticate(await this.keys(), name);
+    const session = await api.authenticate(await this.keys(), name, githubToken);
     return { api, session };
   }
 }

@@ -1,4 +1,4 @@
-import type { Role } from '@coedit/protocol';
+import type { GitHubAccount, Role } from '@coedit/protocol';
 import { NAME_LABEL_MS } from './remoteMarks.js';
 
 export type PersonRole = Role;
@@ -11,6 +11,7 @@ export interface Person {
   readonly isSelf: boolean;
   readonly inSharedFile: boolean;
   readonly typing: boolean;
+  readonly github: GitHubAccount | null;
 }
 
 export function isTyping(typingAt: number | null, now: number): boolean {
@@ -21,6 +22,9 @@ export function describePerson(person: Person): string {
   const parts: string[] = [];
   if (person.isSelf) {
     parts.push('you');
+  }
+  if (person.github !== null) {
+    parts.push(`✓ ${person.github.login}`);
   }
   if (person.role !== 'editor') {
     parts.push(person.role);

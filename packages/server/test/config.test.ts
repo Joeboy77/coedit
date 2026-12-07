@@ -13,6 +13,7 @@ describe('loadConfig', () => {
       roomRetentionDays: 30,
       hostGraceSeconds: 300,
       maxRooms: 10_000,
+      githubApiUrl: 'https://api.github.com',
       trustProxy: false,
       extensionId: 'coedit.coedit',
     });

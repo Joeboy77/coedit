@@ -174,3 +174,46 @@ Each entry records the date, the decision, the reason and the alternatives consi
 
 - **Decision:** The name others see comes from the `coedit.displayName` setting, then Git `user.name`, then the system user name. Names are trimmed, whitespace is collapsed, and they are capped at 64 characters.
 - **Reason:** No sign-in is required (D6). The Git name is usually the name people want to be seen by.
+
+## 2026-12-07. Device sign-in by challenge and signature
+
+- **Decision:** `POST /v1/auth/challenge` returns an HMAC-signed challenge that lasts 60 seconds. `POST /v1/auth` takes the device public key and an Ed25519 signature over a fixed context, the server origin and the challenge. Each challenge works once. The user id is derived from the public key, and the session token is HMAC-signed, lasts one hour and carries the user id and profile. The server keeps no account store.
+- **Reason:** Signing over the server origin stops a malicious server named in a forged invite from relaying a real server's challenge to a guest and signing in as them. Signed challenges and tokens need no database while rooms are in memory.
+- **Consequence:** Tokens issued before a restart stop working unless `SERVER_SECRET` is set, and clients sign in again.
+- **Alternatives:** Timestamped signatures without a challenge. Signing only the challenge, which allows the relay attack above.
+
+## 2026-12-07. Rooms, invites and approval on the relay
+
+- **Decision:** Rooms live in memory in a `RoomDirectory`. Host and invite tokens are stored only as SHA-256 hashes and compared in constant time. Invites last seven days by default, at most 50 per room, and can be revoked by id. A guest with an invite waits in a pending state, where every frame is dropped, until the host sends `join-decision`. The server gives up after two minutes. Approved guests rejoin without asking again, and removed guests are banned from the room. Empty rooms are deleted after `HOST_GRACE_SECONDS`.
+- **Reason:** No guest is ever admitted without the host, as D6 requires, and a leaked invite alone gives no access. Revocation by id keeps invite tokens out of URLs that might be logged.
+- **Alternatives:** Revoking by token in the path, as the spec suggested. `PATCH /v1/rooms/:id` is deferred to M6, because keep-alive is its only remaining setting now that approval and anonymous access are not optional.
+
+## 2026-12-07. Roles enforced on both sides
+
+- **Decision:** Roles are `host`, `editor` and `viewer`. The server drops `doc-update` and `sync-step2` from viewers, and clients ignore those from viewers too. A viewer's file is mounted with read-only permissions, which VS Code honours in the editor while remote edits still apply. Only the host may send `join-decision`, `role-set` and `remove`.
+- **Reason:** The server enforces what it can see, and clients do not trust the server alone.
+
+## 2026-12-07. Profiles come from the server
+
+- **Decision:** A profile is a display name plus an optional verified GitHub account. The server sets the profile in the session token, and `welcome` and `participant-joined` carry each participant's profile. The extension shows names and badges from these messages, not from presence.
+- **Reason:** Presence is written by each client, so a participant could claim any name there. The server-issued profile is the one people can trust.
+
+## 2026-12-07. Optional GitHub linking
+
+- **Decision:** "CoEdit: Link GitHub Account" uses VS Code's GitHub authentication with the `read:user` scope. When linked, the extension sends the token with sign-in, and the server calls `GET /user` once to read the login and avatar, then forgets the token. Join requests show "GitHub: login", and the Participants view shows the avatar in its tooltip.
+- **Reason:** D10 makes GitHub optional and limits it to an avatar and a verified badge. Verifying on the server means the badge cannot be forged by a client.
+- **Consequence:** The server makes one outbound call to GitHub per linked sign-in. `GITHUB_API_URL` makes this testable and replaceable.
+
+## 2026-12-07. Invite links and the landing page
+
+- **Decision:** Invite links are `https://<server>/j/<roomId>?i=<inviteToken>#k=<roomKey>`. The landing page has a strict content security policy with a fresh nonce, sends no referrer, clears the address bar with `history.replaceState`, and only builds the `vscode://` link from the fragment. The extension asks for confirmation before using a server other than the configured one. Room keys are kept in SecretStorage while a session is active and deleted when it ends.
+- **Reason:** The room key must never reach the server (non-negotiable), and a link from an unknown server deserves a warning.
+
+## 2026-12-07. Rate limits
+
+- **Decision:** Token buckets in memory: 30 challenges and sign-ins per minute per address, 10 rooms per minute per user and per address, and 20 join requests per minute per user and per address. The bucket table is capped at 100,000 keys. `TRUST_PROXY` makes the relay read `X-Forwarded-For`.
+- **Reason:** These stop abuse without an account system, as D10 moves abuse limits to the server.
+
+## 2026-12-07. Protocol v1 frozen
+
+- **Decision:** The wire protocol is frozen as described in `docs/protocol-v1.md`. Later changes need owner approval.

@@ -10,6 +10,7 @@ const base: Person = {
   isSelf: false,
   inSharedFile: true,
   typing: false,
+  github: null,
 };
 
 describe('describePerson', () => {
@@ -20,6 +21,10 @@ describe('describePerson', () => {
     [{ inSharedFile: false }, 'elsewhere'],
     [{ role: 'host', typing: true }, 'host · in the shared file · typing'],
     [{ role: 'viewer', inSharedFile: false }, 'viewer · elsewhere'],
+    [
+      { github: { login: 'ada-l', avatarUrl: 'https://a.example.com/a' } },
+      '✓ ada-l · in the shared file',
+    ],
   ])('describes %j as %j', (overrides, expected) => {
     expect(describePerson({ ...base, ...overrides })).toBe(expected);
   });

@@ -5,10 +5,12 @@ export {
   credentialSchema,
   decodeControlBody,
   encodeControlBody,
+  githubAccountSchema,
   MAX_TOKEN_LENGTH,
   profileSchema,
   type ControlBody,
   type Credential,
+  type GitHubAccount,
   type Profile,
 } from './control.js';
 export {

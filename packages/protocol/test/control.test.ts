@@ -21,8 +21,15 @@ describe('control bodies', () => {
     const body: ControlBody<'welcome'> = {
       role: 'viewer',
       participants: [
-        { userId: 'alice', role: 'host' },
-        { userId: 'bob', role: 'editor' },
+        { userId: 'alice', role: 'host', profile: { name: 'Alice', github: null } },
+        {
+          userId: 'bob',
+          role: 'editor',
+          profile: {
+            name: 'Bob',
+            github: { login: 'bob-dev', avatarUrl: 'https://avatars.example.com/u/2' },
+          },
+        },
       ],
     };
 
@@ -32,7 +39,10 @@ describe('control bodies', () => {
   it('round-trips a join request with a profile', () => {
     const body = {
       userId: 'guest',
-      profile: { name: 'Ada', avatarUrl: 'https://avatars.example.com/u/1', verified: true },
+      profile: {
+        name: 'Ada',
+        github: { login: 'ada', avatarUrl: 'https://avatars.example.com/u/1' },
+      },
     };
 
     expect(decodeControlBody('join-request', encodeControlBody('join-request', body))).toEqual(
@@ -42,7 +52,11 @@ describe('control bodies', () => {
 
   it('refuses to encode an invalid body', () => {
     expect(() =>
-      encodeControlBody('participant-joined', { userId: 'not valid!', role: 'editor' }),
+      encodeControlBody('participant-joined', {
+        userId: 'not valid!',
+        role: 'editor',
+        profile: { name: 'X', github: null },
+      }),
     ).toThrow();
   });
 
@@ -59,7 +73,19 @@ describe('control bodies', () => {
   ])('rejects a profile with %s', (_label, avatarUrl) => {
     const body = JSON.stringify({
       userId: 'g',
-      profile: { name: 'A', avatarUrl, verified: false },
+      profile: { name: 'A', github: { login: 'a', avatarUrl } },
+    });
+    expect(decodeControlBody('join-request', text.encode(body))).toBeNull();
+  });
+
+  it.each([
+    ['a login with a slash', 'a/b'],
+    ['an empty login', ''],
+    ['a login starting with a dash', '-ada'],
+  ])('rejects a GitHub account with %s', (_label, login) => {
+    const body = JSON.stringify({
+      userId: 'g',
+      profile: { name: 'A', github: { login, avatarUrl: 'https://a.example.com/x' } },
     });
     expect(decodeControlBody('join-request', text.encode(body))).toBeNull();
   });

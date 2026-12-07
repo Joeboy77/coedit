@@ -13,6 +13,7 @@ const configSchema = z.object({
   ROOM_RETENTION_DAYS: positiveInt.default(30),
   HOST_GRACE_SECONDS: positiveInt.default(300),
   MAX_ROOMS: positiveInt.default(10_000),
+  GITHUB_API_URL: z.url({ protocol: /^https?$/ }).default('https://api.github.com'),
   TRUST_PROXY: z.enum(['true', 'false']).default('false'),
   EXTENSION_ID: z
     .string()
@@ -34,6 +35,7 @@ export interface ServerConfig {
   readonly roomRetentionDays: number;
   readonly hostGraceSeconds: number;
   readonly maxRooms: number;
+  readonly githubApiUrl: string;
   readonly trustProxy: boolean;
   readonly extensionId: string;
   readonly serverSecret?: Uint8Array;
@@ -67,6 +69,7 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): S
     roomRetentionDays: values.ROOM_RETENTION_DAYS,
     hostGraceSeconds: values.HOST_GRACE_SECONDS,
     maxRooms: values.MAX_ROOMS,
+    githubApiUrl: values.GITHUB_API_URL,
     trustProxy: values.TRUST_PROXY === 'true',
     extensionId: values.EXTENSION_ID,
     ...(values.SERVER_SECRET === undefined

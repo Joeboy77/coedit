@@ -88,6 +88,7 @@ export class RoomClient {
   readonly onRoleChanged = new Emitter<RoleChange>();
 
   private readonly members = new Map<string, Role>();
+  private readonly profiles = new Map<string, Profile>();
   private ownRole: Role | null = null;
   private readonly lastSeqFrom = new Map<string, number>();
   private socket: RelaySocket | null = null;
@@ -116,6 +117,10 @@ export class RoomClient {
 
   get role(): Role | null {
     return this.ownRole;
+  }
+
+  profileOf(userId: string): Profile | null {
+    return this.profiles.get(userId) ?? null;
   }
 
   roleOf(userId: string): Role | null {
@@ -264,6 +269,7 @@ export class RoomClient {
           return;
         }
         for (const participant of body.participants) {
+          this.profiles.set(participant.userId, participant.profile);
           if (participant.userId !== this.options.userId) {
             this.members.set(participant.userId, participant.role);
           }
@@ -280,6 +286,7 @@ export class RoomClient {
           return;
         }
         this.members.set(body.userId, body.role);
+        this.profiles.set(body.userId, body.profile);
         this.lastSeqFrom.delete(body.userId);
         this.onParticipantJoined.emit(body.userId);
         return;
@@ -335,6 +342,7 @@ export class RoomClient {
           this.drop();
           return;
         }
+        this.profiles.delete(body.userId);
         this.lastSeqFrom.delete(body.userId);
         this.onParticipantLeft.emit(body.userId);
         return;
@@ -380,6 +388,7 @@ export class RoomClient {
     const wasConnecting = this.state === 'connecting';
     this.state = 'closed';
     this.members.clear();
+    this.profiles.clear();
     if (wasConnecting) {
       this.failed?.(new RoomClientError(`Connection closed before joining: ${info.reason}`, info));
     }

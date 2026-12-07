@@ -72,6 +72,16 @@ describe('RelayApi', () => {
     ).toBe(true);
   });
 
+  it('passes a GitHub token only when one is given', async () => {
+    const { api, calls } = fakeServer([
+      [200, { challenge: 'c', expiresAt: 1 }],
+      [200, { token: 't', userId: 'user', expiresAt: 2 }],
+    ]);
+    await api.authenticate(generateDeviceKeyPair(), 'Ada', 'gh-token');
+
+    expect(JSON.parse(calls[1]?.request.body ?? '{}')).toMatchObject({ githubToken: 'gh-token' });
+  });
+
   it('sends the session token for room calls', async () => {
     const { api, calls } = fakeServer([
       [201, room],

@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { Server } from 'node:http';
 import { authAudience, initCrypto } from '@coedit/protocol';
 import { AuthService } from './auth/authService.js';
+import { githubVerifier, type VerifyGitHub } from './auth/github.js';
 import { TokenSigner } from './auth/signedToken.js';
 import type { ServerConfig } from './config.js';
 import { apiRoutes } from './http/apiRoutes.js';
@@ -13,6 +14,7 @@ import { attachRelay } from './relay/webSocketRelay.js';
 import { RoomDirectory } from './rooms/roomDirectory.js';
 
 export const HELLO_TIMEOUT_MS = 10_000;
+export const DEFAULT_GITHUB_API_URL = 'https://api.github.com';
 export const SWEEP_INTERVAL_MS = 60_000;
 
 export const RATE_LIMITS = {
@@ -25,11 +27,12 @@ export type RelayServerConfig = Pick<
   ServerConfig,
   'maxParticipants' | 'maxMessageBytes' | 'publicUrl' | 'trustProxy' | 'extensionId' | 'maxRooms'
 > &
-  Partial<Pick<ServerConfig, 'serverSecret' | 'hostGraceSeconds'>>;
+  Partial<Pick<ServerConfig, 'serverSecret' | 'hostGraceSeconds' | 'githubApiUrl'>>;
 
 export interface RelayTimeouts {
   readonly helloTimeoutMs?: number;
   readonly approvalTimeoutMs?: number;
+  readonly verifyGitHub?: VerifyGitHub;
 }
 
 export interface RelayServer {
@@ -71,6 +74,8 @@ export async function createRelayServer(
   const http = createHttpServer(
     apiRoutes({
       auth,
+      verifyGitHub:
+        timeouts.verifyGitHub ?? githubVerifier(config.githubApiUrl ?? DEFAULT_GITHUB_API_URL),
       directory,
       authLimiter: new RateLimiter(RATE_LIMITS.auth),
       roomLimiter: new RateLimiter(RATE_LIMITS.rooms),

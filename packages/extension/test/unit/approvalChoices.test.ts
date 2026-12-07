@@ -10,11 +10,17 @@ describe('approval choices', () => {
   });
 
   it('show whether the requester is verified', () => {
-    const request = { userId: 'u', profile: { name: 'Ada', avatarUrl: null, verified: false } };
+    const request = { userId: 'u', profile: { name: 'Ada', github: null } };
 
     expect(describeRequest(request)).toBe('Ada (not verified) wants to join your CoEdit session.');
     expect(
-      describeRequest({ ...request, profile: { ...request.profile, verified: true } }),
-    ).toContain('Ada (verified)');
+      describeRequest({
+        ...request,
+        profile: {
+          name: 'Ada',
+          github: { login: 'ada-l', avatarUrl: 'https://a.example.com/a' },
+        },
+      }),
+    ).toContain('Ada (GitHub: ada-l)');
   });
 });

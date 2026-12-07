@@ -1,6 +1,7 @@
 import { initCrypto, type GuestRole } from '@coedit/protocol';
 import * as vscode from 'vscode';
 import { VIEW_IDS } from '../constants.js';
+import type { GitHubLink } from '../identity/githubLink.js';
 import type { ProfileStore } from '../identity/profile.js';
 import type { Person } from '../presence/person.js';
 import { HostSession } from '../session/hostSession.js';
@@ -131,6 +132,7 @@ function guarded(
 export function registerCommands(
   sessions: SessionManager,
   profiles: ProfileStore,
+  github: GitHubLink,
 ): vscode.Disposable[] {
   return [
     vscode.commands.registerCommand(
@@ -173,6 +175,22 @@ export function registerCommands(
     vscode.commands.registerCommand(
       COMMAND_IDS.removeParticipant,
       guarded((item) => removeParticipant(sessions, item)),
+    ),
+    vscode.commands.registerCommand(
+      COMMAND_IDS.linkGitHub,
+      guarded(async () => {
+        const account = await github.link();
+        void vscode.window.showInformationMessage(
+          `CoEdit will show you as verified GitHub user ${account} in sessions you start or join from now on.`,
+        );
+      }),
+    ),
+    vscode.commands.registerCommand(
+      COMMAND_IDS.unlinkGitHub,
+      guarded(async () => {
+        await github.unlink();
+        void vscode.window.showInformationMessage('CoEdit no longer uses your GitHub account.');
+      }),
     ),
     vscode.commands.registerCommand(
       COMMAND_IDS.editProfile,

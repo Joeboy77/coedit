@@ -13,6 +13,8 @@ import { describe, expect, it } from 'vitest';
 import { controlFrame, dataFrame, helloFrame, SECRET_MARKER } from './support/frames.js';
 import { FakePeer, routerFixture, type Client } from './support/routerFixture.js';
 
+const HOST = { name: 'Host', github: null };
+
 function bodyOf<T extends ServerControlType>(
   envelopes: readonly Envelope[],
   type: T,
@@ -45,7 +47,7 @@ describe('RoomRouter host admission', () => {
     expect(host.connection.joined).toBe(true);
     expect(bodyOf(host.peer.envelopes(), 'welcome')).toEqual({
       role: 'host',
-      participants: [{ userId: host.user.userId, role: 'host' }],
+      participants: [{ userId: host.user.userId, role: 'host', profile: HOST }],
     });
   });
 
@@ -122,7 +124,7 @@ describe('RoomRouter guest approval', () => {
     expect(guest.peer.types()).toEqual(['join-pending']);
     expect(bodyOf(host.peer.envelopes(), 'join-request')).toEqual({
       userId: guest.user.userId,
-      profile: { name: 'Ada', avatarUrl: null, verified: false },
+      profile: { name: 'Ada', github: null },
     });
   });
 
@@ -147,13 +149,14 @@ describe('RoomRouter guest approval', () => {
     expect(bodyOf(guest.peer.envelopes(), 'welcome')).toEqual({
       role: 'viewer',
       participants: [
-        { userId: host.user.userId, role: 'host' },
-        { userId: guest.user.userId, role: 'viewer' },
+        { userId: host.user.userId, role: 'host', profile: HOST },
+        { userId: guest.user.userId, role: 'viewer', profile: { name: 'Ada', github: null } },
       ],
     });
     expect(bodyOf(host.peer.envelopes(), 'participant-joined')).toEqual({
       userId: guest.user.userId,
       role: 'viewer',
+      profile: { name: 'Ada', github: null },
     });
   });
 

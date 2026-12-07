@@ -63,6 +63,7 @@ export interface Connection {
 interface Member {
   readonly userId: string;
   readonly peer: Peer;
+  readonly profile: Profile;
   role: Role;
 }
 
@@ -204,7 +205,7 @@ export class RoomRouter {
         return closeWith(peer, 'unauthorized');
       }
       this.rooms.set(roomId, room);
-      const member = this.admit(roomId, room, userId, 'host', peer);
+      const member = this.admit(roomId, room, userId, 'host', peer, identity.profile);
       return { kind: 'joined', roomId, member };
     }
     if (!directory.isValidInvite(roomId, credential.inviteToken)) {
@@ -216,7 +217,7 @@ export class RoomRouter {
     const knownRole = directory.roleOf(roomId, userId);
     if (knownRole !== null && knownRole !== 'host') {
       this.rooms.set(roomId, room);
-      const member = this.admit(roomId, room, userId, knownRole, peer);
+      const member = this.admit(roomId, room, userId, knownRole, peer, identity.profile);
       return { kind: 'joined', roomId, member };
     }
     if (!this.dependencies.joinLimiter.takeAll([`user:${userId}`, `ip:${info.address}`])) {
@@ -254,8 +255,15 @@ export class RoomRouter {
     return { kind: 'pending', roomId, guest };
   }
 
-  private admit(roomId: string, room: LiveRoom, userId: string, role: Role, peer: Peer): Member {
-    const member: Member = { userId, peer, role };
+  private admit(
+    roomId: string,
+    room: LiveRoom,
+    userId: string,
+    role: Role,
+    peer: Peer,
+    profile: Profile,
+  ): Member {
+    const member: Member = { userId, peer, role, profile };
     room.members.set(userId, member);
     this.dependencies.directory.connected(roomId);
     this.sendControl(peer, userId, roomId, 'welcome', {
@@ -263,11 +271,16 @@ export class RoomRouter {
       participants: [...room.members.values()].map((other) => ({
         userId: other.userId,
         role: other.role,
+        profile: other.profile,
       })),
     });
     for (const other of room.members.values()) {
       if (other !== member) {
-        this.sendControl(other.peer, other.userId, roomId, 'participant-joined', { userId, role });
+        this.sendControl(other.peer, other.userId, roomId, 'participant-joined', {
+          userId,
+          role,
+          profile,
+        });
       }
     }
     this.logger.info('participant_joined', { roomId, participants: room.members.size, role });
@@ -324,7 +337,9 @@ export class RoomRouter {
           return;
         }
         this.dependencies.directory.admit(roomId, guest.userId, body.role);
-        guest.admitted(this.admit(roomId, room, guest.userId, body.role, guest.peer));
+        guest.admitted(
+          this.admit(roomId, room, guest.userId, body.role, guest.peer, guest.profile),
+        );
         return;
       }
       case 'role-set': {

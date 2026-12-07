@@ -23,6 +23,7 @@ export interface SessionManagerOptions {
   readonly fileSystem: CoEditFileSystemProvider;
   readonly relays: RelaySessions;
   readonly profile: () => Promise<Profile>;
+  readonly githubToken: () => Promise<string | undefined>;
   readonly secrets: SecretStore;
   readonly approvals: ApprovalPrompt;
   readonly log: vscode.LogOutputChannel;
@@ -91,7 +92,11 @@ export class SessionManager implements vscode.Disposable {
       throw new Error(`The CoEdit server address "${serverUrl}" is not a valid http or https URL.`);
     }
     const profile = await this.options.profile();
-    const { api, session } = await this.options.relays.signIn(serverUrl, profile.displayName);
+    const { api, session } = await this.options.relays.signIn(
+      serverUrl,
+      profile.displayName,
+      await this.options.githubToken(),
+    );
     return {
       serverUrl,
       relayUrl: url,

@@ -8,7 +8,8 @@ export const APPROVAL_CHOICES = {
 } as const;
 
 export function describeRequest(request: JoinRequest): string {
-  const badge = request.profile.verified ? ' (verified)' : ' (not verified)';
+  const { github } = request.profile;
+  const badge = github === null ? ' (not verified)' : ` (GitHub: ${github.login})`;
   return `${request.profile.name}${badge} wants to join your CoEdit session.`;
 }
 

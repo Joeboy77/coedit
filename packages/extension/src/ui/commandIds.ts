@@ -10,4 +10,6 @@ export const COMMAND_IDS = {
   makeViewer: 'coedit.makeViewer',
   removeParticipant: 'coedit.removeParticipant',
   editProfile: 'coedit.editProfile',
+  linkGitHub: 'coedit.linkGitHub',
+  unlinkGitHub: 'coedit.unlinkGitHub',
 } as const;

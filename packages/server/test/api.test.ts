@@ -87,7 +87,7 @@ describe('device authentication', () => {
     expect(body.userId).toBe(userIdFromPublicKey(keys.publicKey));
     expect(relay.relay.auth.identify(body.token)).toEqual({
       userId: body.userId,
-      profile: { name: 'Ada', avatarUrl: null, verified: false },
+      profile: { name: 'Ada', github: null },
     });
   });
 
@@ -163,6 +163,46 @@ describe('device authentication', () => {
 
     expect(statuses.slice(0, -1).every((status) => status === 200)).toBe(true);
     expect(statuses.at(-1)).toBe(429);
+  });
+});
+
+describe('GitHub linking', () => {
+  const account = { login: 'ada-l', avatarUrl: 'https://avatars.example.com/u/1' };
+
+  async function signInWithGitHub(relay: RunningRelay, githubToken: string): Promise<Response> {
+    const keys = generateDeviceKeyPair();
+    const text = await challenge(relay);
+    return post(relay, '/v1/auth', {
+      publicKey: toBase64Url(keys.publicKey),
+      challenge: text,
+      signature: toBase64Url(signChallenge(keys.secretKey, TEST_AUDIENCE, text)),
+      name: 'Ada',
+      githubToken,
+    });
+  }
+
+  it('adds the verified GitHub account to the session profile', async () => {
+    const relay = await startRelay(
+      {},
+      { verifyGitHub: (token) => Promise.resolve(token === 'good' ? account : null) },
+    );
+    const response = await signInWithGitHub(relay, 'good');
+    const body = (await response.json()) as { token: string };
+
+    expect(response.status).toBe(200);
+    expect(relay.relay.auth.identify(body.token)?.profile).toEqual({
+      name: 'Ada',
+      github: account,
+    });
+    expect(relay.logLines.join('\n')).not.toContain('good');
+  });
+
+  it('refuses a GitHub token that does not verify', async () => {
+    const relay = await startRelay({}, { verifyGitHub: () => Promise.resolve(null) });
+    const response = await signInWithGitHub(relay, 'bad');
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: 'invalid_github_token' });
   });
 });
 

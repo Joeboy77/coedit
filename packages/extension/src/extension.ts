@@ -4,6 +4,7 @@ import { DocumentBindings } from './binding/documentBindings.js';
 import { OUTPUT_CHANNEL_NAME } from './constants.js';
 import { COEDIT_SCHEME, CoEditFileSystemProvider } from './fs/coeditFileSystemProvider.js';
 import { loadDeviceKeys } from './identity/deviceKeys.js';
+import { GitHubLink } from './identity/githubLink.js';
 import { ProfileStore } from './identity/profile.js';
 import { nodeFetch, RelaySessions } from './net/relaySessions.js';
 import { connectWebSocket } from './net/webSocketConnector.js';
@@ -33,6 +34,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
   const fileSystem = new CoEditFileSystemProvider();
   const bindings = new DocumentBindings(log);
   const profiles = new ProfileStore(context.globalState);
+  const github = new GitHubLink(context.globalState);
   const notifications = new NotificationApprovals();
   let approvals: ApprovalPrompt = notifications;
   const sessions = new SessionManager({
@@ -42,6 +44,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     fileSystem,
     relays: new RelaySessions(() => loadDeviceKeys(context.secrets), nodeFetch),
     profile: () => profiles.ensure(),
+    githubToken: () => github.token(),
     secrets: context.secrets,
     approvals: {
       ask: (request) => approvals.ask(request),
@@ -61,7 +64,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     sessions,
     statusBar,
     ...registerSidebar(sessions),
-    ...registerCommands(sessions, profiles),
+    ...registerCommands(sessions, profiles, github),
     vscode.window.registerUriHandler({
       handleUri: async (uri) => {
         const invite = inviteFromUri(uri);

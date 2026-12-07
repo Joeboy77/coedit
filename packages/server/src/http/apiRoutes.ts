@@ -2,6 +2,7 @@ import type { IncomingMessage } from 'node:http';
 import { PROTOCOL_VERSION } from '@coedit/protocol';
 import { z } from 'zod';
 import { authRequestSchema, type AuthService, type Identity } from '../auth/authService.js';
+import type { VerifyGitHub } from '../auth/github.js';
 import type { RateLimiter } from '../rateLimiter.js';
 import type { RoomDirectory } from '../rooms/roomDirectory.js';
 import { sendLandingPage, type LandingPageOptions } from './landingPage.js';
@@ -11,6 +12,7 @@ export const MAX_INVITE_TTL_SECONDS = 30 * 24 * 60 * 60;
 
 export interface ApiDependencies {
   readonly auth: AuthService;
+  readonly verifyGitHub: VerifyGitHub;
   readonly directory: RoomDirectory;
   readonly authLimiter: RateLimiter;
   readonly roomLimiter: RateLimiter;
@@ -87,7 +89,15 @@ export function apiRoutes(dependencies: ApiDependencies): Route[] {
       path: '/v1/auth',
       handle: async ({ request, response, address }) => {
         limited(dependencies.authLimiter, [`ip:${address}`]);
-        const result = auth.authenticate(parse(authRequestSchema, await readJson(request)));
+        const body = parse(authRequestSchema, await readJson(request));
+        let github = null;
+        if (body.githubToken !== undefined) {
+          github = await dependencies.verifyGitHub(body.githubToken);
+          if (github === null) {
+            throw new HttpError(401, 'invalid_github_token');
+          }
+        }
+        const result = auth.authenticate(body, github);
         if (typeof result === 'string') {
           throw new HttpError(401, result);
         }

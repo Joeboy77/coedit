@@ -220,16 +220,16 @@ Gate
 **PRD:** IN-1 to IN-4, JN-1 to JN-4 as revised by D10, PM-1, PM-3, PM-4.
 
 Tasks
-- [ ] First-run profile: display name and credit email, prefilled from git config.
-- [ ] Device key pair in SecretStorage, and server auth by challenge and signature issuing a short-lived session token.
-- [ ] Optional GitHub sign-in through VS Code authentication, adding avatar and a verified badge.
-- [ ] Room creation, invite tokens and the rest of the HTTP API in build spec 6.2.
-- [ ] Landing page that forwards the fragment client-side only, and a URI handler.
-- [ ] Room key stored in SecretStorage only.
-- [ ] Join request showing name, avatar or initials and verified state. Host approval with role is mandatory. Decline, leave and removal.
-- [ ] Viewer enforcement on the server, on clients and through read-only file permissions.
-- [ ] Rate limits per device key and IP for room creation and join requests, message size cap and participant cap.
-- [ ] Freeze protocol v1. Later changes need owner approval.
+- [x] First-run profile: display name and credit email, prefilled from git config.
+- [x] Device key pair in SecretStorage, and server auth by challenge and signature issuing a short-lived session token.
+- [x] Optional GitHub sign-in through VS Code authentication, adding avatar and a verified badge.
+- [x] Room creation, invite tokens and the rest of the HTTP API in build spec 6.2.
+- [x] Landing page that forwards the fragment client-side only, and a URI handler.
+- [x] Room key stored in SecretStorage only.
+- [x] Join request showing name, avatar or initials and verified state. Host approval with role is mandatory. Decline, leave and removal.
+- [x] Viewer enforcement on the server, on clients and through read-only file permissions.
+- [x] Rate limits per device key and IP for room creation and join requests, message size cap and participant cap.
+- [x] Freeze protocol v1. Later changes need owner approval.
 
 Tests
 - Server auth with valid, forged and replayed signatures. Room lifecycle, role enforcement and rate limits with supertest and ws.
@@ -426,7 +426,7 @@ Gate
 | M0 Scaffold | Complete. Merged to `main` on 2026-12-07 | |
 | M1 Single-file sync | Complete on 2026-12-07 | |
 | M2 Presence | Complete on 2026-12-07 | |
-| M3 Identity and invites | Not started | |
+| M3 Identity and invites | Complete on 2026-12-07. Protocol v1 frozen | |
 | M4 Workspace sharing and protection | Not started | |
 | M5 Resilience | Not started | v0.1.0 |
 | M6 Keep-alive rooms | Not started | |

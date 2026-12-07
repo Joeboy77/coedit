@@ -6,7 +6,6 @@ import type { ControlType } from './messageTypes.js';
 export const MAX_TOKEN_LENGTH = 2_048;
 
 const tokenSchema = z.string().min(1).max(MAX_TOKEN_LENGTH);
-const memberSchema = z.strictObject({ userId: idSchema, role: roleSchema });
 
 export const credentialSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('host'), hostToken: tokenSchema }),
@@ -15,16 +14,25 @@ export const credentialSchema = z.discriminatedUnion('kind', [
 
 export type Credential = z.infer<typeof credentialSchema>;
 
-export const profileSchema = z.strictObject({
-  name: z.string().trim().min(1).max(64),
-  avatarUrl: z
-    .url({ protocol: /^https$/ })
-    .max(512)
-    .nullable(),
-  verified: z.boolean(),
+export const githubAccountSchema = z.strictObject({
+  login: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/),
+  avatarUrl: z.url({ protocol: /^https$/ }).max(512),
 });
 
+export const profileSchema = z.strictObject({
+  name: z.string().trim().min(1).max(64),
+  github: githubAccountSchema.nullable(),
+});
+
+export type GitHubAccount = z.infer<typeof githubAccountSchema>;
 export type Profile = z.infer<typeof profileSchema>;
+
+const memberSchema = z.strictObject({
+  userId: idSchema,
+  role: roleSchema,
+  profile: profileSchema,
+});
+const roleChangeSchema = z.strictObject({ userId: idSchema, role: roleSchema });
 
 const controlSchemas = {
   hello: z.strictObject({
@@ -49,7 +57,7 @@ const controlSchemas = {
   'join-pending': z.strictObject({ timeoutMs: z.number().int().positive() }),
   'join-request': z.strictObject({ userId: idSchema, profile: profileSchema }),
   'join-cancelled': z.strictObject({ userId: idSchema }),
-  'role-changed': memberSchema,
+  'role-changed': roleChangeSchema,
 } as const satisfies Record<ControlType, z.ZodType>;
 
 export type ControlBody<T extends ControlType> = z.infer<(typeof controlSchemas)[T]>;

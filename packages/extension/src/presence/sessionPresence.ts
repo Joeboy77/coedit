@@ -6,6 +6,7 @@ import {
   type Participant,
   type Unsubscribe,
 } from '@coedit/core';
+import type { GitHubAccount } from '@coedit/protocol';
 import * as vscode from 'vscode';
 import type * as Y from 'yjs';
 import type { RoomConnection } from '../session/roomConnection.js';
@@ -119,6 +120,7 @@ export class SessionPresence implements vscode.Disposable {
       name: this.options.displayName,
       colorIndex: colors.get(this.options.userId) ?? 0,
       role: this.roleOf(this.options.userId),
+      github: this.githubOf(this.options.userId),
       isSelf: true,
       inSharedFile: this.presence.localState?.fileId === this.options.shared.fileId,
       typing: false,
@@ -132,9 +134,12 @@ export class SessionPresence implements vscode.Disposable {
       seen.add(participant.userId);
       others.push({
         userId: participant.userId,
-        name: participant.state.user.name,
+        name:
+          this.options.connection.client.profileOf(participant.userId)?.name ??
+          participant.state.user.name,
         colorIndex: colors.get(participant.userId) ?? 0,
         role: this.roleOf(participant.userId),
+        github: this.githubOf(participant.userId),
         isSelf: false,
         inSharedFile: participant.state.fileId === this.options.shared.fileId,
         typing: isTyping(participant.state.typingAt, now),
@@ -183,6 +188,10 @@ export class SessionPresence implements vscode.Disposable {
     this.decorations.dispose();
     this.onChange.emit(undefined);
     this.onChange.clear();
+  }
+
+  private githubOf(userId: string): GitHubAccount | null {
+    return this.options.connection.client.profileOf(userId)?.github ?? null;
   }
 
   private roleOf(userId: string): PersonRole {
