@@ -1,0 +1,36 @@
+{
+  "name": "coedit-monorepo",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "packageManager": "pnpm@9.15.9",
+  "engines": {
+    "node": "^22.13.0"
+  },
+  "scripts": {
+    "build": "pnpm -r --workspace-concurrency=1 build",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "test:extension": "pnpm --filter coedit test:integration",
+    "lint": "eslint .",
+    "typecheck": "pnpm -r typecheck && tsc -p tsconfig.json",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check:comments": "tsx scripts/checkComments.ts",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm check:comments && pnpm test:coverage && pnpm build"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10",
+    "@types/node": "^22",
+    "@vitest/coverage-v8": "^5.1.2",
+    "esbuild": "^0.28.2",
+    "eslint": "^10",
+    "eslint-config-prettier": "^10.1.9",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.2",
+    "tsx": "^4.23.15",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  }
+}

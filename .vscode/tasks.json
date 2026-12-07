@@ -1,0 +1,12 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "coedit: build extension",
+      "type": "shell",
+      "command": "pnpm --filter coedit build",
+      "group": "build",
+      "problemMatcher": []
+    }
+  ]
+}
