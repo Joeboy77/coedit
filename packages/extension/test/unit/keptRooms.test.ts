@@ -67,6 +67,31 @@ describe('kept rooms', () => {
     expect(secrets.values.has(KEPT_ROOMS_SECRET)).toBe(false);
   });
 
+  it('applies concurrent saves and removals one after another', async () => {
+    const secrets = memorySecrets();
+    const slow: SecretStore = {
+      get: async (key) => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        return secrets.get(key);
+      },
+      store: async (key, value) => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        await secrets.store(key, value);
+      },
+      delete: async (key) => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        await secrets.delete(key);
+      },
+    };
+    await Promise.all([
+      saveKeptRoom(slow, room('one')),
+      saveKeptRoom(slow, room('two')),
+      forgetKeptRoom(slow, 'one'),
+      saveKeptRoom(slow, room('three')),
+    ]);
+    expect((await loadKeptRooms(slow, 2_000)).map((kept) => kept.roomId)).toEqual(['three', 'two']);
+  });
+
   it('drops expired, unreadable and surplus records', async () => {
     const secrets = memorySecrets();
     for (let index = 0; index < MAX_KEPT_ROOMS + 2; index += 1) {

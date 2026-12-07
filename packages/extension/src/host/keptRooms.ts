@@ -30,6 +30,18 @@ const recordSchema = z.strictObject({
 
 type KeptRecord = z.infer<typeof recordSchema>;
 
+const queues = new WeakMap<SecretStore, Promise<unknown>>();
+
+async function serially<T>(secrets: SecretStore, work: () => Promise<T>): Promise<T> {
+  const previous = queues.get(secrets) ?? Promise.resolve();
+  const next = previous.then(work, work);
+  queues.set(
+    secrets,
+    next.catch(() => undefined),
+  );
+  return next;
+}
+
 function parseRecords(stored: string | undefined): KeptRecord[] {
   if (stored === undefined) {
     return [];
@@ -70,6 +82,10 @@ async function writeRecords(secrets: SecretStore, records: readonly KeptRecord[]
 }
 
 export async function loadKeptRooms(secrets: SecretStore, now: number): Promise<KeptRoom[]> {
+  return serially(secrets, () => loadNow(secrets, now));
+}
+
+async function loadNow(secrets: SecretStore, now: number): Promise<KeptRoom[]> {
   const records = parseRecords(await secrets.get(KEPT_ROOMS_SECRET));
   const fresh = records.filter((record) => now - record.savedAt <= KEPT_ROOM_MAX_AGE_MS);
   const rooms = fresh.flatMap((record) => {
@@ -83,6 +99,10 @@ export async function loadKeptRooms(secrets: SecretStore, now: number): Promise<
 }
 
 export async function saveKeptRoom(secrets: SecretStore, room: KeptRoom): Promise<void> {
+  await serially(secrets, () => saveNow(secrets, room));
+}
+
+async function saveNow(secrets: SecretStore, room: KeptRoom): Promise<void> {
   const others = parseRecords(await secrets.get(KEPT_ROOMS_SECRET)).filter(
     (record) => record.roomId !== room.roomId,
   );
@@ -91,6 +111,10 @@ export async function saveKeptRoom(secrets: SecretStore, room: KeptRoom): Promis
 }
 
 export async function forgetKeptRoom(secrets: SecretStore, roomId: string): Promise<void> {
+  await serially(secrets, () => forgetNow(secrets, roomId));
+}
+
+async function forgetNow(secrets: SecretStore, roomId: string): Promise<void> {
   const records = parseRecords(await secrets.get(KEPT_ROOMS_SECRET));
   const remaining = records.filter((record) => record.roomId !== roomId);
   if (remaining.length !== records.length) {

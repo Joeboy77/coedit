@@ -235,6 +235,7 @@ export class HostSession implements Session {
   private readonly stopFollowing: () => void;
   private keepAliveOn = false;
   private checkpointTimer: ReturnType<typeof setTimeout> | null = null;
+  private keepAliveWork: Promise<void> = Promise.resolve();
   private settling: Promise<void> = Promise.resolve();
   private ended = false;
 
@@ -564,6 +565,15 @@ export class HostSession implements Session {
   }
 
   private async applyKeepAlive(keepAlive: boolean): Promise<void> {
+    const work = this.keepAliveWork.then(() => this.switchKeepAlive(keepAlive));
+    this.keepAliveWork = work.catch(() => undefined);
+    await work;
+  }
+
+  private async switchKeepAlive(keepAlive: boolean): Promise<void> {
+    if (!this.isActive()) {
+      return;
+    }
     this.keepAliveOn = keepAlive;
     const { roomDoc } = this.room;
     const meta = readRoomMeta(roomDoc);
@@ -572,12 +582,14 @@ export class HostSession implements Session {
     }
     this.compactor.setEnabled(keepAlive);
     this.onKeepAliveChanged.emit(keepAlive);
-    if (keepAlive) {
-      await this.compactor.compactAll();
+    if (!keepAlive) {
+      await this.forgetRoom();
+      return;
+    }
+    await this.compactor.compactAll();
+    if (this.isActive()) {
       await this.rememberRoom();
       await this.checkpoint();
-    } else {
-      await this.forgetRoom();
     }
   }
 
@@ -604,6 +616,7 @@ export class HostSession implements Session {
 
   private async rememberRoom(): Promise<void> {
     const { room, environment } = this;
+    environment.log.info(`Keeping room ${room.roomId} for when you come back`);
     await saveKeptRoom(environment.secrets, {
       serverUrl: environment.serverUrl,
       roomId: room.roomId,
@@ -617,6 +630,7 @@ export class HostSession implements Session {
   }
 
   private async forgetRoom(): Promise<void> {
+    this.environment.log.info(`Forgetting kept room ${this.roomId}`);
     await forgetKeptRoom(this.environment.secrets, this.roomId);
     await this.environment.leaveStore.clear(this.roomId);
   }
@@ -652,19 +666,23 @@ export class HostSession implements Session {
     this.files.dispose();
     this.texts.dispose();
     this.room.connection.close();
-    const tasks: Promise<unknown>[] = [];
-    if (keep) {
-      tasks.push(environment.leaveStore.write(roomId, left), this.rememberRoom());
-    } else {
-      tasks.push(
-        this.forgetRoom(),
-        Promise.resolve(environment.secrets.delete(roomKeySecret(roomId))),
-      );
-      if (DELETING_REASONS.has(end.reason)) {
-        tasks.push(environment.api.deleteRoom(environment.token, roomId));
+    const settle = async (): Promise<void> => {
+      await this.keepAliveWork;
+      const tasks: Promise<unknown>[] = [];
+      if (keep) {
+        tasks.push(environment.leaveStore.write(roomId, left), this.rememberRoom());
+      } else {
+        tasks.push(
+          this.forgetRoom(),
+          Promise.resolve(environment.secrets.delete(roomKeySecret(roomId))),
+        );
+        if (DELETING_REASONS.has(end.reason)) {
+          tasks.push(environment.api.deleteRoom(environment.token, roomId));
+        }
       }
-    }
-    this.settling = Promise.allSettled(tasks).then(() => undefined);
+      await Promise.allSettled(tasks);
+    };
+    this.settling = settle().catch(() => undefined);
     environment.log.info(`Stopped hosting room ${roomId}: ${end.reason}`);
     this.onEnded.emit(end);
     this.onEnded.clear();
