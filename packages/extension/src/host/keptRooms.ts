@@ -75,15 +75,7 @@ function toRecord(room: KeptRoom): KeptRecord {
   };
 }
 
-async function writeRecords(
-  secrets: SecretStore,
-  records: readonly KeptRecord[],
-  deleteWhenEmpty = true,
-): Promise<void> {
-  if (records.length === 0 && deleteWhenEmpty) {
-    await secrets.delete(KEPT_ROOMS_SECRET);
-    return;
-  }
+async function writeRecords(secrets: SecretStore, records: readonly KeptRecord[]): Promise<void> {
   await secrets.store(KEPT_ROOMS_SECRET, JSON.stringify(records));
 }
 
@@ -127,7 +119,7 @@ async function forgetNow(secrets: SecretStore, roomId: string): Promise<void> {
     if (remaining.length === records.length) {
       return;
     }
-    await writeRecords(secrets, remaining, attempt === 0);
+    await writeRecords(secrets, remaining);
   }
   throw new Error('The kept room is still stored after forgetting it.');
 }

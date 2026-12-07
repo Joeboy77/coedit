@@ -62,7 +62,7 @@ describe('RunProcess', () => {
   it('masks a secret printed in pieces, on both streams', async () => {
     const script = [
       "process.stdout.write('key=sk_live_');",
-      "setTimeout(() => { process.stdout.write('abcdef123\\n'); console.error('err sk_live_abcdef123'); }, 120);",
+      "setTimeout(() => { console.log('abcdef123'); console.error('err sk_live_abcdef123'); }, 120);",
     ].join('');
     const { output, exit } = await run(script);
     expect(output.stdout).toBe(`key=${maskFor('API_KEY')}\n`);
@@ -72,7 +72,7 @@ describe('RunProcess', () => {
 
   it('keeps multi-byte characters whole across pipe chunks', async () => {
     const script =
-      "const b = Buffer.from('é😀'); process.stdout.write(b.subarray(0, 1)); setTimeout(() => process.stdout.write(b.subarray(1)), 80);";
+      'const b = Buffer.from([0xc3, 0xa9, 0xf0, 0x9f, 0x98, 0x80]); process.stdout.write(b.subarray(0, 1)); setTimeout(() => process.stdout.write(b.subarray(1)), 80);';
     const { output } = await run(script);
     expect(output.stdout).toBe('é😀');
   });

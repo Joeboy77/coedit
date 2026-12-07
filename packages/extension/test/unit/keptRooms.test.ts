@@ -64,7 +64,7 @@ describe('kept rooms', () => {
     expect((await loadKeptRooms(secrets, 3)).map((kept) => kept.savedAt)).toEqual([2]);
     await forgetKeptRoom(secrets, 'missing');
     await forgetKeptRoom(secrets, 'one');
-    expect(secrets.values.has(KEPT_ROOMS_SECRET)).toBe(false);
+    expect(secrets.values.get(KEPT_ROOMS_SECRET)).toBe('[]');
   });
 
   it('applies concurrent saves and removals one after another', async () => {
@@ -92,13 +92,21 @@ describe('kept rooms', () => {
     expect((await loadKeptRooms(slow, 2_000)).map((kept) => kept.roomId)).toEqual(['three', 'two']);
   });
 
-  it('stores an empty list when deleting the record does not take', async () => {
+  it('overwrites the record instead of deleting it', async () => {
     const secrets = memorySecrets();
-    const ignoringDelete: SecretStore = { ...secrets, delete: () => Promise.resolve() };
-    await saveKeptRoom(ignoringDelete, room('one'));
-    await forgetKeptRoom(ignoringDelete, 'one');
+    const deleted: string[] = [];
+    const tracking: SecretStore = {
+      ...secrets,
+      delete: (key) => {
+        deleted.push(key);
+        return secrets.delete(key);
+      },
+    };
+    await saveKeptRoom(tracking, room('one'));
+    await forgetKeptRoom(tracking, 'one');
     expect(secrets.values.get(KEPT_ROOMS_SECRET)).toBe('[]');
-    expect(await loadKeptRooms(ignoringDelete, 2_000)).toEqual([]);
+    expect(deleted).toEqual([]);
+    expect(await loadKeptRooms(tracking, 2_000)).toEqual([]);
   });
 
   it('fails when the record cannot be forgotten at all', async () => {
@@ -122,7 +130,7 @@ describe('kept rooms', () => {
     const stale = memorySecrets();
     await saveKeptRoom(stale, room('old', 0));
     expect(await loadKeptRooms(stale, KEPT_ROOM_MAX_AGE_MS + 1)).toEqual([]);
-    expect(stale.values.has(KEPT_ROOMS_SECRET)).toBe(false);
+    expect(stale.values.get(KEPT_ROOMS_SECRET)).toBe('[]');
     const broken = memorySecrets();
     broken.values.set(KEPT_ROOMS_SECRET, JSON.stringify([{ ...room('x'), key: 'short' }, 5]));
     expect(await loadKeptRooms(broken, 1_000)).toEqual([]);
