@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { EXTENSION_NAME, PUBLISHER, VIEW_CONTAINER_ID, VIEW_IDS } from '../../src/constants.js';
+import { COMMAND_IDS } from '../../src/ui/commandIds.js';
 
 interface Manifest {
   name: string;
@@ -10,6 +11,8 @@ interface Manifest {
     viewsContainers: { activitybar: { id: string }[] };
     views: Record<string, { id: string }[]>;
     viewsWelcome: { view: string }[];
+    commands: { command: string }[];
+    configuration: { properties: Record<string, { default?: unknown } | undefined> };
   };
 }
 
@@ -42,8 +45,20 @@ describe('extension manifest', () => {
   });
 
   it('gives every view welcome content', () => {
-    const welcomed = manifest.contributes.viewsWelcome.map((entry) => entry.view);
+    const welcomed = new Set(manifest.contributes.viewsWelcome.map((entry) => entry.view));
 
-    expect(welcomed).toEqual(Object.values(VIEW_IDS));
+    expect([...welcomed]).toEqual(Object.values(VIEW_IDS));
+  });
+
+  it('contributes every command the code registers', () => {
+    const contributed = manifest.contributes.commands.map((command) => command.command);
+
+    expect(contributed.sort()).toEqual(Object.values(COMMAND_IDS).sort());
+  });
+
+  it('declares the relay address setting with a local default', () => {
+    const setting = manifest.contributes.configuration.properties['coedit.serverUrl'];
+
+    expect(setting?.default).toBe('http://localhost:8080');
   });
 });

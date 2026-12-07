@@ -175,13 +175,13 @@ Gate
 **PRD:** SY-1, SY-2, SY-3, SY-5.
 
 Tasks
-- [ ] `protocol`: envelope encoding with lib0, protocol version constant, message types for sync-step1, sync-step2 and doc-update, zod schemas.
-- [ ] `protocol`: libsodium secretbox encryption with a random nonce per message, deflate above 512 bytes.
-- [ ] `core`: RoomClient with connect, send and receive. DocRegistry for room and file docs. Update batching every 30 to 50 ms with `Y.mergeUpdates`.
-- [ ] `server`: in-memory rooms and routing of ciphertext only. No auth yet.
-- [ ] `extension`: share one file, join by pasting room ID and key.
-- [ ] `extension`: DocumentBinding in both directions, serial apply queue, echo suppression, drift guard with fast-diff resync and a drift counter.
-- [ ] `test-utils`: headless fake clients and a fake document model.
+- [x] `protocol`: envelope encoding with lib0, protocol version constant, message types for sync-step1, sync-step2 and doc-update, zod schemas.
+- [x] `protocol`: libsodium secretbox encryption with a random nonce per message, deflate above 512 bytes.
+- [x] `core`: RoomClient with connect, send and receive. DocRegistry for room and file docs. Update batching every 30 to 50 ms with `Y.mergeUpdates`.
+- [x] `server`: in-memory rooms and routing of ciphertext only. No auth yet.
+- [x] `extension`: share one file, join by pasting room ID and key.
+- [x] `extension`: DocumentBinding in both directions, serial apply queue, echo suppression, drift guard with fast-diff resync and a drift counter.
+- [x] `test-utils`: headless fake clients and a fake document model.
 
 Tests
 - Envelope and crypto round-trips, including tampered ciphertext and wrong keys.
@@ -424,7 +424,7 @@ Gate
 | Milestone | Status | Tag |
 |---|---|---|
 | M0 Scaffold | Complete. Merged to `main` on 2026-12-07 | |
-| M1 Single-file sync | Not started | |
+| M1 Single-file sync | Complete on 2026-12-07 | |
 | M2 Presence | Not started | |
 | M3 Identity and invites | Not started | |
 | M4 Workspace sharing and protection | Not started | |

@@ -98,3 +98,58 @@ Each entry records the date, the decision, the reason and the alternatives consi
 - **Decision:** `engines.vscode` is `^1.100.0`.
 - **Reason:** Recent enough for the APIs the spec needs, and old enough to cover VS Code-based editors that lag behind, such as Cursor and VSCodium.
 - **Alternatives:** Track the latest stable version.
+
+## 2026-12-07. XChaCha20-Poly1305 AEAD with the header as associated data
+
+- **Decision:** Envelope bodies are encrypted with libsodium's `crypto_aead_xchacha20poly1305_ietf` using a 24-byte random nonce. The encoded cleartext header is the associated data.
+- **Reason:** The spec names XChaCha20-Poly1305, but libsodium's `secretbox` is XSalsa20-Poly1305. The AEAD form uses the named cipher and also stops the relay from altering the type, room, document, sender, recipient or sequence of a message without detection.
+- **Alternatives:** `crypto_secretbox_easy` with an unauthenticated header.
+
+## 2026-12-07. Clients set the sender and the relay verifies it
+
+- **Decision:** Each client writes its own user id in `from`. The relay drops any frame whose `from` differs from the connection's identity, and forwards accepted frames byte for byte.
+- **Reason:** The header is authenticated by encryption, so the relay cannot rewrite `from` without breaking it. Verifying instead of overwriting keeps that guarantee and means the relay never re-encodes frames.
+- **Alternatives:** The relay overwrites `from`, as the spec describes, which would require an unauthenticated header.
+
+## 2026-12-07. Compression inside the ciphertext, bounded on the way in
+
+- **Decision:** Payloads larger than 512 bytes are deflated with fflate when that makes them smaller. A flag byte inside the ciphertext records the format. Inflation stops at 16 MiB.
+- **Reason:** Compression must happen before encryption to have any effect. The bound stops a decompression bomb from a malicious participant.
+- **Alternatives:** pako, or the platform `CompressionStream`, which is asynchronous.
+
+## 2026-12-07. Symmetric two-way sync on registration
+
+- **Decision:** When a client registers a document it broadcasts its state vector. Every peer answers with the missing updates and sends its own state vector back to that client, which answers in turn.
+- **Reason:** The convergence fuzzer found that a relay can deliver several frames in one burst, so messages that arrive between joining and registering documents are lost. With the earlier design, a peer's request for a rejoining client's offline edits was among them. Making every registration a complete two-way exchange removes the dependence on timing. This matches how y-protocols syncs.
+- **Alternatives:** Push state to peers on `participant-joined`, which the fuzzer showed is racy.
+
+## 2026-12-07. Protocol additions before the M3 freeze
+
+- **Decision:** Added a `welcome` message from the relay with the current participant list. In M1 the first `hello` for an unknown room creates it. Clients drop frames whose per-sender sequence number does not increase.
+- **Reason:** A joining client needs to know who is present. Room creation through `POST /v1/rooms` arrives with identity in M3. Sequence checks stop the relay from replaying old frames.
+- **Alternatives:** Infer participants from traffic.
+
+## 2026-12-07. Document binding by version-checked reconciliation
+
+- **Decision:** The binding sends keystrokes into the shared text directly while idle. A remote change is applied as one diff-based `WorkspaceEdit`, and change events are ignored while it is in flight. When it resolves, edits the user made meanwhile are recovered by diffing against the right base and mapping them through the remote changes. Diffs never split a CRLF pair or a surrogate pair.
+- **Reason:** Echo suppression with an `applyingRemote` flag loses keystrokes that land while an edit is in flight. VS Code rejects a `WorkspaceEdit` whose document version is stale, as an integration test now pins, so each apply either fully succeeds or fully fails, and reconciliation is exact. The binding fuzzers check convergence and that no typed text is lost or duplicated.
+- **Consequence:** A remote insertion inside a run of identical characters can be placed at an equivalent position. The text is identical, but a local cursor may end up on the other side of the inserted character.
+- **Alternatives:** The spec's flag plus a drift guard. Matching echoes by content.
+
+## 2026-12-07. Single-file sharing scope for M1
+
+- **Decision:** In M1 a guest gets a `coedit:` file system holding the one shared file, opened directly without a workspace folder. Saving on the guest acknowledges without writing anywhere, because the host owns the disk. Each window uses a random user id, and invites are pasted as `roomId#k=key` codes.
+- **Reason:** These are the smallest pieces that make M1 testable end to end. Workspace folders, host disk writes, device identity and invite links arrive in M3 and M4.
+- **Alternatives:** Build the full file system provider now, which belongs to M4.
+
+## 2026-12-07. Known limit: one update must fit in one relay frame
+
+- **Decision:** Recorded as a limit to fix by M4. An update is sent in one frame, and the relay caps frames at 1 MiB after compression and encryption.
+- **Reason:** Typical edits are tiny, and source text compresses well, but the first sync of a file near the 2 MB size limit could exceed the cap.
+- **Plan:** Split large updates into chunks, or raise the cap for sync answers, when folder sharing lands in M4.
+
+## 2026-12-07. Fuzzing with fast-check
+
+- **Decision:** Convergence and binding properties use fast-check. `FUZZ_RUNS` controls the number of scenarios, from 60 to 150 on every push and 20,000 nightly in CI.
+- **Reason:** Shrinking gives minimal counterexamples, which found the sync race above within seconds.
+- **Alternatives:** Hand-written random loops with seeds.

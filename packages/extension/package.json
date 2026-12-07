@@ -43,7 +43,13 @@
     "viewsWelcome": [
       {
         "view": "coedit.participants",
-        "contents": "You are not in a CoEdit session."
+        "contents": "You are not in a CoEdit session.\n[Share Current File](command:coedit.shareResource)\n[Join Session](command:coedit.join)",
+        "when": "!coedit.inSession"
+      },
+      {
+        "view": "coedit.participants",
+        "contents": "Participants appear here.",
+        "when": "coedit.inSession"
       },
       {
         "view": "coedit.sharedFiles",
@@ -53,16 +59,93 @@
         "view": "coedit.session",
         "contents": "Session details appear here once you share or join."
       }
-    ]
+    ],
+    "commands": [
+      {
+        "command": "coedit.shareResource",
+        "title": "Share with CoEdit",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.join",
+        "title": "Join Session from Link…",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.copyInviteLink",
+        "title": "Copy Invite Link",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.endSession",
+        "title": "End Session",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.leaveSession",
+        "title": "Leave Session",
+        "category": "CoEdit"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "coedit.shareResource",
+          "when": "!coedit.inSession"
+        },
+        {
+          "command": "coedit.join",
+          "when": "!coedit.inSession"
+        },
+        {
+          "command": "coedit.copyInviteLink",
+          "when": "coedit.isHost"
+        },
+        {
+          "command": "coedit.endSession",
+          "when": "coedit.isHost"
+        },
+        {
+          "command": "coedit.leaveSession",
+          "when": "coedit.inSession && !coedit.isHost"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "coedit.shareResource",
+          "when": "!explorerResourceIsFolder && !coedit.inSession",
+          "group": "navigation@99"
+        }
+      ],
+      "editor/title/context": [
+        {
+          "command": "coedit.shareResource",
+          "when": "!coedit.inSession",
+          "group": "navigation@99"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "CoEdit",
+      "properties": {
+        "coedit.serverUrl": {
+          "type": "string",
+          "default": "http://localhost:8080",
+          "pattern": "^https?://",
+          "markdownDescription": "Address of the CoEdit relay server, for example `https://relay.example.com`."
+        }
+      }
+    }
   },
   "scripts": {
-    "build": "esbuild src/extension.ts --bundle --platform=node --target=node20 --format=cjs --external:vscode --sourcemap --outfile=dist/extension.js",
-    "build:tests": "esbuild \"test/integration/*.test.ts\" --bundle --platform=node --target=node20 --format=cjs --external:vscode --external:mocha --sourcemap --outdir=out/test/integration",
+    "build": "esbuild src/extension.ts --bundle --platform=node --target=node20 --format=cjs --external:vscode --external:bufferutil --external:utf-8-validate --sourcemap --outfile=dist/extension.js",
+    "build:tests": "esbuild \"test/integration/*.test.ts\" --bundle --platform=node --target=node20 --format=cjs --external:vscode --external:mocha --external:bufferutil --external:utf-8-validate --sourcemap --outdir=out/test/integration",
     "dev": "pnpm build --watch",
     "test:integration": "pnpm build && pnpm build:tests && vscode-test",
     "typecheck": "tsc -p tsconfig.json"
   },
   "devDependencies": {
+    "@coedit/server": "workspace:^",
     "@types/mocha": "^10.0.10",
     "@types/node": "^22",
     "@types/vscode": "~1.100.0",
@@ -70,6 +153,7 @@
     "@vscode/test-cli": "^0.0.15",
     "@vscode/test-electron": "^3.1.0",
     "esbuild": "^0.28.2",
+    "fast-check": "^4.11.0",
     "typescript": "~6.0.3"
   },
   "dependencies": {
