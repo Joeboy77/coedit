@@ -24,7 +24,9 @@ function main(): void {
     process.exitCode = 1;
   });
   server.listen(config.port, config.host, () => {
-    logger.info('server_listening', { host: config.host, port: config.port });
+    const address = server.address();
+    const port = typeof address === 'object' && address !== null ? address.port : config.port;
+    logger.info('server_listening', { host: config.host, port });
   });
 
   const shutdown = (signal: string): void => {

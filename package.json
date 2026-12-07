@@ -17,7 +17,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check:comments": "tsx scripts/checkComments.ts",
-    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm check:comments && pnpm test:coverage && pnpm build"
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm check:comments && pnpm test:coverage && pnpm build && pnpm smoke:server",
+    "smoke:server": "tsx scripts/smokeServer.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10",

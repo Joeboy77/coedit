@@ -81,9 +81,9 @@ Each entry records the date, the decision, the reason and the alternatives consi
 - **Reason:** The API is small (build spec 6.2). Fewer dependencies, and full control over logging, because framework request logs would record invite tokens that appear in URLs.
 - **Alternatives:** Fastify, Express.
 
-## 2026-12-07. Server bundled as one ESM file
+## 2026-12-07. Server bundled as one CommonJS file
 
-- **Decision:** esbuild bundles the relay, including zod, into `dist/main.js`. The Docker runtime image contains only that file.
+- **Decision:** esbuild bundles the relay and its dependencies into `dist/main.cjs`. The Docker runtime image contains only that file. It started as an ES module bundle, which crashed at startup because `ws` is CommonJS and loads Node built-ins with `require`.
 - **Reason:** Small image, no runtime dependency install. Native `better-sqlite3` arrives at M6 and will be installed in the image as an external dependency then.
 - **Alternatives:** Ship `node_modules` in the image.
 

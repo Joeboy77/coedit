@@ -36,6 +36,7 @@ jobs:
       - run: pnpm check:comments
       - run: pnpm test:coverage
       - run: pnpm build
+      - run: pnpm smoke:server
       - name: Extension integration tests (Linux)
         if: runner.os == 'Linux'
         run: xvfb-run -a pnpm test:extension
