@@ -26,9 +26,15 @@ let relay: LocalRelay;
 before(async () => {
   await initCrypto();
   relay = await startLocalRelay();
+  await vscode.workspace
+    .getConfiguration('coedit')
+    .update('autoCoAuthors', true, vscode.ConfigurationTarget.Global);
 });
 
 after(async () => {
+  await vscode.workspace
+    .getConfiguration('coedit')
+    .update('autoCoAuthors', undefined, vscode.ConfigurationTarget.Global);
   await relay.server.close();
 });
 

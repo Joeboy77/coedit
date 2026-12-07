@@ -38,7 +38,7 @@ interface RepositoryWatch {
 }
 
 function autoCoAuthors(): boolean {
-  return vscode.workspace.getConfiguration('coedit').get<boolean>('autoCoAuthors', true);
+  return vscode.workspace.getConfiguration('coedit').get<boolean>('autoCoAuthors', false);
 }
 
 export function fileLedgerStore(base: vscode.Uri): LedgerStore {

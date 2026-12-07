@@ -393,3 +393,13 @@ Each entry records the date, the decision, the reason and the alternatives consi
 
 - **Decision:** Forgetting the last kept room stores an empty list instead of deleting the secret, and forgetting checks that the room is gone.
 - **Reason:** On macOS and Windows CI, a deleted list sometimes came back on a later read. Ubuntu, whose test secret storage is in memory, never failed.
+
+## 2026-12-07. Co-author lines are opt-in (owner)
+
+- **Decision:** `coedit.autoCoAuthors` is off by default. CoEdit still records who changed each file on the host's computer, but adds `Co-authored-by` lines only when the host runs `CoEdit: Commit with Co-authors` or turns the setting on.
+- **Reason:** The owner decided that a repository owner should choose who is credited in their history. This replaces the M7 default.
+
+## 2026-12-07. The relay runs on Render (owner)
+
+- **Decision:** `render.yaml` deploys the relay's existing Docker image as a Render web service with `TRUST_PROXY` on and a health check on `/v1/health`. `PUBLIC_URL`, `SERVER_SECRET` and `DATABASE_URL` are set in Render's dashboard, never in the repository. Keep-alive storage uses Neon Postgres, so the service needs no disk.
+- **Reason:** The owner chose Render. Free instances sleep when idle, which would drop live WebSocket sessions, so the blueprint uses a paid plan.

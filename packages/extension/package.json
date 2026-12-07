@@ -337,8 +337,8 @@
         },
         "coedit.autoCoAuthors": {
           "type": "boolean",
-          "default": true,
-          "markdownDescription": "When you stage files that collaborators changed, add `Co-authored-by` lines for them to the commit message. You can delete any line before committing."
+          "default": false,
+          "markdownDescription": "Off by default. When on, staging files that collaborators changed adds `Co-authored-by` lines for them to the commit message, and you can delete any line before committing. When off, nothing is added unless you run `CoEdit: Commit with Co-authors`."
         },
         "coedit.runCommands": {
           "type": "array",
