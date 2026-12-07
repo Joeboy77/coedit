@@ -17,4 +17,8 @@ export const COMMAND_IDS = {
   toggleKeepAlive: 'coedit.toggleKeepAlive',
   resumeKeptRoom: 'coedit.resumeKeptRoom',
   commitWithCoAuthors: 'coedit.commitWithCoAuthors',
+  run: 'coedit.run',
+  stopRun: 'coedit.stopRun',
+  allowRun: 'coedit.allowRun',
+  disallowRun: 'coedit.disallowRun',
 } as const;

@@ -1,5 +1,7 @@
 import type { JoinRequest } from '@coedit/core';
 import * as vscode from 'vscode';
+import type { RunAnswer, RunRequest } from '../run/hostRunner.js';
+import { describeRunRequest, RUN_CHOICES, runAnswerFor } from '../run/runText.js';
 import type { ApprovalPrompt, JoinDecision, ReturnReview } from '../session/session.js';
 import { APPROVAL_CHOICES, decisionFor, describeRequest } from './approvalChoices.js';
 import { reviewReturn, type MergePreviews } from './returnReview.js';
@@ -11,6 +13,16 @@ export class NotificationApprovals implements ApprovalPrompt {
 
   async reviewReturn(review: ReturnReview): Promise<boolean> {
     return reviewReturn(this.previews, review);
+  }
+
+  async confirmRun(request: RunRequest): Promise<RunAnswer | null> {
+    const choice = await vscode.window.showWarningMessage(
+      describeRunRequest(request),
+      RUN_CHOICES.once,
+      RUN_CHOICES.always,
+      RUN_CHOICES.deny,
+    );
+    return runAnswerFor(choice);
   }
 
   async ask(request: JoinRequest): Promise<JoinDecision | null> {

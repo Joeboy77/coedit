@@ -13,6 +13,14 @@ export interface Person {
   readonly typing: boolean;
   readonly github: GitHubAccount | null;
   readonly rttMs: number | null;
+  readonly canRun: boolean;
+}
+
+export function contextValueOf(person: Person): string {
+  if (person.isSelf) {
+    return 'coedit.self';
+  }
+  return `coedit.participant.${person.role}${person.canRun ? '.runner' : ''}`;
 }
 
 export function isTyping(typingAt: number | null, now: number): boolean {
@@ -29,6 +37,9 @@ export function describePerson(person: Person): string {
   }
   if (person.role !== 'editor') {
     parts.push(person.role);
+  }
+  if (person.canRun && person.role !== 'host') {
+    parts.push('can run');
   }
   if (!person.isSelf) {
     parts.push(person.filePath === null ? 'elsewhere' : `in ${person.filePath}`);

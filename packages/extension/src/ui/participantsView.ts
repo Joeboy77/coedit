@@ -1,7 +1,7 @@
 import type { Unsubscribe } from '@coedit/core';
 import * as vscode from 'vscode';
 import { cursorColorId } from '../presence/colorIds.js';
-import { describePerson, type Person } from '../presence/person.js';
+import { contextValueOf, describePerson, type Person } from '../presence/person.js';
 import type { SessionManager } from '../session/sessionManager.js';
 import { COMMAND_IDS } from './commandIds.js';
 
@@ -30,7 +30,7 @@ export class ParticipantsView implements vscode.TreeDataProvider<Person>, vscode
       'circle-filled',
       new vscode.ThemeColor(cursorColorId(person.colorIndex)),
     );
-    item.contextValue = person.isSelf ? 'coedit.self' : `coedit.participant.${person.role}`;
+    item.contextValue = contextValueOf(person);
     const tooltip = new vscode.MarkdownString();
     if (person.github !== null) {
       tooltip.appendMarkdown(`![](${person.github.avatarUrl}|width=48,height=48)\n\n`);

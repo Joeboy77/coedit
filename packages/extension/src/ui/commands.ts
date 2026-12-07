@@ -15,6 +15,7 @@ import type { SessionManager } from '../session/sessionManager.js';
 import { COMMAND_IDS } from './commandIds.js';
 import { configuredServerUrl, joinWithInvite, promptForInvite } from './joinFlow.js';
 import { endHostSession, pickKeptRoom, toggleKeepAlive } from './keptRoomFlow.js';
+import { allowRun, disallowRun, runSharedCommand, stopSharedCommand } from './runFlow.js';
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -301,6 +302,22 @@ export function registerCommands(
     vscode.commands.registerCommand(
       COMMAND_IDS.removeParticipant,
       guarded((item) => removeParticipant(sessions, item)),
+    ),
+    vscode.commands.registerCommand(
+      COMMAND_IDS.run,
+      guarded(() => runSharedCommand(sessions)),
+    ),
+    vscode.commands.registerCommand(
+      COMMAND_IDS.stopRun,
+      guarded(() => stopSharedCommand(sessions)),
+    ),
+    vscode.commands.registerCommand(
+      COMMAND_IDS.allowRun,
+      guarded((item) => allowRun(sessions, item)),
+    ),
+    vscode.commands.registerCommand(
+      COMMAND_IDS.disallowRun,
+      guarded((item) => disallowRun(sessions, item)),
     ),
     vscode.commands.registerCommand(
       COMMAND_IDS.linkGitHub,

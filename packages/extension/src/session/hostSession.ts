@@ -33,6 +33,9 @@ import {
   type MergedFile,
 } from '../host/returnMerge.js';
 import { roomKeySecret } from '../identity/deviceKeys.js';
+import { HostRunner } from '../run/hostRunner.js';
+import { readMasker, readRunDefinitions, watchRunInputs } from '../run/runInputs.js';
+import type { RunService } from '../run/runService.js';
 import { SessionPresence } from '../presence/sessionPresence.js';
 import { formatInviteLink } from './inviteLink.js';
 import { openRoomConnection, type RoomConnection } from './roomConnection.js';
@@ -83,6 +86,8 @@ interface HostParts {
   readonly presence: SessionPresence;
   readonly compactor: Compactor;
   readonly stopAuthors: Unsubscribe;
+  readonly runner: HostRunner;
+  readonly runInputs: vscode.Disposable;
 }
 
 interface KeptMerge {
@@ -234,8 +239,10 @@ export class HostSession implements Session {
   readonly files: HostFiles;
   readonly texts: SharedTexts;
   readonly presence: SessionPresence;
+  readonly runner: HostRunner;
   private readonly compactor: Compactor;
   private readonly stopAuthors: Unsubscribe;
+  private readonly runInputs: vscode.Disposable;
   private readonly stopFollowing: () => void;
   private keepAliveOn = false;
   private checkpointTimer: ReturnType<typeof setTimeout> | null = null;
@@ -254,6 +261,8 @@ export class HostSession implements Session {
     this.presence = parts.presence;
     this.compactor = parts.compactor;
     this.stopAuthors = parts.stopAuthors;
+    this.runner = parts.runner;
+    this.runInputs = parts.runInputs;
     this.stopFollowing = this.status.follow(room.connection.client);
   }
 
@@ -494,9 +503,32 @@ export class HostSession implements Session {
       displayName: environment.displayName,
       texts,
     });
+    const runner = new HostRunner({
+      roomId,
+      roomDoc,
+      client: connection.client,
+      userId: environment.userId,
+      root: room.scope.root.fsPath,
+      readDefinitions: () => readRunDefinitions(room.scope.root),
+      readMasker: () =>
+        readMasker(room.scope.root, files.protectedFilePaths(), (pattern) => {
+          environment.log.warn(
+            `Ignoring coedit.redactPatterns entry that is not a valid pattern: ${pattern}`,
+          );
+        }),
+      confirm: (request) => environment.approvals.confirmRun(request),
+      log: environment.log,
+    });
+    const refreshRuns = (): void => {
+      void runner.refresh().catch(() => {
+        environment.log.warn('Could not read the commands to share.');
+      });
+    };
+    refreshRuns();
+    const runInputs = watchRunInputs(room.scope.root, refreshRuns);
     const session = new HostSession(
       room,
-      { files, texts, presence, compactor, stopAuthors },
+      { files, texts, presence, compactor, stopAuthors, runner, runInputs },
       formatInviteLink({
         serverUrl: environment.serverUrl,
         roomId,
@@ -521,6 +553,10 @@ export class HostSession implements Session {
 
   get roomId(): string {
     return this.room.roomId;
+  }
+
+  get runs(): RunService {
+    return this.runner;
   }
 
   get scope(): HostScope {
@@ -661,6 +697,8 @@ export class HostSession implements Session {
     }
     this.stopFollowing();
     this.stopAuthors();
+    this.runInputs.dispose();
+    this.runner.dispose();
     this.status.dispose();
     this.compactor.dispose();
     this.room.stored.dispose();

@@ -19,6 +19,7 @@ import { offerKeptRoom } from './ui/keptRoomFlow.js';
 import { MergePreviews } from './ui/returnReview.js';
 import { inviteFromUri, joinWithInvite, revealSharedFiles } from './ui/joinFlow.js';
 import { registerSidebar } from './ui/sidebar.js';
+import { followSessions } from './run/runTerminals.js';
 import { SessionStatusBar } from './ui/statusBar.js';
 import type { ApprovalPrompt } from './session/session.js';
 
@@ -79,6 +80,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
       },
       confirmRuleChange: (path) => approvals.confirmRuleChange(path),
       reviewReturn: (review) => approvals.reviewReturn(review),
+      confirmRun: (request) => approvals.confirmRun(request),
     },
     log,
   });
@@ -94,6 +96,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     bindings,
     sessions,
     statusBar,
+    followSessions(sessions.onDidChange),
     ...registerSidebar(sessions),
     ...registerCommands(sessions, profiles, github, log, credit),
     vscode.window.registerUriHandler({

@@ -3,6 +3,8 @@ import {
   Emitter,
   LOCAL_ORIGIN,
   Presence,
+  readRunners,
+  ROOM_MAPS,
   type Participant,
   type Unsubscribe,
 } from '@coedit/core';
@@ -84,6 +86,14 @@ export class SessionPresence implements vscode.Disposable {
         this.onChange.emit(undefined);
       }),
     );
+    const runnersMap = roomDoc.getMap<unknown>(ROOM_MAPS.runners);
+    const onRunners = (): void => {
+      this.onChange.emit(undefined);
+    };
+    runnersMap.observe(onRunners);
+    this.unsubscribes.push(() => {
+      runnersMap.unobserve(onRunners);
+    });
     this.unsubscribes.push(
       texts.onDidChangeText.on((change) => {
         if (change.origin === LOCAL_ORIGIN) {
@@ -121,6 +131,7 @@ export class SessionPresence implements vscode.Disposable {
     const participants = this.presence.participants();
     const colors = this.colors(participants);
     const now = Date.now();
+    const runners = readRunners(this.options.roomDoc);
     const self: Person = {
       userId: this.options.userId,
       name: this.options.displayName,
@@ -131,6 +142,7 @@ export class SessionPresence implements vscode.Disposable {
       filePath: this.pathOf(this.presence.localState?.fileId ?? null),
       typing: false,
       rttMs: this.options.connection.client.rttMs,
+      canRun: runners.has(this.options.userId),
     };
     const seen = new Set<string>([this.options.userId]);
     const others: Person[] = [];
@@ -151,6 +163,7 @@ export class SessionPresence implements vscode.Disposable {
         filePath: this.pathOf(participant.state.fileId),
         typing: isTyping(participant.state.typingAt, now),
         rttMs: null,
+        canRun: runners.has(participant.userId),
       });
     }
     return [self, ...others.sort((first, second) => first.name.localeCompare(second.name))];

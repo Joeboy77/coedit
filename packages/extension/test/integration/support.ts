@@ -16,6 +16,7 @@ import * as vscode from 'vscode';
 import * as Y from 'yjs';
 import { EXTENSION_ID } from '../../src/constants.js';
 import type { CoEditApi } from '../../src/extension.js';
+import type { RunAnswer, RunRequest } from '../../src/run/hostRunner.js';
 import { fileShareRequest } from '../../src/host/shareRequests.js';
 import type { GuestSession } from '../../src/session/guestSession.js';
 import type { ShareRequest } from '../../src/session/hostSession.js';
@@ -136,18 +137,26 @@ export function answerJoinsWith(
   decision: JoinDecision | null,
   acceptRuleChanges = false,
   applyReturn = true,
+  runAnswer: RunAnswer | null = null,
 ): ApprovalPrompt & {
   readonly asked: string[];
   readonly ruleChanges: string[];
   readonly reviews: ReturnReview[];
+  readonly runs: RunRequest[];
 } {
   const asked: string[] = [];
   const ruleChanges: string[] = [];
   const reviews: ReturnReview[] = [];
+  const runs: RunRequest[] = [];
   return {
     asked,
     ruleChanges,
     reviews,
+    runs,
+    confirmRun: (request) => {
+      runs.push(request);
+      return Promise.resolve(runAnswer);
+    },
     reviewReturn: (review) => {
       reviews.push(review);
       return Promise.resolve(applyReturn);

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { describePerson, isTyping, type Person } from '../../src/presence/person.js';
+import {
+  contextValueOf,
+  describePerson,
+  isTyping,
+  type Person,
+} from '../../src/presence/person.js';
 import { NAME_LABEL_MS } from '../../src/presence/remoteMarks.js';
 
 const base: Person = {
@@ -12,6 +17,7 @@ const base: Person = {
   typing: false,
   github: null,
   rttMs: null,
+  canRun: false,
 };
 
 describe('describePerson', () => {
@@ -23,12 +29,24 @@ describe('describePerson', () => {
     [{ filePath: null }, 'elsewhere'],
     [{ role: 'host', typing: true }, 'host · in src/app.ts · typing'],
     [{ role: 'viewer', filePath: null }, 'viewer · elsewhere'],
+    [{ canRun: true }, 'can run · in src/app.ts'],
+    [{ role: 'host', canRun: true, isSelf: true }, 'you · host'],
     [
       { github: { login: 'ada-l', avatarUrl: 'https://a.example.com/a' } },
       '✓ ada-l · in src/app.ts',
     ],
   ])('describes %j as %j', (overrides, expected) => {
     expect(describePerson({ ...base, ...overrides })).toBe(expected);
+  });
+});
+
+describe('contextValueOf', () => {
+  it('names the role and whether the person can run commands', () => {
+    expect(contextValueOf({ ...base, isSelf: true })).toBe('coedit.self');
+    expect(contextValueOf(base)).toBe('coedit.participant.editor');
+    expect(contextValueOf({ ...base, role: 'viewer', canRun: true })).toBe(
+      'coedit.participant.viewer.runner',
+    );
   });
 });
 

@@ -9,6 +9,8 @@ import type { SharedTexts } from '../files/sharedTexts.js';
 import type { PendingStore } from '../guest/offlineEdits.js';
 import type { LeaveStore } from '../host/leaveFiles.js';
 import type { MergedFile, ReturnSummary } from '../host/returnMerge.js';
+import type { RunAnswer, RunRequest } from '../run/hostRunner.js';
+import type { RunService } from '../run/runService.js';
 import type { ConnectionStatus } from './connectionStatus.js';
 
 export type SessionRole = 'host' | 'guest';
@@ -38,6 +40,7 @@ export interface Session {
   readonly presence: SessionPresence;
   readonly texts: SharedTexts;
   readonly status: ConnectionStatus;
+  readonly runs: RunService;
   roleOf(userId: string): Role | null;
   end(reason?: StopReason): void;
 }
@@ -52,6 +55,7 @@ export interface ApprovalPrompt {
   cancel(userId: string): void;
   confirmRuleChange(path: string): Promise<boolean>;
   reviewReturn(review: ReturnReview): Promise<boolean>;
+  confirmRun(request: RunRequest): Promise<RunAnswer | null>;
 }
 
 export interface Authorship {

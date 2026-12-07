@@ -17,6 +17,7 @@ import { SharedTexts } from '../files/sharedTexts.js';
 import { GuestFiles } from '../guest/guestFiles.js';
 import { OfflineEdits } from '../guest/offlineEdits.js';
 import { roomKeySecret } from '../identity/deviceKeys.js';
+import { GuestRunner } from '../run/guestRunner.js';
 import { SessionPresence } from '../presence/sessionPresence.js';
 import { joinFailureMessage, sessionEndReason } from './closeReasons.js';
 import { ConnectionStatus } from './connectionStatus.js';
@@ -61,6 +62,7 @@ export class GuestSession implements Session {
   readonly onEnded = new Emitter<SessionEnd>();
   readonly onRoleChanged = new Emitter<Role>();
   readonly status = new ConnectionStatus();
+  readonly runs: GuestRunner;
   private readonly stopFollowing: () => void;
   private readonly stopWatchingMeta: () => void;
   private ended = false;
@@ -78,6 +80,13 @@ export class GuestSession implements Session {
     private readonly kept: KeptParts,
   ) {
     this.stopFollowing = this.status.follow(connection.client);
+    this.runs = new GuestRunner({
+      roomId,
+      roomDoc: kept.roomDoc,
+      client: connection.client,
+      userId: environment.userId,
+      hostUserId: meta.hostUserId,
+    });
     const metaMap = kept.roomDoc.getMap<unknown>(ROOM_MAPS.meta);
     const onMeta = (): void => {
       this.refreshLink();
@@ -296,6 +305,7 @@ export class GuestSession implements Session {
     this.ended = true;
     this.stopFollowing();
     this.stopWatchingMeta();
+    this.runs.dispose();
     this.kept.compactor.dispose();
     this.kept.stored.dispose();
     this.status.dispose();

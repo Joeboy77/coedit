@@ -65,17 +65,17 @@
       },
       {
         "command": "coedit.shareFolder",
-        "title": "Share Folder\u2026",
+        "title": "Share Folder…",
         "category": "CoEdit"
       },
       {
         "command": "coedit.openSharedFile",
-        "title": "Open Shared File\u2026",
+        "title": "Open Shared File…",
         "category": "CoEdit"
       },
       {
         "command": "coedit.join",
-        "title": "Join Session from Invite Link\u2026",
+        "title": "Join Session from Invite Link…",
         "category": "CoEdit"
       },
       {
@@ -95,7 +95,7 @@
       },
       {
         "command": "coedit.jumpToParticipant",
-        "title": "Jump to Participant\u2026",
+        "title": "Jump to Participant…",
         "category": "CoEdit"
       },
       {
@@ -120,12 +120,12 @@
       },
       {
         "command": "coedit.editProfile",
-        "title": "Edit Profile\u2026",
+        "title": "Edit Profile…",
         "category": "CoEdit"
       },
       {
         "command": "coedit.linkGitHub",
-        "title": "Link GitHub Account (Optional)\u2026",
+        "title": "Link GitHub Account (Optional)…",
         "category": "CoEdit"
       },
       {
@@ -146,6 +146,26 @@
       {
         "command": "coedit.commitWithCoAuthors",
         "title": "Commit with Co-authors",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.run",
+        "title": "Run Shared Command…",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.stopRun",
+        "title": "Stop Shared Command…",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.allowRun",
+        "title": "Allow Running Commands",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.disallowRun",
+        "title": "Stop Allowing Running Commands",
         "category": "CoEdit"
       }
     ],
@@ -206,6 +226,22 @@
         {
           "command": "coedit.resumeKeptRoom",
           "when": "!coedit.inSession"
+        },
+        {
+          "command": "coedit.run",
+          "when": "coedit.inSession"
+        },
+        {
+          "command": "coedit.stopRun",
+          "when": "coedit.inSession"
+        },
+        {
+          "command": "coedit.allowRun",
+          "when": "coedit.isHost"
+        },
+        {
+          "command": "coedit.disallowRun",
+          "when": "coedit.isHost"
         }
       ],
       "explorer/context": [
@@ -225,13 +261,23 @@
       "view/item/context": [
         {
           "command": "coedit.makeEditor",
-          "when": "view == coedit.participants && coedit.isHost && viewItem == coedit.participant.viewer",
+          "when": "view == coedit.participants && coedit.isHost && viewItem =~ /^coedit\\.participant\\.viewer/",
           "group": "1_role@1"
         },
         {
           "command": "coedit.makeViewer",
-          "when": "view == coedit.participants && coedit.isHost && viewItem == coedit.participant.editor",
+          "when": "view == coedit.participants && coedit.isHost && viewItem =~ /^coedit\\.participant\\.editor/",
           "group": "1_role@1"
+        },
+        {
+          "command": "coedit.allowRun",
+          "when": "view == coedit.participants && coedit.isHost && viewItem =~ /^coedit\\.participant\\.(editor|viewer)$/",
+          "group": "1_role@2"
+        },
+        {
+          "command": "coedit.disallowRun",
+          "when": "view == coedit.participants && coedit.isHost && viewItem =~ /\\.runner$/",
+          "group": "1_role@2"
         },
         {
           "command": "coedit.removeParticipant",
@@ -293,6 +339,41 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "When you stage files that collaborators changed, add `Co-authored-by` lines for them to the commit message. You can delete any line before committing."
+        },
+        "coedit.runCommands": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "object",
+            "required": [
+              "label",
+              "command"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "type": "string",
+                "description": "Name shown to everyone in the session."
+              },
+              "command": {
+                "type": "string",
+                "description": "Shell command to run on your computer."
+              },
+              "cwd": {
+                "type": "string",
+                "description": "Folder to run in, relative to the shared folder."
+              }
+            }
+          },
+          "markdownDescription": "Extra commands people in your session can run on your computer, added to `package.json` scripts, tasks and launch configurations. Only you can change them, and guests need run permission."
+        },
+        "coedit.redactPatterns": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "markdownDescription": "Extra regular expressions to mask in shared command output, added to the values read from your protected files."
         }
       }
     },
