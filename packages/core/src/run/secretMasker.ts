@@ -14,7 +14,9 @@ export interface Secret {
 
 const BORING = new Set(['true', 'false', 'null', 'none', 'yes', 'no', 'on', 'off', 'undefined']);
 const ASSIGNMENT = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\s*[=:]\s*(.*?)\s*$/;
-const TOKEN = /[A-Za-z0-9+/=_\-.~]{16,}/g;
+const TOKEN = /[A-Za-z0-9+/_\-.~]{16,}={0,2}/g;
+const LETTER = /[A-Za-z]/;
+const DIGIT = /[0-9]/;
 const PEM_MARKER = /^-----(BEGIN|END) [A-Z0-9 ]+-----$/;
 const NAME_CHARACTERS = /[^A-Za-z0-9_.-]/g;
 
@@ -69,19 +71,32 @@ export function readSecrets(path: string, content: string): Secret[] {
       candidates.length = 0;
     }
   }
+  let inPem = false;
   for (const rawLine of content.split(/\r?\n/)) {
     const line = rawLine.trim();
-    if (line.length === 0 || line.startsWith('#') || PEM_MARKER.test(line)) {
+    const marker = PEM_MARKER.exec(line);
+    if (marker !== null) {
+      inPem = marker[1] === 'BEGIN';
+      continue;
+    }
+    if (inPem) {
+      candidates.push({ name: file, value: line });
+      continue;
+    }
+    if (line.length === 0 || line.startsWith('#')) {
       continue;
     }
     const assignment = ASSIGNMENT.exec(line);
-    const name = assignment?.[1] ?? file;
-    const value = assignment?.[2] === undefined ? line : unquote(assignment[2]);
-    if (assignment !== null) {
+    const assigned = assignment?.[2] === undefined ? '' : unquote(assignment[2]);
+    const name = assigned.length > 0 ? (assignment?.[1] ?? file) : file;
+    const value = assigned.length > 0 ? assigned : line;
+    if (assigned.length > 0) {
       candidates.push({ name, value });
     }
     for (const token of value.match(TOKEN) ?? []) {
-      candidates.push({ name, value: token });
+      if (LETTER.test(token) && DIGIT.test(token)) {
+        candidates.push({ name, value: token });
+      }
     }
   }
   const unique = new Map<string, Secret>();

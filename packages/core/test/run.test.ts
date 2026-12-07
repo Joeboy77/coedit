@@ -145,6 +145,16 @@ describe('readSecrets', () => {
     ]);
   });
 
+  it('separates a token from the key in front of it', () => {
+    const npmrc = '//registry.npmjs.org/:_authToken=npm_AbCdEfGhIjKlMnOpQrSt1234';
+    expect(readSecrets('.npmrc', npmrc)).toEqual([
+      { name: '.npmrc', value: 'npm_AbCdEfGhIjKlMnOpQrSt1234' },
+    ]);
+    expect(readSecrets('key.txt', 'c2VjcmV0LXNlY3JldC1zZWNyZXQ=')).toEqual([
+      { name: 'key.txt', value: 'c2VjcmV0LXNlY3JldC1zZWNyZXQ=' },
+    ]);
+  });
+
   it('names JSON strings by their key and bare lines by their file', () => {
     const json = JSON.stringify({ token: 'tok-123456', nested: { list: ['alpha-key', 7] } });
     expect(readSecrets('config/secrets.json', json)).toEqual(
@@ -157,11 +167,13 @@ describe('readSecrets', () => {
       '-----BEGIN PRIVATE KEY-----',
       'MIIEvQIBADANBgkqhkiG9w0BAQEFAASC',
       'BKcwggSjAgEAAoIBAQC7',
+      'AAAAAAAAAAAAAAAAAAAAAA==',
       '-----END PRIVATE KEY-----',
     ].join('\n');
     expect(readSecrets('keys/id_rsa', pem)).toEqual([
       { name: 'id_rsa', value: 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASC' },
       { name: 'id_rsa', value: 'BKcwggSjAgEAAoIBAQC7' },
+      { name: 'id_rsa', value: 'AAAAAAAAAAAAAAAAAAAAAA==' },
     ]);
     expect(readSecrets('broken.json', '{not json\nkey: valuevalue')).toEqual([
       { name: 'key', value: 'valuevalue' },
