@@ -1,3 +1,4 @@
+import { filePendingStore } from './guest/pendingFiles.js';
 import { initCrypto } from '@coedit/protocol';
 import * as vscode from 'vscode';
 import { DocumentBindings } from './binding/documentBindings.js';
@@ -49,6 +50,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     profile: () => profiles.ensure(),
     githubToken: () => github.token(),
     secrets: context.secrets,
+    pendingStore: filePendingStore(context.globalStorageUri),
     approvals: {
       ask: (request) => approvals.ask(request),
       cancel: (userId) => {

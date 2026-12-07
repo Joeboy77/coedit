@@ -328,13 +328,17 @@ describe('sharing a folder', () => {
     guest.peer.client.close();
   });
 
-  it('never follows a symbolic link out of the shared folder', async () => {
+  it('never follows a symbolic link out of the shared folder', async function () {
     const api = await coeditApi();
     api.setApprovals(answerJoinsWith({ accept: true, role: 'editor' }));
     const outside = mkdtempSync(join(tmpdir(), 'coedit-outside-'));
     write(outside, 'id_key', `${MARKER}\n`);
     const root = projectWithSecrets();
-    symlinkSync(join(outside, 'id_key'), join(root, 'early-link.txt'));
+    try {
+      symlinkSync(join(outside, 'id_key'), join(root, 'early-link.txt'));
+    } catch {
+      this.skip();
+    }
     const session = await api.sessions.host(
       { scope: { root: vscode.Uri.file(root) } },
       relay.serverUrl,

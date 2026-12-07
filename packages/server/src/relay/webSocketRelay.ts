@@ -8,11 +8,13 @@ import type { RoomRouter } from './roomRouter.js';
 export const RELAY_PATH = '/v1/ws';
 
 const UNSUPPORTED_DATA = 1003;
+export const HEARTBEAT_INTERVAL_MS = 15_000;
 
 export interface RelayOptions {
   readonly maxMessageBytes: number;
   readonly helloTimeoutMs: number;
   readonly trustProxy: boolean;
+  readonly heartbeatMs?: number;
 }
 
 export interface AttachedRelay {
@@ -29,6 +31,18 @@ export function attachRelay(
   options: RelayOptions,
 ): AttachedRelay {
   const sockets = new WebSocketServer({ noServer: true, maxPayload: options.maxMessageBytes });
+  const answered = new WeakMap<WebSocket, boolean>();
+  const heartbeat = setInterval(() => {
+    for (const client of sockets.clients) {
+      if (answered.get(client) === false) {
+        client.terminate();
+        continue;
+      }
+      answered.set(client, false);
+      client.ping();
+    }
+  }, options.heartbeatMs ?? HEARTBEAT_INTERVAL_MS);
+  heartbeat.unref();
 
   const onUpgrade = (request: IncomingMessage, socket: Duplex, head: Buffer): void => {
     if (pathOf(request) !== RELAY_PATH) {
@@ -52,6 +66,10 @@ export function attachRelay(
       },
       { address },
     );
+    answered.set(webSocket, true);
+    webSocket.on('pong', () => {
+      answered.set(webSocket, true);
+    });
     const helloTimer = setTimeout(() => {
       if (!connection.joined) {
         webSocket.close(CLOSE_CODES.helloTimeout, 'helloTimeout');
@@ -78,6 +96,7 @@ export function attachRelay(
   return {
     close: () =>
       new Promise<void>((resolve) => {
+        clearInterval(heartbeat);
         server.off('upgrade', onUpgrade);
         for (const client of sockets.clients) {
           client.terminate();

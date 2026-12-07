@@ -1,4 +1,11 @@
-import { DocRegistry, LOCAL_ORIGIN, RoomClient, type Scheduler } from '@coedit/core';
+import {
+  DocRegistry,
+  LOCAL_ORIGIN,
+  RoomClient,
+  type ConnectRelaySocket,
+  type RelaySocket,
+  type Scheduler,
+} from '@coedit/core';
 import type { Credential, GuestRole } from '@coedit/protocol';
 import * as Y from 'yjs';
 import type { Identity, InMemoryNetwork, NetworkLink } from './inMemoryNetwork.js';
@@ -12,17 +19,19 @@ export interface HeadlessClientOptions {
   readonly approveAs?: GuestRole;
   readonly scheduler: Scheduler;
   readonly random?: Random;
+  readonly autoReconnect?: boolean;
 }
 
 interface Connected {
   readonly client: RoomClient;
   readonly registry: DocRegistry;
-  readonly link: NetworkLink;
 }
 
 export class HeadlessClient {
   readonly docs = new Map<string, Y.Doc>();
   private connected: Connected | null = null;
+  private link: NetworkLink | null = null;
+  private offline = false;
 
   private constructor(
     private readonly network: InMemoryNetwork,
@@ -81,10 +90,23 @@ export class HeadlessClient {
     this.connected?.registry.flush();
   }
 
+  get isReconnecting(): boolean {
+    return this.connected?.client.isReconnecting ?? false;
+  }
+
   disconnect(): void {
-    if (this.connected !== null) {
-      this.network.sever(this.connected.link);
+    if (this.link !== null) {
+      this.network.sever(this.link);
     }
+  }
+
+  goOffline(): void {
+    this.offline = true;
+    this.disconnect();
+  }
+
+  goOnline(): void {
+    this.offline = false;
   }
 
   async reconnect(): Promise<void> {
@@ -93,6 +115,15 @@ export class HeadlessClient {
     this.connected = null;
     await this.connect();
   }
+
+  private readonly connectSocket: ConnectRelaySocket = (url, handlers): RelaySocket => {
+    const socket = this.network.connect(url, handlers);
+    this.link = this.network.latestLink ?? null;
+    if (this.offline && this.link !== null) {
+      this.network.sever(this.link);
+    }
+    return socket;
+  };
 
   private async connect(): Promise<void> {
     const random = this.options.random ?? seededRandom(1);
@@ -104,8 +135,9 @@ export class HeadlessClient {
       clientVersion: 'headless',
       token: this.options.identity.token,
       credential: this.options.credential,
-      connect: this.network.connect,
+      connect: this.connectSocket,
       scheduler: this.options.scheduler,
+      reconnect: this.options.autoReconnect === true ? { random } : false,
     });
     const registry = new DocRegistry(
       {
@@ -128,14 +160,15 @@ export class HeadlessClient {
         });
       });
     }
+    client.onConnectionChange.on((state) => {
+      if (state === 'open') {
+        registry.resync();
+      }
+    });
     const pending = client.connect();
-    const link = this.network.latestLink;
-    if (link === undefined) {
-      throw new Error('The network did not create a link.');
-    }
     this.network.deliverAll(random);
     await pending;
-    this.connected = { client, registry, link };
+    this.connected = { client, registry };
     for (const [docId, doc] of this.docs) {
       registry.register(docId, doc);
     }

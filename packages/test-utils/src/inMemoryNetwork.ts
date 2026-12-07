@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import type { ConnectRelaySocket, RelaySocket } from '@coedit/core';
+import type { ConnectRelaySocket, RelaySocket, Scheduler } from '@coedit/core';
 import {
   generateDeviceKeyPair,
   signChallenge,
@@ -35,6 +35,8 @@ interface InternalLink extends NetworkLink {
 
 export interface InMemoryNetworkOptions {
   readonly maxParticipants?: number;
+  readonly scheduler?: Scheduler;
+  readonly hostGraceMs?: number;
 }
 
 export class InMemoryNetwork {
@@ -46,13 +48,20 @@ export class InMemoryNetwork {
   private nextId = 0;
 
   constructor(options: InMemoryNetworkOptions = {}) {
+    const { scheduler } = options;
     this.router = new RoomRouter(
-      { maxParticipants: options.maxParticipants ?? 25 },
+      {
+        maxParticipants: options.maxParticipants ?? 25,
+        ...(options.hostGraceMs === undefined ? {} : { hostGraceMs: options.hostGraceMs }),
+      },
       createLogger(() => undefined),
       {
         identify: (token) => this.auth.identify(token),
         directory: this.directory,
         joinLimiter: new RateLimiter({ capacity: 1_000_000, refillPerMinute: 1_000_000 }),
+        ...(scheduler === undefined
+          ? {}
+          : { schedule: (callback, delayMs) => scheduler.schedule(callback, delayMs) }),
       },
     );
   }

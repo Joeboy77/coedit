@@ -7,6 +7,7 @@ import type { Profile } from '../identity/profile.js';
 import type { RedactingLog } from '../log/redactingLog.js';
 import { relayUrl } from '../net/webSocketConnector.js';
 import type { RelaySessions } from '../net/relaySessions.js';
+import type { PendingStore } from '../guest/offlineEdits.js';
 import { clearRestore, loadRestore, saveRestore } from '../guest/restore.js';
 import {
   addRoomFolder,
@@ -34,6 +35,7 @@ export interface SessionManagerOptions {
   readonly profile: () => Promise<Profile>;
   readonly githubToken: () => Promise<string | undefined>;
   readonly secrets: SecretStore;
+  readonly pendingStore: PendingStore;
   readonly approvals: ApprovalPrompt;
   readonly log: RedactingLog;
 }
@@ -41,7 +43,7 @@ export interface SessionManagerOptions {
 const endMessages: Record<SessionEnd['reason'], string | null> = {
   ended_by_user: null,
   window_closed: null,
-  host_left: 'The host ended the CoEdit session.',
+  host_left: 'The host did not come back, so the CoEdit session ended.',
   connection_lost: 'The connection to the CoEdit relay was lost.',
   removed: 'The host removed you from the CoEdit session.',
   room_ended: 'The CoEdit session has ended.',
@@ -126,13 +128,25 @@ export class SessionManager implements vscode.Disposable {
       throw new Error(`The CoEdit server address "${serverUrl}" is not a valid http or https URL.`);
     }
     const profile = await this.options.profile();
+    const githubToken = await this.options.githubToken();
     const { api, session } = await this.options.relays.signIn(
       serverUrl,
       profile.displayName,
-      await this.options.githubToken(),
+      githubToken,
     );
     this.options.log.protect(session.token);
+    const refreshToken = async (): Promise<string> => {
+      const refreshed = await this.options.relays.signIn(
+        serverUrl,
+        profile.displayName,
+        githubToken,
+      );
+      this.options.log.protect(refreshed.session.token);
+      return refreshed.session.token;
+    };
     return {
+      refreshToken,
+      pendingStore: this.options.pendingStore,
       serverUrl,
       relayUrl: url,
       userId: session.userId,

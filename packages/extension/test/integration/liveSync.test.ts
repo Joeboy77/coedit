@@ -312,3 +312,78 @@ describe('live sync of one file', () => {
     assert.equal(api.sessions.current, null);
   });
 });
+
+describe('unreliable connections', () => {
+  async function joinHeadlessHost() {
+    const api = await coeditApi();
+    const key = generateRoomKey();
+    const { peer: host, room, identity } = await hostPeer(relay, 'Flaky Host', key);
+    const fileId = randomId();
+    const { roomDoc, fileDoc } = hostedRoomDocs(identity.userId, fileId, 'notes.md');
+    host.registry.register(room.roomId, roomDoc);
+    host.registry.register(fileId, fileDoc);
+    const session = await api.sessions.join({
+      serverUrl: relay.serverUrl,
+      roomId: room.roomId,
+      inviteToken: room.invite.inviteToken,
+      key,
+    });
+    const document = await guestDocument(session);
+    return { api, key, host, room, identity, roomDoc, fileDoc, fileId, session, document };
+  }
+
+  it('keeps a VS Code guest editing through a dropped connection', async () => {
+    const { api, host, fileDoc, session, document } = await joinHeadlessHost();
+    const hostText = fileDoc.getText('content');
+    const states: string[] = [];
+    session.status.onChange.on((state) => states.push(state));
+
+    relay.dropConnections();
+    await waitFor(() => session.status.state === 'reconnecting', 'the guest to start reconnecting');
+    assert.match(api.statusBar.text ?? '', /sync~spin/);
+    assert.equal(await typeAtEnd(document, 'written offline\r\n'), true);
+
+    await waitFor(() => session.status.state === 'connected', 'the guest to reconnect');
+    await waitFor(
+      () => hostText.toJSON().endsWith('written offline\r\n'),
+      'the offline edit at the host',
+    );
+    fileDoc.transact(() => {
+      hostText.insert(hostText.length, 'after the drop\r\n');
+    }, LOCAL_ORIGIN);
+    await waitFor(
+      () => document.getText().endsWith('after the drop\r\n'),
+      'the host edit after reconnecting',
+    );
+    assert.equal(hostText.toJSON(), document.getText());
+    assert.equal(states[0], 'reconnecting');
+    assert.equal(api.sessions.current, session);
+    host.client.close();
+  });
+
+  it('makes shared files read-only while the host is away and editable when they return', async () => {
+    const { api, key, host, room, identity, roomDoc, fileDoc, fileId, session, document } =
+      await joinHeadlessHost();
+    const permissions = async (): Promise<vscode.FilePermission | undefined> =>
+      (await vscode.workspace.fs.stat(document.uri)).permissions;
+    assert.equal(await permissions(), undefined);
+
+    host.client.close();
+    await waitFor(() => session.status.state === 'host_away', 'the host to be away');
+    assert.equal(await permissions(), vscode.FilePermission.Readonly);
+    assert.match(api.statusBar.text ?? '', /debug-disconnect/);
+
+    const returned = await connectPeer(relay, identity, room.roomId, key, {
+      kind: 'host',
+      hostToken: room.hostToken,
+    });
+    returned.registry.register(room.roomId, roomDoc);
+    returned.registry.register(fileId, fileDoc);
+    await waitFor(() => session.status.state === 'connected', 'the host to come back');
+    assert.equal(await permissions(), undefined);
+    assert.equal(api.sessions.current, session);
+
+    returned.client.close();
+    await waitFor(() => api.sessions.current === null, 'the session to end after the grace period');
+  });
+});

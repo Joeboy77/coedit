@@ -594,3 +594,51 @@ describe('RoomRouter leaving', () => {
     expect(connection.joined).toBe(false);
   });
 });
+
+describe('RoomRouter host grace period', () => {
+  it('keeps guests connected while the host is away and resumes when the host returns', async () => {
+    const { room, host, approve, connect, router, fireTimers } = await hostedRoom();
+    const guest = approve('Ada');
+    guest.peer.clear();
+    host.connection.disconnect();
+
+    expect(guest.peer.closed).toBeNull();
+    expect(guest.peer.types()).toEqual(['participant-left']);
+    const back = connect(room.roomId, host.user, { kind: 'host', hostToken: room.hostToken });
+    expect(back.connection.joined).toBe(true);
+    expect(guest.peer.types()).toEqual(['participant-left', 'participant-joined']);
+    fireTimers();
+    expect(guest.peer.closed).toBeNull();
+    expect(router.participantsOf(room.roomId).sort()).toEqual(
+      [host.user.userId, guest.user.userId].sort(),
+    );
+  });
+
+  it('closes every guest and deletes the room when the host stays away past the grace period', async () => {
+    const { room, host, approve, directory, fireTimers, logLines } = await hostedRoom();
+    const editor = approve('Ada');
+    const viewer = approve('Grace', 'viewer');
+    host.connection.disconnect();
+    fireTimers();
+
+    expect(editor.peer.closed?.code).toBe(CLOSE_CODES.hostOffline);
+    expect(viewer.peer.closed?.code).toBe(CLOSE_CODES.hostOffline);
+    expect(directory.has(room.roomId)).toBe(false);
+    expect(logLines.some((line) => line.includes('host_grace_expired'))).toBe(true);
+  });
+
+  it('keeps counting the grace period when guests leave and come back', async () => {
+    const { room, host, approve, invite, directory, fireTimers } = await hostedRoom();
+    const guest = approve('Ada');
+    host.connection.disconnect();
+    guest.connection.disconnect();
+    fireTimers();
+    expect(directory.has(room.roomId)).toBe(true);
+
+    const returning = invite(room, guest.user);
+    expect(returning.connection.joined).toBe(true);
+    fireTimers();
+    expect(returning.peer.closed?.code).toBe(CLOSE_CODES.hostOffline);
+    expect(directory.has(room.roomId)).toBe(false);
+  });
+});

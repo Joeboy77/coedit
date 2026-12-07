@@ -35,5 +35,8 @@ export function sessionEndReason(code: number): SessionEndReason {
   if (reason === 'roomEnded') {
     return 'room_ended';
   }
+  if (reason === 'hostOffline') {
+    return 'host_left';
+  }
   return 'connection_lost';
 }

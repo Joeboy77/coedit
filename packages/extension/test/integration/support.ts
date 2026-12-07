@@ -1,3 +1,4 @@
+import type { Socket } from 'node:net';
 import { createServer } from 'node:net';
 import type { AddressInfo } from 'node:net';
 import {
@@ -26,7 +27,10 @@ export interface LocalRelay {
   readonly serverUrl: string;
   readonly wsUrl: string;
   readonly logLines: string[];
+  dropConnections(): void;
 }
+
+export const TEST_HOST_GRACE_MS = 2_000;
 
 async function freePort(): Promise<number> {
   const probe = createServer();
@@ -54,9 +58,25 @@ export async function startLocalRelay(): Promise<LocalRelay> {
       maxRooms: 100,
     },
     createLogger((line) => logLines.push(line)),
+    { hostGraceMs: TEST_HOST_GRACE_MS },
   );
+  const sockets = new Set<Socket>();
+  server.http.on('connection', (socket: Socket) => {
+    sockets.add(socket);
+    socket.on('close', () => sockets.delete(socket));
+  });
   await new Promise<void>((resolve) => server.http.listen(port, '127.0.0.1', resolve));
-  return { server, serverUrl, wsUrl: `ws://127.0.0.1:${String(port)}/v1/ws`, logLines };
+  return {
+    server,
+    serverUrl,
+    wsUrl: `ws://127.0.0.1:${String(port)}/v1/ws`,
+    logLines,
+    dropConnections: () => {
+      for (const socket of sockets) {
+        socket.destroy();
+      }
+    },
+  };
 }
 
 export async function coeditApi(): Promise<CoEditApi> {
@@ -159,6 +179,11 @@ export async function connectPeer(
   });
   client.onMessage.on((message) => {
     registry.handleMessage(message);
+  });
+  client.onConnectionChange.on((state) => {
+    if (state === 'open') {
+      registry.resync();
+    }
   });
   const { approveAs } = options;
   if (approveAs !== undefined) {

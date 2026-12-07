@@ -55,10 +55,18 @@ export {
 } from './presence/presenceState.js';
 export type { ConnectRelaySocket, RelaySocket, RelaySocketHandlers } from './relaySocket.js';
 export {
+  ABNORMAL_CLOSURE,
+  PING_INTERVAL_MS,
+  RECONNECT_INITIAL_DELAY_MS,
+  RECONNECT_MAX_DELAY_MS,
+  reconnectDelay,
   RoomClient,
   RoomClientError,
+  shouldReconnect,
   WELCOME_TIMEOUT_MS,
   type CloseInfo,
+  type ConnectionState,
+  type ReconnectOptions,
   type JoinRequest,
   type ReceivedMessage,
   type RoleChange,

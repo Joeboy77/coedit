@@ -110,3 +110,20 @@ describe('RoomDirectory', () => {
     rooms.disconnected('x');
   });
 });
+
+describe('RoomDirectory host absence', () => {
+  it('measures how long the host has been away', () => {
+    let now = 1_000;
+    const directory = new RoomDirectory({ maxRooms: 5, idleRoomMs: 60_000, now: () => now });
+    const room = directory.create('host');
+    expect(room).not.toBeNull();
+    const roomId = room?.roomId ?? '';
+    expect(directory.hostAwayFor(roomId)).toBeNull();
+    directory.hostDisconnected(roomId);
+    now += 2_500;
+    expect(directory.hostAwayFor(roomId)).toBe(2_500);
+    directory.hostConnected(roomId);
+    expect(directory.hostAwayFor(roomId)).toBeNull();
+    expect(directory.hostAwayFor('missing')).toBeNull();
+  });
+});

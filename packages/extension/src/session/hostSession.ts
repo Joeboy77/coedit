@@ -16,6 +16,7 @@ import { SessionPresence } from '../presence/sessionPresence.js';
 import { formatInviteLink } from './inviteLink.js';
 import { openRoomConnection, type RoomConnection } from './roomConnection.js';
 import { sessionEndReason } from './closeReasons.js';
+import { ConnectionStatus } from './connectionStatus.js';
 import type { Session, SessionEnd, SessionEnvironment, StopReason } from './session.js';
 
 export interface ShareRequest {
@@ -37,6 +38,8 @@ function autoSaveEnabled(): boolean {
 export class HostSession implements Session {
   readonly role = 'host';
   readonly onEnded = new Emitter<SessionEnd>();
+  readonly status = new ConnectionStatus();
+  private readonly stopFollowing: () => void;
   private ended = false;
 
   private constructor(
@@ -48,7 +51,9 @@ export class HostSession implements Session {
     private readonly connection: RoomConnection,
     readonly presence: SessionPresence,
     private readonly environment: SessionEnvironment,
-  ) {}
+  ) {
+    this.stopFollowing = this.status.follow(connection.client);
+  }
 
   static async start(request: ShareRequest, environment: SessionEnvironment): Promise<HostSession> {
     await initCrypto();
@@ -172,6 +177,8 @@ export class HostSession implements Session {
     }
     this.ended = true;
     const { environment } = this;
+    this.stopFollowing();
+    this.status.dispose();
     this.presence.dispose();
     this.files.dispose();
     this.texts.dispose();

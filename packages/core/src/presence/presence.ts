@@ -119,6 +119,15 @@ export class Presence {
     }
   }
 
+  announce(): void {
+    if (this.disposed) {
+      return;
+    }
+    this.cancelThrottle?.();
+    this.cancelThrottle = null;
+    this.broadcastNow();
+  }
+
   handlePeerLeft(userId: string): void {
     const clients = [...this.owners]
       .filter(([, owner]) => owner === userId)

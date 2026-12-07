@@ -70,6 +70,15 @@ export class SessionPresence implements vscode.Disposable {
       connection.client.onRoleChanged.on(() => {
         this.onChange.emit(undefined);
       }),
+      connection.client.onConnectionChange.on((state) => {
+        if (state === 'open') {
+          this.presence.announce();
+        }
+        this.onChange.emit(undefined);
+      }),
+      connection.client.onRtt.on(() => {
+        this.onChange.emit(undefined);
+      }),
       this.presence.onChange.on(() => {
         this.render();
         this.onChange.emit(undefined);
@@ -121,6 +130,7 @@ export class SessionPresence implements vscode.Disposable {
       isSelf: true,
       filePath: this.pathOf(this.presence.localState?.fileId ?? null),
       typing: false,
+      rttMs: this.options.connection.client.rttMs,
     };
     const seen = new Set<string>([this.options.userId]);
     const others: Person[] = [];
@@ -140,6 +150,7 @@ export class SessionPresence implements vscode.Disposable {
         isSelf: false,
         filePath: this.pathOf(participant.state.fileId),
         typing: isTyping(participant.state.typingAt, now),
+        rttMs: null,
       });
     }
     return [self, ...others.sort((first, second) => first.name.localeCompare(second.name))];

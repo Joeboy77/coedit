@@ -15,11 +15,19 @@ export const connectWebSocket: ConnectRelaySocket = (url, handlers) => {
   socket.on('close', (code: number, reason: Buffer) => {
     handlers.onClose(code, reason.toString());
   });
+  socket.on('pong', () => {
+    handlers.onPong?.();
+  });
   socket.on('error', () => undefined);
   return {
     send: (bytes) => {
       if (socket.readyState === WebSocket.OPEN) {
         socket.send(bytes);
+      }
+    },
+    ping: () => {
+      if (socket.readyState === WebSocket.OPEN) {
+        socket.ping();
       }
     },
     close: () => {

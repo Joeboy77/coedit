@@ -14,7 +14,12 @@ import {
 } from '@coedit/protocol';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { RelaySocketHandlers } from '../src/relaySocket.js';
-import { RoomClient, RoomClientError, type ReceivedMessage } from '../src/roomClient.js';
+import {
+  RoomClient,
+  RoomClientError,
+  type ReceivedMessage,
+  type RoomClientOptions,
+} from '../src/roomClient.js';
 import { StepScheduler } from './support.js';
 
 const ROOM = 'room';
@@ -89,6 +94,7 @@ async function connected(
     ['bob', 'host'],
   ],
   role: Role = 'editor',
+  extra: Partial<RoomClientOptions> = {},
 ) {
   const socket = new FakeSocket();
   const scheduler = new StepScheduler();
@@ -101,6 +107,7 @@ async function connected(
     ...CREDENTIALS,
     connect: socket.connect,
     scheduler,
+    ...extra,
   });
   const messages: ReceivedMessage[] = [];
   client.onMessage.on((message) => messages.push(message));
@@ -364,8 +371,8 @@ describe('RoomClient receiving', () => {
     expect(client.profileOf('bob')).toBeNull();
   });
 
-  it('reports when the connection closes', async () => {
-    const { socket, client } = await connected();
+  it('reports when the connection closes and reconnection is off', async () => {
+    const { socket, client } = await connected(undefined, undefined, { reconnect: false });
     const closes: { code: number; reason: string }[] = [];
     client.onClose.on((info) => closes.push(info));
     socket.handlers?.onClose(1006, 'network_lost');

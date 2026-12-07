@@ -71,3 +71,9 @@ The room document has the room id as its guid. Its `meta` map holds the protocol
 | 4411 | the room ended |
 | 4426 | unsupported protocol version |
 | 4429 | rate limited |
+
+## Liveness and reconnection
+
+The relay sends a WebSocket ping frame to every socket every 15 seconds and terminates a socket that did not answer the previous one. Clients may send their own ping frames to measure round-trip time. Neither uses an envelope message.
+
+When the host's socket closes, the relay keeps the room for the host grace period (300 seconds by default) and sends `participant-left` for the host. A host who rejoins with the same host token is admitted without approval. When the grace period ends without the host, the relay closes every connection in the room with 4410 and deletes the room. A known member who reconnects with the same credential is readmitted without approval, receives a new `welcome`, and should send sync-step1 for every open document.

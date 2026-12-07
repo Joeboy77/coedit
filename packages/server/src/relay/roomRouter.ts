@@ -26,6 +26,7 @@ import type { RoomDirectory } from '../rooms/roomDirectory.js';
 export { CLOSE_CODES };
 
 export const APPROVAL_TIMEOUT_MS = 120_000;
+export const HOST_GRACE_MS = 300_000;
 export const MAX_PENDING_PER_ROOM = 20;
 
 export interface Peer {
@@ -40,6 +41,7 @@ export interface PeerInfo {
 export interface RouterLimits {
   readonly maxParticipants: number;
   readonly approvalTimeoutMs?: number;
+  readonly hostGraceMs?: number;
 }
 
 export interface RouterDependencies {
@@ -78,6 +80,7 @@ interface PendingGuest {
 interface LiveRoom {
   readonly members: Map<string, Member>;
   readonly pending: Map<string, PendingGuest>;
+  cancelGrace: (() => void) | null;
 }
 
 type ConnectionState =
@@ -192,7 +195,11 @@ export class RoomRouter {
     if (!directory.has(roomId)) {
       return closeWith(peer, 'roomNotFound');
     }
-    const room = this.rooms.get(roomId) ?? { members: new Map(), pending: new Map() };
+    const room = this.rooms.get(roomId) ?? {
+      members: new Map(),
+      pending: new Map(),
+      cancelGrace: null,
+    };
     if (room.members.has(userId) || room.pending.has(userId)) {
       return closeWith(peer, 'duplicateUser');
     }
@@ -218,6 +225,7 @@ export class RoomRouter {
     if (knownRole !== null && knownRole !== 'host') {
       this.rooms.set(roomId, room);
       const member = this.admit(roomId, room, userId, knownRole, peer, identity.profile);
+      this.watchHostAbsence(roomId, room);
       return { kind: 'joined', roomId, member };
     }
     if (!this.dependencies.joinLimiter.takeAll([`user:${userId}`, `ip:${info.address}`])) {
@@ -266,6 +274,11 @@ export class RoomRouter {
     const member: Member = { userId, peer, role, profile };
     room.members.set(userId, member);
     this.dependencies.directory.connected(roomId);
+    if (role === 'host') {
+      room.cancelGrace?.();
+      room.cancelGrace = null;
+      this.dependencies.directory.hostConnected(roomId);
+    }
     this.sendControl(peer, userId, roomId, 'welcome', {
       role,
       participants: [...room.members.values()].map((other) => ({
@@ -285,6 +298,38 @@ export class RoomRouter {
     }
     this.logger.info('participant_joined', { roomId, participants: room.members.size, role });
     return member;
+  }
+
+  private watchHostAbsence(roomId: string, room: LiveRoom): void {
+    if (room.cancelGrace !== null || this.hostMember(roomId, room) !== undefined) {
+      return;
+    }
+    const awayFor = this.dependencies.directory.hostAwayFor(roomId);
+    if (awayFor === null) {
+      return;
+    }
+    const graceMs = this.limits.hostGraceMs ?? HOST_GRACE_MS;
+    room.cancelGrace = this.schedule(
+      () => {
+        room.cancelGrace = null;
+        this.expireHost(roomId, room);
+      },
+      Math.max(0, graceMs - awayFor),
+    );
+  }
+
+  private expireHost(roomId: string, room: LiveRoom): void {
+    if (this.hostMember(roomId, room) !== undefined) {
+      return;
+    }
+    for (const guest of [...room.pending.values()]) {
+      closeWith(guest.peer, 'hostOffline');
+    }
+    for (const member of [...room.members.values()]) {
+      closeWith(member.peer, 'hostOffline');
+    }
+    this.dependencies.directory.delete(roomId);
+    this.logger.info('host_grace_expired', { roomId });
   }
 
   private hostMember(roomId: string, room: LiveRoom): Member | undefined {
@@ -441,9 +486,11 @@ export class RoomRouter {
       });
     }
     if (member.role === 'host') {
+      this.dependencies.directory.hostDisconnected(roomId);
       for (const guest of [...room.pending.values()]) {
         closeWith(guest.peer, 'hostOffline');
       }
+      this.watchHostAbsence(roomId, room);
     }
     this.forgetIfEmpty(roomId, room);
     this.logger.info('participant_left', { roomId, participants: room.members.size });
@@ -451,6 +498,8 @@ export class RoomRouter {
 
   private forgetIfEmpty(roomId: string, room: LiveRoom): void {
     if (room.members.size === 0 && room.pending.size === 0 && this.rooms.get(roomId) === room) {
+      room.cancelGrace?.();
+      room.cancelGrace = null;
       this.rooms.delete(roomId);
     }
   }

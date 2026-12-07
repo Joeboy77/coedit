@@ -150,3 +150,33 @@
 - When another participant renames a file you have open, your tab shows the old path as deleted. Reopen the file from the Explorer.
 - Rule changes made on the host's own disk apply at once. Only guest changes wait for approval.
 - The share preview counts files but does not open them. A folder over 20,000 entries is shared in part, and the preview says so.
+
+## M5. Resilience (2026-12-07)
+
+**What works**
+
+- Dropped connections recover on their own. CoEdit waits 0.5 seconds, then up to 30 seconds with jitter, gets a fresh token and rejoins without asking the host again. Edits typed while offline reach everyone when the link is back.
+- The status bar shows the state: `CoEdit: 3` when connected, a spinning icon while reconnecting, and a disconnected icon when the host is away. The tooltip and the participants view show your round-trip time.
+- When the host drops, guests see a warning and shared files become read-only. If the host returns within 5 minutes, editing resumes. Otherwise the session ends and guests are told why.
+- Edits made while offline are kept on disk, so they survive a window reload.
+- The relay pings every connection every 15 seconds and closes the ones that stopped answering.
+
+**How to see it**
+
+1. Run `pnpm build`, then `pnpm --filter @coedit/server dev`.
+2. Share a file from one Extension Development Host and join from a second.
+3. Stop the relay, type in the guest window, and start the relay again. The status bar spins, then the edits appear on the host.
+4. Turn off the host's network. The guest's files turn read-only. Turn it back on within 5 minutes and editing resumes.
+
+**Evidence**
+
+| Check | Result |
+|---|---|
+| Unit, property and fuzz tests | 549 passing. They cover backoff and jitter, which close codes are retried, token refresh, stale sockets, missed pongs, resync, the router grace period, relay heartbeats, connection status and pending edits on disk |
+| Resilience fuzzing | 400 runs of 3 to 5 headless clients with random edits, dropped links and outages, all converging. A 60-second outage on the guest side and on the host side loses no edits, and the room closes with `hostOffline` after the grace period |
+| Integration tests in VS Code 1.149 | 22 passing. A VS Code guest keeps typing while the relay drops every connection and its edits reach the host. Its files become read-only while the host is away and editable when the host returns, and the session ends after the grace period |
+
+**Known limits**
+
+- Round-trip times are shown only to their owner.
+- A guest who reloads during an outage gets their pending edits back only if the session is restored. If the session has ended, the stored edits are deleted.

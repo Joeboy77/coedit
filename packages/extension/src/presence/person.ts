@@ -12,6 +12,7 @@ export interface Person {
   readonly filePath: string | null;
   readonly typing: boolean;
   readonly github: GitHubAccount | null;
+  readonly rttMs: number | null;
 }
 
 export function isTyping(typingAt: number | null, now: number): boolean {
@@ -34,6 +35,9 @@ export function describePerson(person: Person): string {
   }
   if (person.typing) {
     parts.push('typing');
+  }
+  if (person.rttMs !== null) {
+    parts.push(`${String(Math.round(person.rttMs))} ms`);
   }
   return parts.join(' · ');
 }

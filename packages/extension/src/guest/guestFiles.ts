@@ -21,6 +21,7 @@ import type { SharedTexts } from '../files/sharedTexts.js';
 import { isRoomUri } from '../fs/coeditFileSystemProvider.js';
 import type { RoomConnection } from '../session/roomConnection.js';
 import { withTimeout } from '../session/timeout.js';
+import type { OfflineEdits } from './offlineEdits.js';
 
 export const GUEST_REQUEST_TIMEOUT_MS = 15_000;
 
@@ -42,6 +43,7 @@ export interface GuestFilesOptions {
   readonly texts: SharedTexts;
   readonly uriOf: (path: string) => vscode.Uri;
   readonly requestTimeoutMs?: number;
+  readonly offline?: OfflineEdits;
 }
 
 export class GuestFileError extends Error {
@@ -218,12 +220,14 @@ export class GuestFiles {
     }
     const { registry } = this.options.connection;
     let doc = this.docs.get(fileId);
-    this.send('doc-open', { fileId });
     if (doc === undefined) {
       doc = new Y.Doc({ guid: fileId });
       this.docs.set(fileId, doc);
+      await this.options.offline?.restore(fileId, doc);
       registry.register(fileId, doc);
+      this.options.offline?.track(fileId, doc);
     }
+    this.send('doc-open', { fileId });
     await withTimeout(
       registry.whenSynced(fileId),
       this.options.requestTimeoutMs ?? GUEST_REQUEST_TIMEOUT_MS,
@@ -241,6 +245,7 @@ export class GuestFiles {
   }
 
   private forget(fileId: string): void {
+    this.options.offline?.untrack(fileId);
     this.options.texts.remove(fileId);
     if (this.docs.delete(fileId)) {
       this.options.connection.registry.unregister(fileId);

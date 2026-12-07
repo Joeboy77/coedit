@@ -31,6 +31,7 @@ interface RoomRecord {
   readonly banned: Set<string>;
   connections: number;
   idleSince: number;
+  hostAwaySince: number | null;
 }
 
 export type HostCheck = 'ok' | 'not_found' | 'forbidden';
@@ -85,6 +86,7 @@ export class RoomDirectory {
       banned: new Set(),
       connections: 0,
       idleSince: this.now(),
+      hostAwaySince: null,
     };
     this.rooms.set(roomId, record);
     return { roomId, hostToken, invite: this.addInvite(record, DEFAULT_INVITE_TTL_MS) };
@@ -190,6 +192,25 @@ export class RoomDirectory {
         record.idleSince = this.now();
       }
     }
+  }
+
+  hostConnected(roomId: string): void {
+    const record = this.rooms.get(roomId);
+    if (record !== undefined) {
+      record.hostAwaySince = null;
+    }
+  }
+
+  hostDisconnected(roomId: string): void {
+    const record = this.rooms.get(roomId);
+    if (record !== undefined) {
+      record.hostAwaySince = this.now();
+    }
+  }
+
+  hostAwayFor(roomId: string): number | null {
+    const since = this.rooms.get(roomId)?.hostAwaySince ?? null;
+    return since === null ? null : Math.max(0, this.now() - since);
   }
 
   sweep(): string[] {

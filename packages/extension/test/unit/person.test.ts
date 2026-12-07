@@ -11,12 +11,14 @@ const base: Person = {
   filePath: 'src/app.ts',
   typing: false,
   github: null,
+  rttMs: null,
 };
 
 describe('describePerson', () => {
   it.each<[Partial<Person>, string]>([
     [{ isSelf: true, role: 'host' }, 'you · host'],
     [{ isSelf: true }, 'you'],
+    [{ isSelf: true, rttMs: 42.4 }, 'you · 42 ms'],
     [{}, 'in src/app.ts'],
     [{ filePath: null }, 'elsewhere'],
     [{ role: 'host', typing: true }, 'host · in src/app.ts · typing'],

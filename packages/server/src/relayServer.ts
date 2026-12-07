@@ -32,6 +32,8 @@ export type RelayServerConfig = Pick<
 export interface RelayTimeouts {
   readonly helloTimeoutMs?: number;
   readonly approvalTimeoutMs?: number;
+  readonly hostGraceMs?: number;
+  readonly heartbeatMs?: number;
   readonly verifyGitHub?: VerifyGitHub;
 }
 
@@ -53,13 +55,15 @@ export async function createRelayServer(
     new TokenSigner(config.serverSecret ?? randomBytes(32)),
     authAudience(config.publicUrl),
   );
+  const hostGraceMs = timeouts.hostGraceMs ?? (config.hostGraceSeconds ?? 300) * 1_000;
   const directory = new RoomDirectory({
     maxRooms: config.maxRooms,
-    idleRoomMs: (config.hostGraceSeconds ?? 300) * 1_000,
+    idleRoomMs: hostGraceMs,
   });
   const router = new RoomRouter(
     {
       maxParticipants: config.maxParticipants,
+      hostGraceMs,
       ...(timeouts.approvalTimeoutMs === undefined
         ? {}
         : { approvalTimeoutMs: timeouts.approvalTimeoutMs }),
@@ -94,6 +98,7 @@ export async function createRelayServer(
   const relay = attachRelay(http, router, {
     maxMessageBytes: config.maxMessageBytes,
     helloTimeoutMs: timeouts.helloTimeoutMs ?? HELLO_TIMEOUT_MS,
+    ...(timeouts.heartbeatMs === undefined ? {} : { heartbeatMs: timeouts.heartbeatMs }),
     trustProxy: config.trustProxy,
   });
   const sweeper = setInterval(() => {

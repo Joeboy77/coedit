@@ -25,8 +25,8 @@ class TestSocket {
     });
   }
 
-  static async open(url: string): Promise<TestSocket> {
-    const socket = new WebSocket(url);
+  static async open(url: string, answerPings = true): Promise<TestSocket> {
+    const socket = new WebSocket(url, { autoPong: answerPings });
     const testSocket = new TestSocket(socket);
     await new Promise<void>((resolve, reject) => {
       socket.once('open', () => {
@@ -161,6 +161,20 @@ describe('WebSocket relay', () => {
       code: CLOSE_CODES.helloTimeout,
       reason: 'helloTimeout',
     });
+  });
+
+  it('drops connections that stop answering pings and keeps the ones that answer', async () => {
+    const running = await startRelay({}, { helloTimeoutMs: 5_000, heartbeatMs: 40 });
+    const silent = await TestSocket.open(running.wsUrl, false);
+    const alive = await TestSocket.open(running.wsUrl);
+    const pings: number[] = [];
+    alive.socket.on('ping', () => pings.push(Date.now()));
+
+    const closed = await silent.closed;
+    expect(closed.code).toBe(1006);
+    expect(pings.length).toBeGreaterThan(0);
+    expect(alive.socket.readyState).toBe(WebSocket.OPEN);
+    alive.socket.close();
   });
 
   it('closes everything when the server shuts down', async () => {

@@ -255,3 +255,25 @@ Each entry records the date, the decision, the reason and the alternatives consi
 
 - **Decision:** M4 tests the enforcement points that exist now: manifest, `doc-open`, `blob-read`, `fs-op`, rule-file changes, error messages and logs. Each test plants a marker string in secret files and asserts it never reaches a guest, the relay log or the extension log. Run output, history and keep-alive upload get their tests in the milestones that build them.
 - **Reason:** A test for a feature that does not exist yet would prove nothing.
+
+## 2026-12-07. Heartbeat and round-trip time use WebSocket ping frames
+
+- **Decision:** The relay pings every socket every 15 seconds and terminates one that did not answer the previous ping. Clients send their own WebSocket ping every 15 seconds, measure the round-trip time from the pong, and treat a missing pong as an abnormal closure. The round-trip time is shown only to the participant it belongs to, in the status bar tooltip and the participants view.
+- **Reason:** Ping and pong frames are part of WebSocket, so the protocol stays as it was locked in M3. Sharing everyone's round-trip time would need a presence field.
+- **Alternatives:** `ping` and `pong` messages in the envelope, which change the protocol after M3.
+
+## 2026-12-07. Reconnection policy
+
+- **Decision:** `RoomClient` reconnects after an abnormal closure, a missed pong, a hello timeout, rate limiting and any close code below 4000 except 1002, 1003, 1007, 1008, 1009 and 1010. It waits with equal jitter, half the ceiling plus a random half, where the ceiling starts at 0.5 seconds and doubles up to 30 seconds. It gets a fresh session token before each attempt. A `duplicateUser` close is retried only while reconnecting, because the relay may still hold the old socket. After the relay welcomes it back, every open document sends sync-step1, so Yjs state vectors carry only the missing edits in each direction, and presence is announced again.
+- **Reason:** Spec section 8.14 and PRD NW-1. Every other close code is a decision by the host or the relay that a retry cannot change.
+
+## 2026-12-07. Host grace period lives in the relay router
+
+- **Decision:** When the host leaves a room, the router keeps the room for `HOST_GRACE_SECONDS` (default 300). Guests stay connected and learn that the host left from `participant-left`. They see a warning, and shared files become read-only until the host returns. Guests can still type while only their own connection is down, because the host is still there to receive the edits. If the host does not return in time, the router closes every guest with `hostOffline` (4410) and deletes the room. A known member who rejoins during the grace period restarts the timer for the time that remains.
+- **Reason:** PRD J4 and PS-2. The relay already knows who is connected, so no new message is needed.
+
+## 2026-12-07. Pending edits survive a reload
+
+- **Decision:** While a guest's connection or the host is away, the guest writes the full Yjs state of each open file to `globalStorage/pending/<roomId>/<fileId>.yjs` half a second after each change. When the guest opens that file again in the same room, the stored state is applied before syncing. The folder is deleted 10 seconds after the link is back, and when the session ends for any reason other than the window closing. Room and file ids are checked against `[A-Za-z0-9_-]{1,64}` before they become paths.
+- **Reason:** A window reload during an outage would otherwise lose edits the host has not received. Applying the whole state is safe because Yjs ignores updates it already has.
+- **Alternatives:** Store only the incremental updates, which saves disk but needs a log that has to be compacted.

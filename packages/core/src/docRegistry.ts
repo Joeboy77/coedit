@@ -91,6 +91,12 @@ export class DocRegistry {
     this.transport.send('sync-step1', docId, Y.encodeStateVector(doc));
   }
 
+  resync(): void {
+    for (const [docId, entry] of this.entries) {
+      this.transport.send('sync-step1', docId, Y.encodeStateVector(entry.doc));
+    }
+  }
+
   unregister(docId: string): void {
     const entry = this.entries.get(docId);
     if (entry === undefined) {

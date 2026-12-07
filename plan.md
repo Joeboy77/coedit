@@ -272,10 +272,10 @@ Gate
 **PRD:** NW-1, PS-1, PS-2.
 
 Tasks
-- [ ] Reconnection with exponential backoff and jitter, then sync-step1 for every open doc.
-- [ ] Pending updates persisted so they survive a window reload.
-- [ ] Host grace period, read-only banner while the host is away, room close after the grace period.
-- [ ] Ping every 15 seconds with round-trip time shown.
+- [x] Reconnection with exponential backoff and jitter, then sync-step1 for every open doc.
+- [x] Pending updates persisted so they survive a window reload.
+- [x] Host grace period, read-only banner while the host is away, room close after the grace period.
+- [x] Ping every 15 seconds with round-trip time shown.
 
 Tests
 - Fuzzing with random disconnects and reconnects.

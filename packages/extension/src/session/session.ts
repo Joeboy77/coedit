@@ -5,6 +5,8 @@ import type { SecretStore } from '../identity/deviceKeys.js';
 import type { RedactingLog } from '../log/redactingLog.js';
 import type { SessionPresence } from '../presence/sessionPresence.js';
 import type { SharedTexts } from '../files/sharedTexts.js';
+import type { PendingStore } from '../guest/offlineEdits.js';
+import type { ConnectionStatus } from './connectionStatus.js';
 
 export type SessionRole = 'host' | 'guest';
 
@@ -23,6 +25,7 @@ export interface Session {
   readonly onEnded: Emitter<SessionEnd>;
   readonly presence: SessionPresence;
   readonly texts: SharedTexts;
+  readonly status: ConnectionStatus;
   roleOf(userId: string): Role | null;
   end(reason?: StopReason): void;
 }
@@ -47,6 +50,8 @@ export interface SessionEnvironment {
   readonly api: RelayApi;
   readonly clientVersion: string;
   readonly connect: ConnectRelaySocket;
+  readonly refreshToken: () => Promise<string>;
+  readonly pendingStore: PendingStore;
   readonly bindings: DocumentBindings;
   readonly secrets: SecretStore;
   readonly approvals: ApprovalPrompt;

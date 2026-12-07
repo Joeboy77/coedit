@@ -23,9 +23,43 @@ import {
 } from '@coedit/protocol';
 import { Emitter } from './emitter.js';
 import type { ConnectRelaySocket, RelaySocket } from './relaySocket.js';
-import { timerScheduler, type Scheduler } from './scheduler.js';
+import { timerScheduler, type Cancel, type Scheduler } from './scheduler.js';
 
 export const WELCOME_TIMEOUT_MS = 15_000;
+export const RECONNECT_INITIAL_DELAY_MS = 500;
+export const RECONNECT_MAX_DELAY_MS = 30_000;
+export const PING_INTERVAL_MS = 15_000;
+export const ABNORMAL_CLOSURE = 1006;
+
+const PERMANENT_TRANSPORT_CODES: ReadonlySet<number> = new Set([
+  1002, 1003, 1007, 1008, 1009, 1010,
+]);
+
+export interface ReconnectOptions {
+  readonly initialDelayMs?: number;
+  readonly maxDelayMs?: number;
+  readonly random?: () => number;
+}
+
+export type ConnectionState = 'open' | 'reconnecting';
+
+export function reconnectDelay(attempt: number, options: ReconnectOptions = {}): number {
+  const initial = options.initialDelayMs ?? RECONNECT_INITIAL_DELAY_MS;
+  const max = options.maxDelayMs ?? RECONNECT_MAX_DELAY_MS;
+  const ceiling = Math.min(max, initial * 2 ** Math.min(attempt, 30));
+  const random = options.random ?? Math.random;
+  return Math.round(ceiling / 2 + (ceiling / 2) * random());
+}
+
+export function shouldReconnect(code: number, reconnecting: boolean): boolean {
+  if (code === CLOSE_CODES.helloTimeout || code === CLOSE_CODES.rateLimited) {
+    return true;
+  }
+  if (code === CLOSE_CODES.duplicateUser) {
+    return reconnecting;
+  }
+  return code < 4000 && !PERMANENT_TRANSPORT_CODES.has(code);
+}
 
 export interface RoomClientOptions {
   readonly url: string;
@@ -40,6 +74,10 @@ export interface RoomClientOptions {
   readonly welcomeTimeoutMs?: number;
   readonly maxPayloadBytes?: number;
   readonly alwaysCompress?: boolean;
+  readonly reconnect?: ReconnectOptions | false;
+  readonly refreshToken?: () => Promise<string>;
+  readonly pingIntervalMs?: number;
+  readonly now?: () => number;
 }
 
 export interface ReceivedMessage {
@@ -75,7 +113,7 @@ export class RoomClientError extends Error {
   }
 }
 
-type ClientState = 'connecting' | 'open' | 'closed';
+type ClientState = 'connecting' | 'open' | 'reconnecting' | 'closed';
 
 export class RoomClient {
   readonly onMessage = new Emitter<ReceivedMessage>();
@@ -86,6 +124,8 @@ export class RoomClient {
   readonly onJoinRequest = new Emitter<JoinRequest>();
   readonly onJoinCancelled = new Emitter<string>();
   readonly onRoleChanged = new Emitter<RoleChange>();
+  readonly onConnectionChange = new Emitter<ConnectionState>();
+  readonly onRtt = new Emitter<number>();
 
   private readonly members = new Map<string, Role>();
   private readonly profiles = new Map<string, Profile>();
@@ -96,12 +136,23 @@ export class RoomClient {
   private seq = 0;
   private droppedCount = 0;
   private welcomed: (() => void) | null = null;
-  private extendWelcome: ((delayMs: number) => void) | null = null;
   private failed: ((error: RoomClientError) => void) | null = null;
+  private cancelWelcome: Cancel | null = null;
+  private cancelRetry: Cancel | null = null;
+  private cancelPing: Cancel | null = null;
+  private pingSentAt: number | null = null;
+  private lastRtt: number | null = null;
+  private attempt = 0;
+  private failures = 0;
+  private token: string;
+  private readonly scheduler: Scheduler;
 
   private started = false;
 
-  constructor(private readonly options: RoomClientOptions) {}
+  constructor(private readonly options: RoomClientOptions) {
+    this.token = options.token;
+    this.scheduler = options.scheduler ?? timerScheduler;
+  }
 
   get userId(): string {
     return this.options.userId;
@@ -133,6 +184,14 @@ export class RoomClient {
 
   get isOpen(): boolean {
     return this.state === 'open';
+  }
+
+  get isReconnecting(): boolean {
+    return this.state === 'reconnecting';
+  }
+
+  get rttMs(): number | null {
+    return this.lastRtt;
   }
 
   send(type: EncryptedType, docId: string, payload: Uint8Array, to?: string): void {
@@ -177,7 +236,7 @@ export class RoomClient {
     if (this.state === 'closed') {
       return;
     }
-    this.socket?.close();
+    this.abandonSocket();
     this.finish({ code: 1000, reason: 'client_closed' });
   }
 
@@ -186,38 +245,173 @@ export class RoomClient {
       return Promise.reject(new RoomClientError('A RoomClient connects only once.', null));
     }
     this.started = true;
-    const scheduler = this.options.scheduler ?? timerScheduler;
     return new Promise<void>((resolve, reject) => {
-      const welcomeTimeoutMs = this.options.welcomeTimeoutMs ?? WELCOME_TIMEOUT_MS;
-      const timeOut = (): void => {
-        this.socket?.close();
-        this.finish({ code: CLOSE_CODES.helloTimeout, reason: 'welcome_timeout' });
-      };
-      let cancelTimeout = scheduler.schedule(timeOut, welcomeTimeoutMs);
-      this.extendWelcome = (delayMs) => {
-        cancelTimeout();
-        cancelTimeout = scheduler.schedule(timeOut, delayMs + welcomeTimeoutMs);
-      };
       this.welcomed = () => {
-        cancelTimeout();
+        this.welcomed = null;
+        this.failed = null;
         resolve();
       };
       this.failed = (error) => {
-        cancelTimeout();
+        this.welcomed = null;
+        this.failed = null;
         reject(error);
       };
-      this.socket = this.options.connect(this.options.url, {
-        onOpen: () => {
-          this.sendHello();
-        },
-        onMessage: (bytes) => {
-          this.receive(bytes);
-        },
-        onClose: (code, reason) => {
-          this.finish({ code, reason });
-        },
-      });
+      this.openSocket();
     });
+  }
+
+  private openSocket(): void {
+    this.attempt += 1;
+    const attempt = this.attempt;
+    const current = (): boolean => attempt === this.attempt;
+    this.armWelcomeTimeout(0);
+    this.socket = this.options.connect(this.options.url, {
+      onOpen: () => {
+        if (current()) {
+          this.sendHello();
+        }
+      },
+      onMessage: (bytes) => {
+        if (current()) {
+          this.receive(bytes);
+        }
+      },
+      onClose: (code, reason) => {
+        if (current()) {
+          this.socketClosed({ code, reason });
+        }
+      },
+      onPong: () => {
+        if (current()) {
+          this.receivePong();
+        }
+      },
+    });
+  }
+
+  private armWelcomeTimeout(extraMs: number): void {
+    this.cancelWelcome?.();
+    this.cancelWelcome = this.scheduler.schedule(
+      () => {
+        this.cancelWelcome = null;
+        this.abandonSocket();
+        this.socketClosed({ code: CLOSE_CODES.helloTimeout, reason: 'welcome_timeout' });
+      },
+      extraMs + (this.options.welcomeTimeoutMs ?? WELCOME_TIMEOUT_MS),
+    );
+  }
+
+  private abandonSocket(): void {
+    const socket = this.socket;
+    this.socket = null;
+    this.attempt += 1;
+    this.cancelWelcome?.();
+    this.cancelWelcome = null;
+    this.stopPing();
+    socket?.close();
+  }
+
+  private socketClosed(info: CloseInfo): void {
+    if (this.state === 'closed') {
+      return;
+    }
+    this.socket = null;
+    this.cancelWelcome?.();
+    this.cancelWelcome = null;
+    this.stopPing();
+    const canRetry =
+      this.state !== 'connecting' &&
+      this.options.reconnect !== false &&
+      shouldReconnect(info.code, this.state === 'reconnecting');
+    if (!canRetry) {
+      this.finish(info);
+      return;
+    }
+    this.enterReconnecting();
+    this.scheduleReconnect();
+  }
+
+  private enterReconnecting(): void {
+    if (this.state !== 'open') {
+      return;
+    }
+    this.state = 'reconnecting';
+    const left = [...this.members.keys()];
+    this.members.clear();
+    this.onConnectionChange.emit('reconnecting');
+    for (const userId of left) {
+      this.profiles.delete(userId);
+      this.onParticipantLeft.emit(userId);
+    }
+  }
+
+  private scheduleReconnect(): void {
+    const options = this.options.reconnect === false ? {} : (this.options.reconnect ?? {});
+    const delay = reconnectDelay(this.failures, options);
+    this.failures += 1;
+    this.cancelRetry = this.scheduler.schedule(() => {
+      this.cancelRetry = null;
+      void this.reconnectNow();
+    }, delay);
+  }
+
+  private async reconnectNow(): Promise<void> {
+    if (this.state !== 'reconnecting') {
+      return;
+    }
+    if (this.options.refreshToken !== undefined) {
+      try {
+        this.token = await this.options.refreshToken();
+      } catch {
+        if (this.isReconnecting) {
+          this.scheduleReconnect();
+        }
+        return;
+      }
+      if (!this.isReconnecting) {
+        return;
+      }
+    }
+    this.openSocket();
+  }
+
+  private startPing(): void {
+    this.stopPing();
+    const socket = this.socket;
+    if (socket?.ping === undefined) {
+      return;
+    }
+    const interval = this.options.pingIntervalMs ?? PING_INTERVAL_MS;
+    const tick = (): void => {
+      if (this.pingSentAt !== null) {
+        this.abandonSocket();
+        this.socketClosed({ code: ABNORMAL_CLOSURE, reason: 'ping_timeout' });
+        return;
+      }
+      this.pingSentAt = this.now();
+      socket.ping?.();
+      this.cancelPing = this.scheduler.schedule(tick, interval);
+    };
+    this.cancelPing = this.scheduler.schedule(tick, interval);
+  }
+
+  private stopPing(): void {
+    this.cancelPing?.();
+    this.cancelPing = null;
+    this.pingSentAt = null;
+  }
+
+  private receivePong(): void {
+    if (this.pingSentAt === null) {
+      return;
+    }
+    this.lastRtt = Math.max(0, this.now() - this.pingSentAt);
+    this.pingSentAt = null;
+    this.onRtt.emit(this.lastRtt);
+  }
+
+  private now(): number {
+    return (this.options.now ?? Date.now)();
   }
 
   private sendHello(): void {
@@ -230,7 +424,7 @@ export class RoomClient {
         body: {
           protocolVersion: PROTOCOL_VERSION,
           clientVersion: this.options.clientVersion,
-          token: this.options.token,
+          token: this.token,
           credential: this.options.credential,
         },
       }),
@@ -264,10 +458,15 @@ export class RoomClient {
     switch (type) {
       case 'welcome': {
         const body = decodeControlBody('welcome', envelope.body);
-        if (body === null || this.state !== 'connecting') {
+        if (body === null || (this.state !== 'connecting' && this.state !== 'reconnecting')) {
           this.drop();
           return;
         }
+        this.cancelWelcome?.();
+        this.cancelWelcome = null;
+        const reconnected = this.state === 'reconnecting';
+        const previousRole = this.ownRole;
+        this.lastSeqFrom.clear();
         for (const participant of body.participants) {
           this.profiles.set(participant.userId, participant.profile);
           if (participant.userId !== this.options.userId) {
@@ -276,7 +475,19 @@ export class RoomClient {
         }
         this.ownRole = body.role;
         this.state = 'open';
-        this.welcomed?.();
+        this.failures = 0;
+        this.startPing();
+        if (!reconnected) {
+          this.welcomed?.();
+          return;
+        }
+        this.onConnectionChange.emit('open');
+        for (const userId of this.members.keys()) {
+          this.onParticipantJoined.emit(userId);
+        }
+        if (previousRole !== body.role) {
+          this.onRoleChanged.emit({ userId: this.options.userId, role: body.role });
+        }
         return;
       }
       case 'participant-joined': {
@@ -293,11 +504,11 @@ export class RoomClient {
       }
       case 'join-pending': {
         const body = decodeControlBody('join-pending', envelope.body);
-        if (body === null || this.state !== 'connecting') {
+        if (body === null || (this.state !== 'connecting' && this.state !== 'reconnecting')) {
           this.drop();
           return;
         }
-        this.extendWelcome?.(body.timeoutMs);
+        this.armWelcomeTimeout(body.timeoutMs);
         this.onPending.emit(body.timeoutMs);
         return;
       }
@@ -387,6 +598,11 @@ export class RoomClient {
     }
     const wasConnecting = this.state === 'connecting';
     this.state = 'closed';
+    this.cancelRetry?.();
+    this.cancelRetry = null;
+    this.cancelWelcome?.();
+    this.cancelWelcome = null;
+    this.stopPing();
     this.members.clear();
     this.profiles.clear();
     if (wasConnecting) {

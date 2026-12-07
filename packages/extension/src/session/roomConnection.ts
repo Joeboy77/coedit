@@ -29,6 +29,7 @@ export async function openRoomConnection(
     token: environment.token,
     credential: options.credential,
     connect: environment.connect,
+    refreshToken: environment.refreshToken,
   });
   const registry = new DocRegistry({
     send: (type, docId, payload, to) => {
@@ -37,6 +38,11 @@ export async function openRoomConnection(
   });
   client.onMessage.on((message) => {
     registry.handleMessage(message);
+  });
+  client.onConnectionChange.on((state) => {
+    if (state === 'open') {
+      registry.resync();
+    }
   });
   client.onClose.on(options.onClose);
   if (options.onPending !== undefined) {
