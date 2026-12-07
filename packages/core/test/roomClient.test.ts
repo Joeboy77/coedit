@@ -1,0 +1,299 @@
+import {
+  decodeEnvelope,
+  encodeControlEnvelope,
+  generateRoomKey,
+  initCrypto,
+  openEnvelope,
+  sealEnvelope,
+  SERVER_ID,
+  type ControlBody,
+  type Envelope,
+  type ServerControlType,
+} from '@coedit/protocol';
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { RelaySocketHandlers } from '../src/relaySocket.js';
+import { RoomClient, RoomClientError, type ReceivedMessage } from '../src/roomClient.js';
+import { StepScheduler } from './support.js';
+
+const ROOM = 'room';
+const ME = 'alice';
+
+class FakeSocket {
+  readonly sent: Uint8Array[] = [];
+  handlers: RelaySocketHandlers | null = null;
+  closed = false;
+
+  readonly connect = (_url: string, handlers: RelaySocketHandlers) => {
+    this.handlers = handlers;
+    return {
+      send: (bytes: Uint8Array) => {
+        this.sent.push(bytes);
+      },
+      close: () => {
+        this.closed = true;
+      },
+    };
+  };
+
+  deliver(bytes: Uint8Array): void {
+    this.handlers?.onMessage(bytes);
+  }
+
+  sentEnvelopes(): Envelope[] {
+    return this.sent.map((bytes) => {
+      const result = decodeEnvelope(bytes);
+      if (!result.ok) {
+        throw new Error(result.reason);
+      }
+      return result.envelope;
+    });
+  }
+}
+
+function control<T extends ServerControlType>(
+  type: T,
+  body: ControlBody<T>,
+  overrides: { from?: string; to?: string; roomId?: string } = {},
+): Uint8Array {
+  return encodeControlEnvelope({
+    type,
+    roomId: overrides.roomId ?? ROOM,
+    from: overrides.from ?? SERVER_ID,
+    to: overrides.to ?? ME,
+    seq: 0,
+    body,
+  });
+}
+
+let key: Uint8Array;
+
+beforeAll(async () => {
+  await initCrypto();
+  key = generateRoomKey();
+});
+
+async function connected(participants = [ME, 'bob']) {
+  const socket = new FakeSocket();
+  const scheduler = new StepScheduler();
+  const client = new RoomClient({
+    url: 'ws://relay',
+    roomId: ROOM,
+    userId: ME,
+    key,
+    clientVersion: 'test',
+    connect: socket.connect,
+    scheduler,
+  });
+  const messages: ReceivedMessage[] = [];
+  client.onMessage.on((message) => messages.push(message));
+  const pending = client.connect();
+  socket.handlers?.onOpen();
+  socket.deliver(control('welcome', { participants }));
+  await pending;
+  return { socket, client, messages, scheduler };
+}
+
+function fromPeer(fields: {
+  from?: string;
+  to?: string;
+  seq?: number;
+  docId?: string;
+  roomKey?: Uint8Array;
+}) {
+  return sealEnvelope(fields.roomKey ?? key, {
+    type: 'doc-update',
+    roomId: ROOM,
+    docId: fields.docId ?? 'file',
+    from: fields.from ?? 'bob',
+    ...(fields.to === undefined ? {} : { to: fields.to }),
+    seq: fields.seq ?? 1,
+    payload: new Uint8Array([42]),
+  });
+}
+
+describe('RoomClient connecting', () => {
+  it('says hello once the socket opens and joins on welcome', async () => {
+    const { socket, client } = await connected();
+
+    const [hello] = socket.sentEnvelopes();
+    expect(hello?.type).toBe('hello');
+    expect(hello?.from).toBe(ME);
+    expect(client.isOpen).toBe(true);
+    expect([...client.participants]).toEqual(['bob']);
+  });
+
+  it('fails when the relay closes before welcoming', async () => {
+    const socket = new FakeSocket();
+    const pending = new RoomClient({
+      url: 'ws://relay',
+      roomId: ROOM,
+      userId: ME,
+      key,
+      clientVersion: 'test',
+      connect: socket.connect,
+      scheduler: new StepScheduler(),
+    }).connect();
+    socket.handlers?.onClose(4409, 'duplicate_user');
+
+    await expect(pending).rejects.toMatchObject({
+      name: 'RoomClientError',
+      close: { code: 4409, reason: 'duplicate_user' },
+    });
+  });
+
+  it('gives up when no welcome arrives in time', async () => {
+    const socket = new FakeSocket();
+    const scheduler = new StepScheduler();
+    const pending = new RoomClient({
+      url: 'ws://relay',
+      roomId: ROOM,
+      userId: ME,
+      key,
+      clientVersion: 'test',
+      connect: socket.connect,
+      scheduler,
+      welcomeTimeoutMs: 500,
+    }).connect();
+    expect(scheduler.lastDelay).toBe(500);
+    scheduler.runAll();
+
+    await expect(pending).rejects.toBeInstanceOf(RoomClientError);
+    expect(socket.closed).toBe(true);
+  });
+
+  it('connects only once', async () => {
+    const { client } = await connected();
+
+    await expect(client.connect()).rejects.toThrow('connects only once');
+  });
+});
+
+describe('RoomClient sending', () => {
+  it('seals payloads with increasing sequence numbers', async () => {
+    const { socket, client } = await connected();
+    client.send('doc-update', 'file', new Uint8Array([1, 2]));
+    client.send('sync-step2', 'file', new Uint8Array([3]), 'bob');
+
+    const [, first, second] = socket.sentEnvelopes();
+    expect(first?.seq).toBe(1);
+    expect(second?.seq).toBe(2);
+    expect(second?.to).toBe('bob');
+    expect(first && openEnvelope(key, first)).toEqual(new Uint8Array([1, 2]));
+  });
+
+  it('sends nothing after closing', async () => {
+    const { socket, client } = await connected();
+    client.close();
+    client.send('doc-update', 'file', new Uint8Array([1]));
+
+    expect(socket.sent).toHaveLength(1);
+    expect(socket.closed).toBe(true);
+  });
+});
+
+describe('RoomClient receiving', () => {
+  it('delivers decrypted messages from participants', async () => {
+    const { socket, messages } = await connected();
+    socket.deliver(fromPeer({}));
+
+    socket.deliver(fromPeer({ seq: 2, to: ME }));
+
+    expect(messages).toEqual([
+      {
+        type: 'doc-update',
+        docId: 'file',
+        from: 'bob',
+        directed: false,
+        payload: new Uint8Array([42]),
+      },
+      {
+        type: 'doc-update',
+        docId: 'file',
+        from: 'bob',
+        directed: true,
+        payload: new Uint8Array([42]),
+      },
+    ]);
+  });
+
+  it.each([
+    ['a non-participant', { from: 'mallory' }],
+    ['another recipient', { to: 'carol' }],
+    ['another room key', { roomKey: new Uint8Array(32) }],
+  ])('drops messages from %s', async (_label, fields) => {
+    const { socket, messages, client } = await connected();
+    socket.deliver(fromPeer(fields));
+
+    expect(messages).toEqual([]);
+    expect(client.dropped).toBe(1);
+  });
+
+  it('drops replayed messages', async () => {
+    const { socket, messages, client } = await connected();
+    const frame = fromPeer({ seq: 5 });
+    socket.deliver(frame);
+    socket.deliver(frame);
+    socket.deliver(fromPeer({ seq: 3 }));
+
+    expect(messages).toHaveLength(1);
+    expect(client.dropped).toBe(2);
+  });
+
+  it('accepts a fresh sequence after a participant rejoins', async () => {
+    const { socket, messages } = await connected();
+    socket.deliver(fromPeer({ seq: 9 }));
+    socket.deliver(control('participant-left', { userId: 'bob' }));
+    socket.deliver(control('participant-joined', { userId: 'bob' }));
+    socket.deliver(fromPeer({ seq: 1 }));
+
+    expect(messages).toHaveLength(2);
+  });
+
+  it.each([
+    ['garbage', () => new Uint8Array([7, 7])],
+    [
+      'control from a participant',
+      () => control('participant-joined', { userId: 'eve' }, { from: 'bob' }),
+    ],
+    [
+      'control for someone else',
+      () => control('participant-joined', { userId: 'eve' }, { to: 'bob' }),
+    ],
+    ['another room', () => control('participant-joined', { userId: 'eve' }, { roomId: 'other' })],
+    ['a second welcome', () => control('welcome', { participants: ['mallory'] })],
+    ['a join notice about ourselves', () => control('participant-joined', { userId: ME })],
+    ['a leave notice about a stranger', () => control('participant-left', { userId: 'zed' })],
+  ])('drops %s', async (_label, frame) => {
+    const { socket, client } = await connected();
+    socket.deliver(frame());
+
+    expect(client.dropped).toBe(1);
+    expect([...client.participants]).toEqual(['bob']);
+  });
+
+  it('tracks participants joining and leaving', async () => {
+    const { socket, client } = await connected();
+    const joined: string[] = [];
+    const left: string[] = [];
+    client.onParticipantJoined.on((userId) => joined.push(userId));
+    client.onParticipantLeft.on((userId) => left.push(userId));
+    socket.deliver(control('participant-joined', { userId: 'carol' }));
+    socket.deliver(control('participant-left', { userId: 'bob' }));
+
+    expect(joined).toEqual(['carol']);
+    expect(left).toEqual(['bob']);
+    expect([...client.participants]).toEqual(['carol']);
+  });
+
+  it('reports when the connection closes', async () => {
+    const { socket, client } = await connected();
+    const closes: { code: number; reason: string }[] = [];
+    client.onClose.on((info) => closes.push(info));
+    socket.handlers?.onClose(1006, 'network_lost');
+    socket.deliver(fromPeer({}));
+
+    expect(closes).toEqual([{ code: 1006, reason: 'network_lost' }]);
+    expect(client.isOpen).toBe(false);
+    expect([...client.participants]).toEqual([]);
+  });
+});

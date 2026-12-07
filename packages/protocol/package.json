@@ -11,6 +11,13 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "devDependencies": {
+    "@types/libsodium-wrappers": "^0.8.2",
     "typescript": "~6.0.3"
+  },
+  "dependencies": {
+    "fflate": "^0.8.4",
+    "lib0": "^0.2.120",
+    "libsodium-wrappers": "^0.8.4",
+    "zod": "^4.6.7"
   }
 }

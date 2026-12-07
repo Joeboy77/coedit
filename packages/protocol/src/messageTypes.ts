@@ -1,0 +1,23 @@
+export const CLIENT_CONTROL_TYPES = ['hello'] as const;
+export const SERVER_CONTROL_TYPES = ['welcome', 'participant-joined', 'participant-left'] as const;
+export const ENCRYPTED_TYPES = ['sync-step1', 'sync-step2', 'doc-update'] as const;
+
+export type ClientControlType = (typeof CLIENT_CONTROL_TYPES)[number];
+export type ServerControlType = (typeof SERVER_CONTROL_TYPES)[number];
+export type ControlType = ClientControlType | ServerControlType;
+export type EncryptedType = (typeof ENCRYPTED_TYPES)[number];
+export type MessageType = ControlType | EncryptedType;
+
+export const MESSAGE_TYPES: readonly MessageType[] = [
+  ...CLIENT_CONTROL_TYPES,
+  ...SERVER_CONTROL_TYPES,
+  ...ENCRYPTED_TYPES,
+];
+
+export function isEncryptedType(type: MessageType): type is EncryptedType {
+  return (ENCRYPTED_TYPES as readonly MessageType[]).includes(type);
+}
+
+export function isServerControlType(type: MessageType): type is ServerControlType {
+  return (SERVER_CONTROL_TYPES as readonly MessageType[]).includes(type);
+}
