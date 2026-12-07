@@ -47,11 +47,6 @@
         "when": "!coedit.inSession"
       },
       {
-        "view": "coedit.participants",
-        "contents": "Participants appear here.",
-        "when": "coedit.inSession"
-      },
-      {
         "view": "coedit.sharedFiles",
         "contents": "Nothing is shared yet."
       },
@@ -68,7 +63,7 @@
       },
       {
         "command": "coedit.join",
-        "title": "Join Session from Link…",
+        "title": "Join Session from Link\u2026",
         "category": "CoEdit"
       },
       {
@@ -84,6 +79,16 @@
       {
         "command": "coedit.leaveSession",
         "title": "Leave Session",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.jumpToParticipant",
+        "title": "Jump to Participant\u2026",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.showParticipants",
+        "title": "Show Participants",
         "category": "CoEdit"
       }
     ],
@@ -108,6 +113,14 @@
         {
           "command": "coedit.leaveSession",
           "when": "coedit.inSession && !coedit.isHost"
+        },
+        {
+          "command": "coedit.jumpToParticipant",
+          "when": "coedit.inSession"
+        },
+        {
+          "command": "coedit.showParticipants",
+          "when": "coedit.inSession"
         }
       ],
       "explorer/context": [
@@ -133,9 +146,257 @@
           "default": "http://localhost:8080",
           "pattern": "^https?://",
           "markdownDescription": "Address of the CoEdit relay server, for example `https://relay.example.com`."
+        },
+        "coedit.displayName": {
+          "type": "string",
+          "default": "",
+          "maxLength": 64,
+          "markdownDescription": "Name other participants see. When empty, CoEdit uses your Git `user.name`, then your system user name."
         }
       }
-    }
+    },
+    "colors": [
+      {
+        "id": "coedit.participant1",
+        "description": "Cursor and name label colour of CoEdit participant 1.",
+        "defaults": {
+          "dark": "#E73B3B",
+          "light": "#E73B3B",
+          "highContrast": "#E73B3B",
+          "highContrastLight": "#E73B3B"
+        }
+      },
+      {
+        "id": "coedit.participant1Selection",
+        "description": "Selection background of CoEdit participant 1.",
+        "defaults": {
+          "dark": "#E73B3B40",
+          "light": "#E73B3B40",
+          "highContrast": "#E73B3B60",
+          "highContrastLight": "#E73B3B60"
+        }
+      },
+      {
+        "id": "coedit.participant2",
+        "description": "Cursor and name label colour of CoEdit participant 2.",
+        "defaults": {
+          "dark": "#C56118",
+          "light": "#C56118",
+          "highContrast": "#C56118",
+          "highContrastLight": "#C56118"
+        }
+      },
+      {
+        "id": "coedit.participant2Selection",
+        "description": "Selection background of CoEdit participant 2.",
+        "defaults": {
+          "dark": "#C5611840",
+          "light": "#C5611840",
+          "highContrast": "#C5611860",
+          "highContrastLight": "#C5611860"
+        }
+      },
+      {
+        "id": "coedit.participant3",
+        "description": "Cursor and name label colour of CoEdit participant 3.",
+        "defaults": {
+          "dark": "#9A7813",
+          "light": "#9A7813",
+          "highContrast": "#9A7813",
+          "highContrastLight": "#9A7813"
+        }
+      },
+      {
+        "id": "coedit.participant3Selection",
+        "description": "Selection background of CoEdit participant 3.",
+        "defaults": {
+          "dark": "#9A781340",
+          "light": "#9A781340",
+          "highContrast": "#9A781360",
+          "highContrastLight": "#9A781360"
+        }
+      },
+      {
+        "id": "coedit.participant4",
+        "description": "Cursor and name label colour of CoEdit participant 4.",
+        "defaults": {
+          "dark": "#458D11",
+          "light": "#458D11",
+          "highContrast": "#458D11",
+          "highContrastLight": "#458D11"
+        }
+      },
+      {
+        "id": "coedit.participant4Selection",
+        "description": "Selection background of CoEdit participant 4.",
+        "defaults": {
+          "dark": "#458D1140",
+          "light": "#458D1140",
+          "highContrast": "#458D1160",
+          "highContrastLight": "#458D1160"
+        }
+      },
+      {
+        "id": "coedit.participant5",
+        "description": "Cursor and name label colour of CoEdit participant 5.",
+        "defaults": {
+          "dark": "#12903C",
+          "light": "#12903C",
+          "highContrast": "#12903C",
+          "highContrastLight": "#12903C"
+        }
+      },
+      {
+        "id": "coedit.participant5Selection",
+        "description": "Selection background of CoEdit participant 5.",
+        "defaults": {
+          "dark": "#12903C40",
+          "light": "#12903C40",
+          "highContrast": "#12903C60",
+          "highContrastLight": "#12903C60"
+        }
+      },
+      {
+        "id": "coedit.participant6",
+        "description": "Cursor and name label colour of CoEdit participant 6.",
+        "defaults": {
+          "dark": "#118C78",
+          "light": "#118C78",
+          "highContrast": "#118C78",
+          "highContrastLight": "#118C78"
+        }
+      },
+      {
+        "id": "coedit.participant6Selection",
+        "description": "Selection background of CoEdit participant 6.",
+        "defaults": {
+          "dark": "#118C7840",
+          "light": "#118C7840",
+          "highContrast": "#118C7860",
+          "highContrastLight": "#118C7860"
+        }
+      },
+      {
+        "id": "coedit.participant7",
+        "description": "Cursor and name label colour of CoEdit participant 7.",
+        "defaults": {
+          "dark": "#1488A0",
+          "light": "#1488A0",
+          "highContrast": "#1488A0",
+          "highContrastLight": "#1488A0"
+        }
+      },
+      {
+        "id": "coedit.participant7Selection",
+        "description": "Selection background of CoEdit participant 7.",
+        "defaults": {
+          "dark": "#1488A040",
+          "light": "#1488A040",
+          "highContrast": "#1488A060",
+          "highContrastLight": "#1488A060"
+        }
+      },
+      {
+        "id": "coedit.participant8",
+        "description": "Cursor and name label colour of CoEdit participant 8.",
+        "defaults": {
+          "dark": "#1C7EDF",
+          "light": "#1C7EDF",
+          "highContrast": "#1C7EDF",
+          "highContrastLight": "#1C7EDF"
+        }
+      },
+      {
+        "id": "coedit.participant8Selection",
+        "description": "Selection background of CoEdit participant 8.",
+        "defaults": {
+          "dark": "#1C7EDF40",
+          "light": "#1C7EDF40",
+          "highContrast": "#1C7EDF60",
+          "highContrastLight": "#1C7EDF60"
+        }
+      },
+      {
+        "id": "coedit.participant9",
+        "description": "Cursor and name label colour of CoEdit participant 9.",
+        "defaults": {
+          "dark": "#6570EC",
+          "light": "#6570EC",
+          "highContrast": "#6570EC",
+          "highContrastLight": "#6570EC"
+        }
+      },
+      {
+        "id": "coedit.participant9Selection",
+        "description": "Selection background of CoEdit participant 9.",
+        "defaults": {
+          "dark": "#6570EC40",
+          "light": "#6570EC40",
+          "highContrast": "#6570EC60",
+          "highContrastLight": "#6570EC60"
+        }
+      },
+      {
+        "id": "coedit.participant10",
+        "description": "Cursor and name label colour of CoEdit participant 10.",
+        "defaults": {
+          "dark": "#985CEB",
+          "light": "#985CEB",
+          "highContrast": "#985CEB",
+          "highContrastLight": "#985CEB"
+        }
+      },
+      {
+        "id": "coedit.participant10Selection",
+        "description": "Selection background of CoEdit participant 10.",
+        "defaults": {
+          "dark": "#985CEB40",
+          "light": "#985CEB40",
+          "highContrast": "#985CEB60",
+          "highContrastLight": "#985CEB60"
+        }
+      },
+      {
+        "id": "coedit.participant11",
+        "description": "Cursor and name label colour of CoEdit participant 11.",
+        "defaults": {
+          "dark": "#C834E6",
+          "light": "#C834E6",
+          "highContrast": "#C834E6",
+          "highContrastLight": "#C834E6"
+        }
+      },
+      {
+        "id": "coedit.participant11Selection",
+        "description": "Selection background of CoEdit participant 11.",
+        "defaults": {
+          "dark": "#C834E640",
+          "light": "#C834E640",
+          "highContrast": "#C834E660",
+          "highContrastLight": "#C834E660"
+        }
+      },
+      {
+        "id": "coedit.participant12",
+        "description": "Cursor and name label colour of CoEdit participant 12.",
+        "defaults": {
+          "dark": "#E425A4",
+          "light": "#E425A4",
+          "highContrast": "#E425A4",
+          "highContrastLight": "#E425A4"
+        }
+      },
+      {
+        "id": "coedit.participant12Selection",
+        "description": "Selection background of CoEdit participant 12.",
+        "defaults": {
+          "dark": "#E425A440",
+          "light": "#E425A440",
+          "highContrast": "#E425A460",
+          "highContrastLight": "#E425A460"
+        }
+      }
+    ]
   },
   "scripts": {
     "build": "esbuild src/extension.ts --bundle --platform=node --target=node20 --format=cjs --external:vscode --external:bufferutil --external:utf-8-validate --sourcemap --outfile=dist/extension.js",

@@ -119,6 +119,8 @@ export class DocRegistry {
       case 'doc-update':
         this.applyRemote(entry, message.payload);
         return;
+      case 'awareness':
+        return;
     }
   }
 

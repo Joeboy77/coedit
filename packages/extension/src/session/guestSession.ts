@@ -2,6 +2,7 @@ import { Emitter, readManifest, readRoomMeta } from '@coedit/core';
 import { initCrypto } from '@coedit/protocol';
 import * as vscode from 'vscode';
 import * as Y from 'yjs';
+import { SessionPresence } from '../presence/sessionPresence.js';
 import type { CoEditFileSystemProvider, Mount } from '../fs/coeditFileSystemProvider.js';
 import type { JoinCode } from './joinCode.js';
 import { openRoomConnection, type RoomConnection } from './roomConnection.js';
@@ -27,6 +28,7 @@ export class GuestSession implements Session {
     readonly document: vscode.TextDocument,
     private readonly mount: Mount,
     private readonly connection: RoomConnection,
+    readonly presence: SessionPresence,
     private readonly environment: SessionEnvironment,
   ) {}
 
@@ -65,7 +67,22 @@ export class GuestSession implements Session {
       const mount = fileSystem.mount(code.roomId, entry.path, text);
       environment.bindings.track(mount.uri, text);
       const document = await vscode.workspace.openTextDocument(mount.uri);
-      const created = new GuestSession(code.roomId, document, mount, connection, environment);
+      const presence = new SessionPresence({
+        connection,
+        roomId: code.roomId,
+        roomDoc,
+        userId: environment.userId,
+        displayName: environment.displayName,
+        shared: { fileId, uri: mount.uri, text },
+      });
+      const created = new GuestSession(
+        code.roomId,
+        document,
+        mount,
+        connection,
+        presence,
+        environment,
+      );
       session = created;
       connection.client.onParticipantLeft.on((userId) => {
         if (userId === meta.hostUserId) {
@@ -89,6 +106,7 @@ export class GuestSession implements Session {
       return;
     }
     this.ended = true;
+    this.presence.dispose();
     this.environment.bindings.untrack(this.mount.uri);
     this.mount.dispose();
     this.connection.close();

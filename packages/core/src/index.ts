@@ -14,6 +14,22 @@ export {
   type FeatureContext,
 } from './features.js';
 export { LOCAL_ORIGIN, REMOTE_ORIGIN } from './origins.js';
+export { assignColors, PARTICIPANT_COLORS, preferredColorIndex } from './presence/colors.js';
+export {
+  Presence,
+  PRESENCE_THROTTLE_MS,
+  type Participant,
+  type PresenceOptions,
+  type PresenceTransport,
+} from './presence/presence.js';
+export {
+  MAX_SELECTIONS,
+  presenceStateSchema,
+  relativePositionSchema,
+  type PresenceRange,
+  type PresenceState,
+  type RelativePositionJson,
+} from './presence/presenceState.js';
 export type { ConnectRelaySocket, RelaySocket, RelaySocketHandlers } from './relaySocket.js';
 export {
   RoomClient,

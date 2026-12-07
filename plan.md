@@ -199,12 +199,12 @@ Gate
 **PRD:** PR-1, PR-2, PR-3, PR-5, FL-1.
 
 Tasks
-- [ ] Awareness state as in build spec 5.3, with relative positions, throttled to one broadcast per 80 ms.
-- [ ] Deterministic colours from a 12-colour palette that keeps contrast in light and dark themes.
-- [ ] Cursor and selection decorations per participant, with a name label while typing.
-- [ ] Participants view with avatar, name, role, current file and status.
-- [ ] Status bar item with participant count and connection state.
-- [ ] Jump to participant.
+- [x] Awareness state as in build spec 5.3, with relative positions, throttled to one broadcast per 80 ms.
+- [x] Deterministic colours from a 12-colour palette that keeps contrast in light and dark themes.
+- [x] Cursor and selection decorations per participant, with a name label while typing.
+- [x] Participants view with avatar, name, role, current file and status.
+- [x] Status bar item with participant count and connection state.
+- [x] Jump to participant.
 
 Tests
 - Relative positions stay correct under concurrent inserts above the cursor.
@@ -425,7 +425,7 @@ Gate
 |---|---|---|
 | M0 Scaffold | Complete. Merged to `main` on 2026-12-07 | |
 | M1 Single-file sync | Complete on 2026-12-07 | |
-| M2 Presence | Not started | |
+| M2 Presence | Complete on 2026-12-07 | |
 | M3 Identity and invites | Not started | |
 | M4 Workspace sharing and protection | Not started | |
 | M5 Resilience | Not started | v0.1.0 |

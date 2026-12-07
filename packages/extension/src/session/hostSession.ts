@@ -2,6 +2,7 @@ import { Emitter, writeManifestEntry, writeRoomMeta } from '@coedit/core';
 import { generateRoomKey, initCrypto, PROTOCOL_VERSION, randomId } from '@coedit/protocol';
 import type * as vscode from 'vscode';
 import * as Y from 'yjs';
+import { SessionPresence } from '../presence/sessionPresence.js';
 import { formatJoinCode } from './joinCode.js';
 import { openRoomConnection, type RoomConnection } from './roomConnection.js';
 import type { Session, SessionEnd, SessionEnvironment } from './session.js';
@@ -24,6 +25,7 @@ export class HostSession implements Session {
     readonly fileId: string,
     private readonly sharedUri: vscode.Uri,
     private readonly connection: RoomConnection,
+    readonly presence: SessionPresence,
     private readonly environment: SessionEnvironment,
   ) {}
 
@@ -35,7 +37,7 @@ export class HostSession implements Session {
     const roomId = randomId();
     const fileId = randomId();
     const key = generateRoomKey();
-    const text = document.getText();
+    const initialText = document.getText();
 
     const roomDoc = new Y.Doc({ guid: roomId });
     writeRoomMeta(roomDoc, {
@@ -48,12 +50,12 @@ export class HostSession implements Session {
     writeManifestEntry(roomDoc, fileId, {
       path: sharedPathOf(document.uri),
       kind: 'text',
-      size: encoder.encode(text).byteLength,
+      size: encoder.encode(initialText).byteLength,
       readOnly: false,
       protected: false,
     });
     const fileDoc = new Y.Doc({ guid: fileId });
-    fileDoc.getText('content').insert(0, text);
+    fileDoc.getText('content').insert(0, initialText);
 
     let session: HostSession | null = null;
     const connection = await openRoomConnection(environment, roomId, key, () => {
@@ -61,13 +63,23 @@ export class HostSession implements Session {
     });
     connection.registry.register(roomId, roomDoc);
     connection.registry.register(fileId, fileDoc);
-    environment.bindings.track(document.uri, fileDoc.getText('content'));
+    const text = fileDoc.getText('content');
+    environment.bindings.track(document.uri, text);
+    const presence = new SessionPresence({
+      connection,
+      roomId,
+      roomDoc,
+      userId: environment.userId,
+      displayName: environment.displayName,
+      shared: { fileId, uri: document.uri, text },
+    });
     session = new HostSession(
       roomId,
       formatJoinCode({ roomId, key }),
       fileId,
       document.uri,
       connection,
+      presence,
       environment,
     );
     environment.log.info(`Hosting room ${roomId}`);
@@ -83,6 +95,7 @@ export class HostSession implements Session {
       return;
     }
     this.ended = true;
+    this.presence.dispose();
     this.environment.bindings.untrack(this.sharedUri);
     this.connection.close();
     this.environment.log.info(`Stopped hosting room ${this.roomId}: ${end.reason}`);

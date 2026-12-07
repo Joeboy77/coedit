@@ -1,4 +1,4 @@
-import type { ConnectRelaySocket } from '@coedit/core';
+import { Emitter, type ConnectRelaySocket } from '@coedit/core';
 import * as vscode from 'vscode';
 import type { DocumentBindings } from '../binding/documentBindings.js';
 import type { CoEditFileSystemProvider } from '../fs/coeditFileSystemProvider.js';
@@ -14,6 +14,7 @@ export const CONTEXT_KEYS = {
 
 export interface SessionManagerOptions {
   readonly userId: string;
+  readonly displayName: () => Promise<string>;
   readonly clientVersion: string;
   readonly connect: ConnectRelaySocket;
   readonly bindings: DocumentBindings;
@@ -28,6 +29,7 @@ const endMessages: Record<SessionEnd['reason'], string | null> = {
 };
 
 export class SessionManager implements vscode.Disposable {
+  readonly onDidChange = new Emitter<Session | null>();
   private session: Session | null = null;
 
   constructor(private readonly options: SessionManagerOptions) {}
@@ -38,7 +40,7 @@ export class SessionManager implements vscode.Disposable {
 
   async host(document: vscode.TextDocument, relayUrl: string): Promise<HostSession> {
     this.requireNoSession();
-    const session = await HostSession.start(document, this.environment(relayUrl));
+    const session = await HostSession.start(document, await this.environment(relayUrl));
     this.adopt(session);
     return session;
   }
@@ -47,7 +49,7 @@ export class SessionManager implements vscode.Disposable {
     this.requireNoSession();
     const session = await GuestSession.join(
       code,
-      this.environment(relayUrl),
+      await this.environment(relayUrl),
       this.options.fileSystem,
     );
     this.adopt(session);
@@ -60,12 +62,14 @@ export class SessionManager implements vscode.Disposable {
 
   dispose(): void {
     this.end();
+    this.onDidChange.clear();
   }
 
-  private environment(relayUrl: string): SessionEnvironment {
+  private async environment(relayUrl: string): Promise<SessionEnvironment> {
     return {
       relayUrl,
       userId: this.options.userId,
+      displayName: await this.options.displayName(),
       clientVersion: this.options.clientVersion,
       connect: this.options.connect,
       bindings: this.options.bindings,
@@ -82,9 +86,11 @@ export class SessionManager implements vscode.Disposable {
   private adopt(session: Session): void {
     this.session = session;
     void this.updateContext();
+    this.onDidChange.emit(session);
     session.onEnded.on((end) => {
       this.session = null;
       void this.updateContext();
+      this.onDidChange.emit(null);
       const message = endMessages[end.reason];
       if (message !== null) {
         void vscode.window.showWarningMessage(message);

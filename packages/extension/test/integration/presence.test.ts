@@ -1,0 +1,106 @@
+import * as assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Presence, readManifest, type Participant } from '@coedit/core';
+import { initCrypto } from '@coedit/protocol';
+import * as vscode from 'vscode';
+import * as Y from 'yjs';
+import { toAbsoluteIndex, toRelativePosition } from '../../src/presence/positions.js';
+import { parseJoinCode } from '../../src/session/joinCode.js';
+import { coeditApi, connectPeer, startLocalRelay, waitFor, type LocalRelay } from './support.js';
+
+const INITIAL = 'line one\nline two\nline three\n';
+
+let relay: LocalRelay;
+
+before(async () => {
+  await initCrypto();
+  relay = await startLocalRelay();
+});
+
+after(async () => {
+  await relay.server.close();
+});
+
+afterEach(async () => {
+  (await coeditApi()).sessions.end();
+});
+
+describe('presence', () => {
+  it('shows a guest in the participants list and exchanges cursors', async () => {
+    const api = await coeditApi();
+    const directory = mkdtempSync(join(tmpdir(), 'coedit-presence-'));
+    const path = join(directory, 'cursors.txt');
+    writeFileSync(path, INITIAL);
+    const document = await vscode.workspace.openTextDocument(vscode.Uri.file(path));
+    const editor = await vscode.window.showTextDocument(document);
+    const session = await api.sessions.host(document, relay.url);
+    const code = parseJoinCode(session.joinCode);
+    assert.ok(code);
+    assert.equal(api.statusBar.text, '$(live-share) CoEdit: 1');
+
+    const guest = await connectPeer(relay.url, code.roomId, code.key, 'guest');
+    const roomDoc = new Y.Doc();
+    guest.registry.register(code.roomId, roomDoc);
+    await guest.registry.whenSynced(code.roomId);
+    const [fileId] = [...readManifest(roomDoc)][0] ?? [];
+    assert.ok(fileId);
+    const fileDoc = new Y.Doc();
+    guest.registry.register(fileId, fileDoc);
+    await guest.registry.whenSynced(fileId);
+    const guestText = fileDoc.getText('content');
+
+    const guestPresence = new Presence(
+      roomDoc,
+      'guest',
+      {
+        user: { id: 'guest', name: 'Remote Guest' },
+        fileId,
+        selections: [
+          { anchor: toRelativePosition(guestText, 14), head: toRelativePosition(guestText, 14) },
+        ],
+        visible: null,
+        following: null,
+        typingAt: null,
+      },
+      {
+        send: (payload, to) => {
+          guest.client.send('awareness', code.roomId, payload, to);
+        },
+      },
+    );
+    guest.client.onMessage.on((message) => {
+      if (message.type === 'awareness') {
+        guestPresence.handleMessage(message.from, message.payload);
+      }
+    });
+
+    await waitFor(
+      () => session.presence.people().some((person) => person.name === 'Remote Guest'),
+      'the guest in the participants list',
+    );
+    const guestPerson = session.presence.people().find((person) => !person.isSelf);
+    assert.equal(guestPerson?.inSharedFile, true);
+    assert.equal(guestPerson.role, 'guest');
+    assert.equal(session.presence.people()[0]?.role, 'host');
+    assert.equal(api.statusBar.text, '$(live-share) CoEdit: 2');
+
+    const hostHead = (): number | null => {
+      const host: Participant | undefined = guestPresence.participants()[0];
+      const range = host?.state.selections[0];
+      return range === undefined ? null : toAbsoluteIndex(guestText, range.head);
+    };
+    editor.selection = new vscode.Selection(document.positionAt(5), document.positionAt(5));
+    await waitFor(() => hostHead() === 5, 'the host cursor at the guest');
+
+    await vscode.commands.executeCommand('coedit.jumpToParticipant', 'guest');
+    const active = vscode.window.activeTextEditor;
+    assert.equal(active?.document.offsetAt(active.selection.active), 14);
+
+    guestPresence.dispose();
+    guest.client.close();
+    await waitFor(() => session.presence.people().length === 1, 'the guest to leave the list');
+    assert.equal(api.statusBar.text, '$(live-share) CoEdit: 1');
+  });
+});

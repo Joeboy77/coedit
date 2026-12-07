@@ -1,6 +1,6 @@
 export const CLIENT_CONTROL_TYPES = ['hello'] as const;
 export const SERVER_CONTROL_TYPES = ['welcome', 'participant-joined', 'participant-left'] as const;
-export const ENCRYPTED_TYPES = ['sync-step1', 'sync-step2', 'doc-update'] as const;
+export const ENCRYPTED_TYPES = ['sync-step1', 'sync-step2', 'doc-update', 'awareness'] as const;
 
 export type ClientControlType = (typeof CLIENT_CONTROL_TYPES)[number];
 export type ServerControlType = (typeof SERVER_CONTROL_TYPES)[number];

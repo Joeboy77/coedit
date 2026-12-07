@@ -153,3 +153,24 @@ Each entry records the date, the decision, the reason and the alternatives consi
 - **Decision:** Convergence and binding properties use fast-check. `FUZZ_RUNS` controls the number of scenarios, from 60 to 150 on every push and 20,000 nightly in CI.
 - **Reason:** Shrinking gives minimal counterexamples, which found the sync race above within seconds.
 - **Alternatives:** Hand-written random loops with seeds.
+
+## 2026-12-07. Presence on y-protocols awareness, checked per sender
+
+- **Decision:** Presence uses the y-protocols awareness protocol on the room document. Updates travel encrypted as `awareness` messages with the room id as document id. Each awareness client id is owned by the first user id that sends it. An update is dropped whole if it claims a client owned by someone else, touches our own client, carries a state whose `user.id` is not the sender, or fails the zod schema. Only the owner may clear a state, and a participant's states are removed when the relay reports that they left.
+- **Reason:** The awareness protocol already handles clocks and timeouts. The ownership checks stop one participant from moving or deleting another's cursor, which the relay cannot prevent because it only sees ciphertext.
+- **Alternatives:** A custom presence message, which the non-negotiables rule out.
+
+## 2026-12-07. Presence exchange on first contact
+
+- **Decision:** Local state is broadcast at most once per 80 ms, leading and trailing. When a client sees a new awareness client for the first time, it answers the sender directly with its own state.
+- **Reason:** A newcomer may miss broadcasts sent before it registered its handlers. Answering on first contact gives both sides each other's state without a separate query message, in the same way as the symmetric document sync.
+
+## 2026-12-07. Participant colours
+
+- **Decision:** Twelve colours chosen to keep contrast in light and dark themes. Each user id hashes (FNV-1a) to a preferred colour, and ids are assigned in sorted order with linear probing, so everyone in a room computes the same distinct colours. The colours are contributed as theme colours `coedit.participantN` and `coedit.participantNSelection` (25% alpha), so themes can override them.
+- **Reason:** Every client must agree on colours without coordination, and users of high-contrast themes need control over them.
+
+## 2026-12-07. Display name
+
+- **Decision:** The name others see comes from the `coedit.displayName` setting, then Git `user.name`, then the system user name. Names are trimmed, whitespace is collapsed, and they are capped at 64 characters.
+- **Reason:** No sign-in is required (D6). The Git name is usually the name people want to be seen by.

@@ -4,6 +4,7 @@ import { relayUrl } from '../net/webSocketConnector.js';
 import { HostSession } from '../session/hostSession.js';
 import { parseJoinCode } from '../session/joinCode.js';
 import type { SessionManager } from '../session/sessionManager.js';
+import { VIEW_IDS } from '../constants.js';
 import { COMMAND_IDS } from './commandIds.js';
 
 function configuredRelayUrl(): string {
@@ -82,6 +83,27 @@ async function join(sessions: SessionManager): Promise<void> {
   await vscode.window.showTextDocument(session.document);
 }
 
+async function jumpToParticipant(sessions: SessionManager, userId: unknown): Promise<void> {
+  const presence = sessions.current?.presence;
+  if (presence === undefined) {
+    return;
+  }
+  const others = presence.people().filter((person) => !person.isSelf);
+  let target = typeof userId === 'string' ? userId : null;
+  if (target === null) {
+    const picked = await vscode.window.showQuickPick(
+      others.map((person) => ({ label: person.name, userId: person.userId })),
+      { title: 'Jump to a participant', placeHolder: 'Choose who to jump to' },
+    );
+    target = picked?.userId ?? null;
+  }
+  if (target !== null && !(await presence.jumpTo(target))) {
+    void vscode.window.showInformationMessage(
+      'That participant is not in the shared file right now.',
+    );
+  }
+}
+
 function guarded(
   action: (...args: unknown[]) => Promise<void>,
 ): (...args: unknown[]) => Promise<void> {
@@ -119,6 +141,13 @@ export function registerCommands(sessions: SessionManager): vscode.Disposable[] 
     }),
     vscode.commands.registerCommand(COMMAND_IDS.leaveSession, () => {
       sessions.end();
+    }),
+    vscode.commands.registerCommand(
+      COMMAND_IDS.jumpToParticipant,
+      guarded((userId) => jumpToParticipant(sessions, userId)),
+    ),
+    vscode.commands.registerCommand(COMMAND_IDS.showParticipants, async () => {
+      await vscode.commands.executeCommand(`${VIEW_IDS.participants}.focus`);
     }),
   ];
 }

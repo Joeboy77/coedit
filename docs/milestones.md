@@ -53,3 +53,35 @@
 - The acceptance test uses VS Code against a headless peer. Two real VS Code windows were not driven by automation.
 - A single update larger than 1 MiB after compression is refused by the relay. See DECISIONS.md.
 
+## M2. Presence
+
+**What works**
+
+- Each participant has a colour that every client agrees on. Their cursor shows as a thin bar and their selection as a tinted background in the shared file. A name label appears next to the cursor while they are typing and fades three seconds later.
+- Cursors are stored as Yjs relative positions, so they stay in place while others type above them.
+- The Participants view lists everyone with their colour, role, whether they are in the shared file, and whether they are typing. Clicking a participant jumps to their cursor. "CoEdit: Jump to Participant…" does the same from the command palette.
+- The status bar shows "CoEdit: N", which opens the Participants view.
+- The display name comes from the `coedit.displayName` setting, Git `user.name`, or the system user name.
+- Presence updates are throttled to one every 80 ms and are checked so no participant can move or remove another's cursor.
+
+**How to see it**
+
+1. Start a relay and two Extension Development Host windows as for M1.
+2. Share a file in one window and join from the other.
+3. Move the cursor or select text in one window and watch it appear in the other. Type above the other person's cursor and watch it stay in place.
+
+**Evidence**
+
+| Check | Result |
+|---|---|
+| Unit and fuzz tests | 284 passing, 97.8% line coverage |
+| Presence tests in core | ownership checks, throttling, first-contact exchange, leave handling |
+| Relative positions | unit test pins a cursor staying put under an insert above it |
+| Integration tests in VS Code 1.149 | 9 passing, including participants list, cursor exchange, jump and status bar |
+
+**Known limits**
+
+- Avatars arrive with optional GitHub linking in M3. Until then the colour dot stands in.
+- The status bar shows only the participant count. Reconnecting and offline states arrive with M5.
+- Presence covers the one shared file. Following and visible-range use arrive in M10.
+
