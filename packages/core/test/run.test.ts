@@ -12,11 +12,14 @@ import {
 } from '../src/run/runRoom.js';
 import {
   MASK,
+  maskFor,
   MAX_HELD_LENGTH,
+  MAX_PATTERNS,
   MAX_SECRETS,
+  readSecrets,
   SecretMasker,
-  secretValues,
   StreamRedactor,
+  type Secret,
 } from '../src/run/secretMasker.js';
 
 const start: RunCommand = {
@@ -103,8 +106,24 @@ describe('run room maps', () => {
   });
 });
 
-describe('secretValues', () => {
-  it('reads values from dotenv files', () => {
+function named(...values: string[]): Secret[] {
+  return values.map((value, index) => ({ name: `S${String(index)}`, value }));
+}
+
+function streamed(masker: SecretMasker, text: string, cuts: readonly number[]): string {
+  const points = [...new Set(cuts.map((cut) => Math.min(cut, text.length)))].sort((a, b) => a - b);
+  const redactor = new StreamRedactor(masker);
+  let output = '';
+  let last = 0;
+  for (const point of [...points, text.length]) {
+    output += redactor.push(text.slice(last, point));
+    last = point;
+  }
+  return output + redactor.flush();
+}
+
+describe('readSecrets', () => {
+  it('reads named values from dotenv files', () => {
     const env = [
       '# comment',
       'API_KEY=sk_live_abcdef123',
@@ -114,17 +133,25 @@ describe('secretValues', () => {
       'PORT=3000',
       'DEBUG=true',
       'EMPTY=',
+      'SHORT=abcde',
       'LONG_PIN=12345678',
     ].join('\n');
-    expect(secretValues('.env', env).sort()).toEqual(
-      ['12345678', 'p@ss word#1', 'plainvalue', 'quoted-value', 'sk_live_abcdef123'].sort(),
-    );
+    expect(readSecrets('app/.env', env)).toEqual([
+      { name: 'API_KEY', value: 'sk_live_abcdef123' },
+      { name: 'DB_PASSWORD', value: 'p@ss word#1' },
+      { name: 'SINGLE', value: 'quoted-value' },
+      { name: 'WITH_COMMENT', value: 'plainvalue' },
+      { name: 'LONG_PIN', value: '12345678' },
+    ]);
   });
 
-  it('reads every string from JSON and lines from keys', () => {
+  it('names JSON strings by their key and bare lines by their file', () => {
     const json = JSON.stringify({ token: 'tok-123456', nested: { list: ['alpha-key', 7] } });
-    expect(secretValues('config/secrets.json', json)).toEqual(
-      expect.arrayContaining(['tok-123456', 'alpha-key']),
+    expect(readSecrets('config/secrets.json', json)).toEqual(
+      expect.arrayContaining([
+        { name: 'token', value: 'tok-123456' },
+        { name: 'list', value: 'alpha-key' },
+      ]),
     );
     const pem = [
       '-----BEGIN PRIVATE KEY-----',
@@ -132,42 +159,99 @@ describe('secretValues', () => {
       'BKcwggSjAgEAAoIBAQC7',
       '-----END PRIVATE KEY-----',
     ].join('\n');
-    expect(secretValues('id_rsa', pem)).toEqual([
-      'MIIEvQIBADANBgkqhkiG9w0BAQEFAASC',
-      'BKcwggSjAgEAAoIBAQC7',
+    expect(readSecrets('keys/id_rsa', pem)).toEqual([
+      { name: 'id_rsa', value: 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASC' },
+      { name: 'id_rsa', value: 'BKcwggSjAgEAAoIBAQC7' },
     ]);
-    expect(secretValues('broken.json', '{not json\nkey: valuevalue')).toEqual(['valuevalue']);
+    expect(readSecrets('broken.json', '{not json\nkey: valuevalue')).toEqual([
+      { name: 'key', value: 'valuevalue' },
+    ]);
+    expect(readSecrets('odd.json', JSON.stringify({ 'we ird!': 'value-123' }))).toEqual([
+      { name: 'weird', value: 'value-123' },
+    ]);
   });
 });
 
 describe('SecretMasker', () => {
-  it('masks every occurrence, overlapping secrets and URL-encoded forms', () => {
-    const masker = new SecretMasker(['p@ss word', 'abcdef', 'cdefgh', 'no']);
-    expect(masker.mask('x abcdefgh y')).toBe(`x ${MASK} y`);
-    expect(masker.mask('pw=p%40ss%20word and p@ss word')).toBe(`pw=${MASK} and ${MASK}`);
+  it('masks every occurrence with its name, overlaps and URL-encoded forms', () => {
+    const masker = new SecretMasker([
+      { name: 'PASS', value: 'p@ss word' },
+      { name: 'A', value: 'abcdef' },
+      { name: 'B', value: 'cdefgh' },
+      { name: 'TINY', value: 'abc' },
+    ]);
+    expect(masker.mask('x abcdefgh y')).toBe(`x ${maskFor('A')} y`);
+    expect(masker.mask('pw=p%40ss%20word and p@ss word')).toBe(
+      `pw=${maskFor('PASS')} and ${maskFor('PASS')}`,
+    );
     expect(masker.mask('nothing here')).toBe('nothing here');
     expect(masker.size).toBe(4);
     expect(new SecretMasker([]).mask('plain')).toBe('plain');
+    expect(maskFor(null)).toBe(MASK);
+    expect(maskFor('')).toBe(MASK);
   });
 
-  it('keeps at most the allowed number of secrets', () => {
+  it('masks pattern matches without a name and ignores empty matches', () => {
+    const masker = new SecretMasker([], [/ghp_[A-Za-z0-9]{8}/, /x*/g]);
+    expect(masker.hasPatterns).toBe(true);
+    expect(masker.mask('token ghp_abcd1234 used')).toBe(`token ${MASK} used`);
+  });
+
+  it('keeps at most the allowed number of secrets and patterns', () => {
     const many = Array.from({ length: MAX_SECRETS + 10 }, (_, index) => `secret-${String(index)}`);
-    expect(new SecretMasker(many).size).toBe(MAX_SECRETS);
+    expect(new SecretMasker(named(...many)).size).toBe(MAX_SECRETS);
+    const patterns = Array.from(
+      { length: MAX_PATTERNS + 1 },
+      (_, index) => new RegExp(`z${String(index)}z`),
+    );
+    expect(new SecretMasker([], patterns).mask(`z${String(MAX_PATTERNS)}z`)).toBe(
+      `z${String(MAX_PATTERNS)}z`,
+    );
   });
 });
 
 describe('StreamRedactor', () => {
-  const secrets = ['sk_live_abcdef123', 'hunter2!', 'abcdef', 'defghi'];
+  const secrets: Secret[] = [
+    { name: 'API_KEY', value: 'sk_live_abcdef123' },
+    { name: 'PASS', value: 'hunter2!' },
+    { name: 'A', value: 'abcdef' },
+    { name: 'B', value: 'defghi' },
+  ];
+  const leaks = (output: string): boolean =>
+    secrets.some((secret) => output.includes(secret.value));
 
   it('masks a secret split across chunks and holds back only what it must', () => {
     const redactor = new StreamRedactor(new SecretMasker(secrets));
     let output = redactor.push('key is sk_live_');
     expect(output).not.toContain('sk_live');
+    expect(redactor.pending).toBe(true);
     output += redactor.push('abcdef123 and hunt');
     output += redactor.push('er2! done\n');
     output += redactor.flush();
-    expect(output).toBe(`key is ${MASK} and ${MASK} done\n`);
+    expect(redactor.pending).toBe(false);
+    expect(output).toBe(`key is ${maskFor('API_KEY')} and ${maskFor('PASS')} done\n`);
     expect(new StreamRedactor(new SecretMasker([])).push('raw')).toBe('raw');
+  });
+
+  it('holds back a match that a later secret could still extend', () => {
+    const redactor = new StreamRedactor(new SecretMasker(secrets));
+    const output = redactor.push('xx abcdef') + redactor.push('ghi yy') + redactor.flush();
+    expect(output).toBe(`xx ${maskFor('A')} yy`);
+  });
+
+  it('stops holding back once a chain of overlapping secrets grows too long', () => {
+    const redactor = new StreamRedactor(new SecretMasker(named('ababab', 'bababa')));
+    const output = redactor.push('ab'.repeat(MAX_HELD_LENGTH));
+    expect(output).toBe(maskFor('S0'));
+    expect(output + redactor.flush()).not.toContain('ababab');
+  });
+
+  it('holds partial lines while patterns are set, up to a limit', () => {
+    const redactor = new StreamRedactor(new SecretMasker([], [/ghp_[a-z0-9]{8}/]));
+    expect(redactor.push('one\ntoken ghp_abcd')).toBe('one\n');
+    expect(redactor.push('1234 ok\n')).toBe(`token ${MASK} ok\n`);
+    const long = 'y'.repeat(MAX_HELD_LENGTH + 1);
+    expect(redactor.push(long)).toBe(long);
   });
 
   it('gives the same result as masking the whole text, however it is split', () => {
@@ -188,41 +272,30 @@ describe('StreamRedactor', () => {
     fc.assert(
       fc.property(
         fc.array(pieces, { maxLength: 30 }),
-        fc.array(fc.nat(40), { maxLength: 10 }),
+        fc.array(fc.nat(60), { maxLength: 10 }),
         (parts, cuts) => {
           const text = parts.join('');
-          const points = [...new Set(cuts.map((cut) => Math.min(cut, text.length)))].sort(
-            (a, b) => a - b,
-          );
-          const redactor = new StreamRedactor(masker);
-          let output = '';
-          let last = 0;
-          for (const point of [...points, text.length]) {
-            output += redactor.push(text.slice(last, point));
-            last = point;
-          }
-          output += redactor.flush();
+          const output = streamed(masker, text, cuts);
           expect(output).toBe(masker.mask(text));
-          for (const secret of secrets) {
-            expect(output.includes(secret)).toBe(false);
-          }
+          expect(leaks(output)).toBe(false);
         },
       ),
     );
   });
 
-  it('holds back a match that a later secret could still extend', () => {
-    const redactor = new StreamRedactor(new SecretMasker(secrets));
-    const output = redactor.push('xx abcdef') + redactor.push('ghi yy') + redactor.flush();
-    expect(output).toBe(`xx ${MASK} yy`);
-  });
-
-  it('stops holding back once a chain of overlapping secrets grows too long', () => {
-    const redactor = new StreamRedactor(new SecretMasker(['abab', 'baba']));
-    const chain = 'ab'.repeat(MAX_HELD_LENGTH);
-    const output = redactor.push(chain);
-    expect(output).toBe(MASK);
-    expect(output + redactor.flush()).not.toContain('abab');
+  it('gives the same result with patterns, however it is split', () => {
+    const masker = new SecretMasker(secrets.slice(0, 2), [/tok-[0-9]+/]);
+    const pieces = fc.constantFrom('tok-', '12', '3', 'hunter2!', 'hunt', 'er2!', ' ', '\n', 'x');
+    fc.assert(
+      fc.property(
+        fc.array(pieces, { maxLength: 30 }),
+        fc.array(fc.nat(60), { maxLength: 10 }),
+        (parts, cuts) => {
+          const text = parts.join('');
+          expect(streamed(masker, text, cuts)).toBe(masker.mask(text));
+        },
+      ),
+    );
   });
 
   it('keeps streams independent when their chunks interleave', () => {
@@ -232,8 +305,8 @@ describe('StreamRedactor', () => {
     const out = [stdout.push('out hunt'), stderr.push('err sk_live'), stdout.push('er2!\n')];
     out.push(stderr.push('_abcdef123\n'), stdout.flush(), stderr.flush());
     const joined = out.join('');
-    expect(joined).not.toContain('hunter2!');
-    expect(joined).not.toContain('sk_live_abcdef123');
-    expect(joined.split(MASK)).toHaveLength(3);
+    expect(leaks(joined)).toBe(false);
+    expect(joined).toContain(maskFor('PASS'));
+    expect(joined).toContain(maskFor('API_KEY'));
   });
 });

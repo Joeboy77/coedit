@@ -80,13 +80,15 @@ export {
 } from './run/runRoom.js';
 export {
   MASK,
-  MAX_SECRET_LENGTH,
+  maskFor,
   MAX_HELD_LENGTH,
+  MAX_PATTERNS,
+  MAX_SECRET_LENGTH,
   MAX_SECRETS,
-  MIN_MASKED_LENGTH,
+  readSecrets,
   SecretMasker,
-  secretValues,
   StreamRedactor,
+  type Secret,
 } from './run/secretMasker.js';
 export { assignColors, PARTICIPANT_COLORS, preferredColorIndex } from './presence/colors.js';
 export {
