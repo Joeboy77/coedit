@@ -133,6 +133,7 @@ function globalPattern(pattern: RegExp): RegExp {
 
 export class SecretMasker {
   private readonly secrets: readonly Secret[];
+  private readonly sorted: readonly string[];
   private readonly patterns: readonly RegExp[];
 
   constructor(secrets: Iterable<Secret>, patterns: readonly RegExp[] = []) {
@@ -151,6 +152,7 @@ export class SecretMasker {
       }
     }
     this.secrets = [...all.values()].sort((left, right) => right.value.length - left.value.length);
+    this.sorted = [...all.keys()].sort();
     this.patterns = patterns.slice(0, MAX_PATTERNS).map(globalPattern);
   }
 
@@ -164,6 +166,25 @@ export class SecretMasker {
 
   get hasPatterns(): boolean {
     return this.patterns.length > 0;
+  }
+
+  couldContinue(fragment: string): boolean {
+    let low = 0;
+    let high = this.sorted.length;
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      if ((this.sorted[middle] ?? '') < fragment) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    return [this.sorted[low], this.sorted[low + 1]].some(
+      (candidate) =>
+        candidate !== undefined &&
+        candidate.length > fragment.length &&
+        candidate.startsWith(fragment),
+    );
   }
 
   mask(text: string): string {
@@ -234,6 +255,29 @@ export class StreamRedactor {
     const rest = this.masker.mask(this.held);
     this.held = '';
     return rest;
+  }
+
+  idle(): string {
+    const text = this.held;
+    const matches = this.masker.find(text);
+    let cut = text.length;
+    for (
+      let start = Math.max(0, text.length - this.masker.longest);
+      start < text.length;
+      start += 1
+    ) {
+      if (this.masker.couldContinue(text.slice(start))) {
+        cut = start;
+        break;
+      }
+    }
+    for (const match of matches) {
+      if (match.start < cut && match.end > cut) {
+        cut = match.start;
+      }
+    }
+    this.held = text.slice(cut);
+    return this.masker.render(text, matches, cut);
   }
 
   private cutFor(text: string, matches: readonly Match[]): number {

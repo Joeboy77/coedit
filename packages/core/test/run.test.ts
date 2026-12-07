@@ -110,13 +110,21 @@ function named(...values: string[]): Secret[] {
   return values.map((value, index) => ({ name: `S${String(index)}`, value }));
 }
 
-function streamed(masker: SecretMasker, text: string, cuts: readonly number[]): string {
+function streamed(
+  masker: SecretMasker,
+  text: string,
+  cuts: readonly number[],
+  pauses: readonly boolean[] = [],
+): string {
   const points = [...new Set(cuts.map((cut) => Math.min(cut, text.length)))].sort((a, b) => a - b);
   const redactor = new StreamRedactor(masker);
   let output = '';
   let last = 0;
-  for (const point of [...points, text.length]) {
+  for (const [index, point] of [...points, text.length].entries()) {
     output += redactor.push(text.slice(last, point));
+    if (pauses[index] === true) {
+      output += redactor.idle();
+    }
     last = point;
   }
   return output + redactor.flush();
@@ -266,6 +274,20 @@ describe('StreamRedactor', () => {
     expect(redactor.push(long)).toBe(long);
   });
 
+  it('shows everything on a pause except what could still become a secret', () => {
+    const redactor = new StreamRedactor(new SecretMasker(secrets));
+    expect(redactor.push('key=sk_live_')).toBe('');
+    expect(redactor.idle()).toBe('key=');
+    expect(redactor.push('abcdef123')).toBe('');
+    expect(redactor.idle()).toBe(maskFor('API_KEY'));
+    expect(redactor.push('Password: ')).toBe('');
+    expect(redactor.idle()).toBe('Password: ');
+    expect(redactor.push('xx abcdef')).toBe('');
+    expect(redactor.idle()).toBe('xx ');
+    expect(redactor.flush()).toBe(maskFor('A'));
+    expect(new StreamRedactor(new SecretMasker([])).idle()).toBe('');
+  });
+
   it('gives the same result as masking the whole text, however it is split', () => {
     const masker = new SecretMasker(secrets);
     const pieces = fc.constantFrom(
@@ -285,9 +307,10 @@ describe('StreamRedactor', () => {
       fc.property(
         fc.array(pieces, { maxLength: 30 }),
         fc.array(fc.nat(60), { maxLength: 10 }),
-        (parts, cuts) => {
+        fc.array(fc.boolean(), { maxLength: 11 }),
+        (parts, cuts, pauses) => {
           const text = parts.join('');
-          const output = streamed(masker, text, cuts);
+          const output = streamed(masker, text, cuts, pauses);
           expect(output).toBe(masker.mask(text));
           expect(leaks(output)).toBe(false);
         },
