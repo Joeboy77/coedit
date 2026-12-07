@@ -31,6 +31,7 @@ async function main(): Promise<void> {
       resolve(code);
     });
   });
+  const gracefulExit = process.platform !== 'win32';
   const port = await new Promise<number>((resolve, reject) => {
     const timer = setTimeout(() => {
       reject(new Error('The relay bundle did not start listening.'));
@@ -50,12 +51,14 @@ async function main(): Promise<void> {
   const body: unknown = await response.json();
   relay.kill('SIGTERM');
   const code = await exited;
-  if (response.status !== 200 || JSON.stringify(body).length === 0 || code !== 0) {
+  const stoppedAsExpected = gracefulExit ? code === 0 : relay.killed;
+  if (response.status !== 200 || JSON.stringify(body).length === 0 || !stoppedAsExpected) {
     throw new Error(
       `Relay smoke test failed: status ${String(response.status)}, exit ${String(code)}.`,
     );
   }
-  console.log(`Relay bundle answered health on port ${String(port)} and stopped cleanly.`);
+  const stop = gracefulExit ? 'stopped cleanly' : 'was stopped';
+  console.log(`Relay bundle answered health on port ${String(port)} and ${stop}.`);
 }
 
 main().catch((error: unknown) => {
