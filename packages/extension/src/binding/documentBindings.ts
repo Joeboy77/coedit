@@ -61,6 +61,9 @@ export class DocumentBindings implements vscode.Disposable {
       return;
     }
     const binding = new DocumentBinding(text, new VscodeBoundDocument(document), {
+      onTrace: (event) => {
+        this.log.debug(`Binding ${document.uri.path}: ${event}`);
+      },
       onDrift: (reason) => {
         this.log.warn(`Lost sync with ${document.uri.path}: ${reason}`);
         this.unbind(key);

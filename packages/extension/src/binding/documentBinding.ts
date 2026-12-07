@@ -19,9 +19,19 @@ export type DriftReason = 'not_converging';
 export interface DocumentBindingOptions {
   readonly maxRounds?: number;
   readonly onDrift?: (reason: DriftReason) => void;
+  readonly onTrace?: (event: string) => void;
 }
 
 export const DEFAULT_MAX_ROUNDS = 25;
+
+function describeChanges(changes: readonly DocumentChange[]): string {
+  return changes
+    .map(
+      (change) =>
+        `${String(change.rangeOffset)}-${String(change.rangeLength)}+${String(change.text.length)}`,
+    )
+    .join(',');
+}
 
 type BindingState =
   | { readonly kind: 'idle' }
@@ -64,6 +74,7 @@ export class DocumentBinding {
   }
 
   handleDocumentChange(changes: readonly DocumentChange[], version: number): void {
+    this.trace(`change v${String(version)} in ${this.state.kind}: ${describeChanges(changes)}`);
     switch (this.state.kind) {
       case 'idle':
         this.applyLocalChanges(changes);
@@ -134,6 +145,7 @@ export class DocumentBinding {
     this.rounds += 1;
     const version = this.document.version;
     this.state = { kind: 'applying', base, target, version };
+    this.trace(`apply v${String(version)}: ${String(base.length)} to ${String(target.length)}`);
     this.document.applyEdits(diffEdits(base, target)).then(
       (applied) => {
         this.onApplied(applied);
@@ -149,6 +161,7 @@ export class DocumentBinding {
       return;
     }
     const { base, target, version } = this.state;
+    this.trace(`applied ${String(applied)} at v${String(this.document.version)}`);
     if (!applied) {
       this.finish(base);
     } else if (this.document.version > version) {
@@ -162,6 +175,7 @@ export class DocumentBinding {
     this.state = { kind: 'idle' };
     const current = this.document.getText();
     const userEdits = diffEdits(base, current);
+    this.trace(`finish with ${String(userEdits.length)} user edits`);
     if (userEdits.length > 0) {
       const remoteEdits = diffEdits(base, this.text.toJSON());
       this.applyToText(mapEdits(userEdits, remoteEdits));
@@ -189,6 +203,10 @@ export class DocumentBinding {
       return;
     }
     doc.transact(change, LOCAL_ORIGIN);
+  }
+
+  private trace(event: string): void {
+    this.options.onTrace?.(event);
   }
 
   private becomeIdle(): void {

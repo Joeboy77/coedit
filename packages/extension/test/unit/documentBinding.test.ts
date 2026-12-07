@@ -181,6 +181,24 @@ describe('DocumentBinding', () => {
     expect(onDrift).toHaveBeenCalledOnce();
   });
 
+  it('traces applies, results and document changes without their text', async () => {
+    const events: string[] = [];
+    const { document, remote } = bind('ab', {}, { onTrace: (event) => events.push(event) });
+    remote((text) => {
+      text.insert(2, 'secret');
+    });
+    await settleDocument(document);
+    document.type(0, 0, 'x');
+    expect(events).toEqual([
+      'apply v1: 2 to 8',
+      'change v2 in applying: 2-0+6',
+      'applied true at v2',
+      'finish with 0 user edits',
+      'change v3 in idle: 0-0+1',
+    ]);
+    expect(events.join('\n')).not.toContain('secret');
+  });
+
   it('resolves idle waiters once converged', async () => {
     const { document, binding, remote } = bind('a');
     remote((text) => {

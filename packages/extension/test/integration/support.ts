@@ -79,12 +79,27 @@ export async function startLocalRelay(): Promise<LocalRelay> {
   };
 }
 
+const RECENT_LOG_LINES = 60;
+const recentLines: string[] = [];
+let followingLog = false;
+
+export function recentLogLines(): readonly string[] {
+  return recentLines;
+}
+
 export async function coeditApi(): Promise<CoEditApi> {
   const extension = vscode.extensions.getExtension<CoEditApi>(EXTENSION_ID);
   if (extension === undefined) {
     throw new Error('CoEdit is not installed in the test instance.');
   }
   const api = await extension.activate();
+  if (!followingLog) {
+    followingLog = true;
+    api.log.onLine.on((line) => {
+      recentLines.push(`${line.level}: ${line.message}`);
+      recentLines.splice(0, Math.max(0, recentLines.length - RECENT_LOG_LINES));
+    });
+  }
   await api.profiles.save({ displayName: 'VS Code User', creditEmail: null });
   const settings = vscode.workspace.getConfiguration('coedit');
   if (settings.get<boolean>('addWorkspaceFolder') !== false) {

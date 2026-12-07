@@ -1,18 +1,20 @@
 import { Emitter, redact } from '@coedit/core';
 
 export interface Logger {
+  readonly debug: (message: string) => void;
   readonly info: (message: string) => void;
   readonly warn: (message: string) => void;
   readonly error: (message: string) => void;
 }
 
 export interface LogSink {
+  debug(message: string): void;
   info(message: string): void;
   warn(message: string): void;
   error(message: string): void;
 }
 
-export type LogLevel = 'info' | 'warn' | 'error';
+export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
 export interface LogLine {
   readonly level: LogLevel;
@@ -24,6 +26,10 @@ export class RedactingLog implements Logger {
   private readonly secrets = new Set<string>();
 
   constructor(private readonly sink: LogSink) {}
+
+  readonly debug = (message: string): void => {
+    this.write('debug', message);
+  };
 
   readonly info = (message: string): void => {
     this.write('info', message);
