@@ -37,6 +37,16 @@ import { HostRunner } from '../run/hostRunner.js';
 import { readMasker, readRunDefinitions, watchRunInputs } from '../run/runInputs.js';
 import type { RunService } from '../run/runService.js';
 import { SessionPresence } from '../presence/sessionPresence.js';
+import {
+  DEFAULT_INVITE_EXPIRY,
+  EXPIRY_SECONDS,
+  HostInvites,
+  INVITE_EXPIRIES,
+  issued,
+  type InviteExpiry,
+  type InviteState,
+  type IssuedInvite,
+} from './hostInvites.js';
 import { formatInviteLink } from './inviteLink.js';
 import { openRoomConnection, type RoomConnection } from './roomConnection.js';
 import { sessionEndReason } from './closeReasons.js';
@@ -69,7 +79,7 @@ interface Holder {
 interface HostRoom {
   readonly roomId: string;
   readonly hostToken: string;
-  readonly inviteToken: string;
+  readonly invites: InviteState;
   readonly key: Uint8Array;
   readonly roomDoc: Y.Doc;
   readonly connection: RoomConnection;
@@ -141,6 +151,11 @@ function autoSaveEnabled(): boolean {
 
 function keepAliveByDefault(): boolean {
   return vscode.workspace.getConfiguration('coedit').get<boolean>('keepAliveDefault', false);
+}
+
+export function configuredInviteExpiry(): InviteExpiry {
+  const value = vscode.workspace.getConfiguration('coedit').get<string>('inviteExpiry');
+  return INVITE_EXPIRIES.find((expiry) => expiry === value) ?? DEFAULT_INVITE_EXPIRY;
 }
 
 function scopeOf(kept: KeptRoom): HostScope {
@@ -244,6 +259,7 @@ export class HostSession implements Session {
   private readonly stopAuthors: Unsubscribe;
   private readonly runInputs: vscode.Disposable;
   private readonly stopFollowing: () => void;
+  private readonly invites: HostInvites;
   private keepAliveOn = false;
   private checkpointTimer: ReturnType<typeof setTimeout> | null = null;
   private keepAliveWork: Promise<void> = Promise.resolve();
@@ -253,9 +269,29 @@ export class HostSession implements Session {
   private constructor(
     private readonly room: HostRoom,
     parts: HostParts,
-    readonly inviteLink: string,
     private readonly environment: SessionEnvironment,
   ) {
+    this.invites = new HostInvites(
+      {
+        create: async (ttlSeconds) => {
+          const invite = await environment.api.createInvite(
+            await environment.refreshToken(),
+            room.roomId,
+            ttlSeconds,
+          );
+          environment.log.protect(invite.inviteToken);
+          return invite;
+        },
+        revoke: async (inviteId) => {
+          await environment.api.revokeInvite(
+            await environment.refreshToken(),
+            room.roomId,
+            inviteId,
+          );
+        },
+      },
+      room.invites,
+    );
     this.files = parts.files;
     this.texts = parts.texts;
     this.presence = parts.presence;
@@ -274,6 +310,11 @@ export class HostSession implements Session {
     environment.log.protect(encodeRoomKey(key));
     environment.log.protect(created.hostToken);
     environment.log.protect(created.invite.inviteToken);
+    const createdAt = Date.now();
+    let invites: InviteState = {
+      issued: [issued(created.invite, createdAt)],
+      currentId: created.invite.inviteId,
+    };
     const roomDoc = new Y.Doc({ guid: roomId });
     writeRoomMeta(roomDoc, {
       protocolVersion: PROTOCOL_VERSION,
@@ -285,6 +326,12 @@ export class HostSession implements Session {
     const holder: Holder = { session: null, closed: false };
     let connection: RoomConnection;
     try {
+      invites = await HostSession.firstInvites(
+        environment,
+        roomId,
+        created.invite.inviteId,
+        invites,
+      );
       connection = await HostSession.connect(environment, roomId, key, created.hostToken, holder);
     } catch (error) {
       await environment.api.deleteRoom(environment.token, roomId).catch(() => undefined);
@@ -297,7 +344,7 @@ export class HostSession implements Session {
         {
           roomId,
           hostToken: created.hostToken,
-          inviteToken: created.invite.inviteToken,
+          invites,
           key,
           roomDoc,
           connection,
@@ -331,7 +378,9 @@ export class HostSession implements Session {
     await initCrypto();
     environment.log.protect(encodeRoomKey(kept.key));
     environment.log.protect(kept.hostToken);
-    environment.log.protect(kept.inviteToken);
+    for (const invite of kept.invites.issued) {
+      environment.log.protect(invite.inviteToken);
+    }
     const holder: Holder = { session: null, closed: false };
     const connection = await HostSession.connect(
       environment,
@@ -378,7 +427,7 @@ export class HostSession implements Session {
         {
           roomId: kept.roomId,
           hostToken: kept.hostToken,
-          inviteToken: kept.inviteToken,
+          invites: kept.invites,
           key: kept.key,
           roomDoc,
           connection,
@@ -529,12 +578,6 @@ export class HostSession implements Session {
     const session = new HostSession(
       room,
       { files, texts, presence, compactor, stopAuthors, runner, runInputs },
-      formatInviteLink({
-        serverUrl: environment.serverUrl,
-        roomId,
-        inviteToken: room.inviteToken,
-        key: room.key,
-      }),
       environment,
     );
     holder.session = session;
@@ -549,6 +592,68 @@ export class HostSession implements Session {
     }
     environment.log.info(`Hosting room ${roomId}`);
     return session;
+  }
+
+  get inviteLink(): string | null {
+    const current = this.invites.current;
+    return current === null
+      ? null
+      : formatInviteLink({
+          serverUrl: this.environment.serverUrl,
+          roomId: this.room.roomId,
+          inviteToken: current.inviteToken,
+          key: this.room.key,
+        });
+  }
+
+  get currentInviteId(): string | null {
+    return this.invites.current?.inviteId ?? null;
+  }
+
+  get activeInvites(): readonly IssuedInvite[] {
+    return this.invites.active();
+  }
+
+  async createInvite(expiry: InviteExpiry): Promise<string> {
+    await this.invites.create(expiry);
+    await this.rememberIfKept();
+    const link = this.inviteLink;
+    if (link === null) {
+      throw new Error('The new invite link expired before it could be used.');
+    }
+    return link;
+  }
+
+  async revokeInvites(inviteIds: readonly string[]): Promise<number> {
+    const revoked = await this.invites.revoke(inviteIds);
+    await this.rememberIfKept();
+    return revoked;
+  }
+
+  private async rememberIfKept(): Promise<void> {
+    if (this.keepAliveOn && this.isActive()) {
+      await this.rememberRoom();
+    }
+  }
+
+  private static async firstInvites(
+    environment: SessionEnvironment,
+    roomId: string,
+    defaultInviteId: string,
+    invites: InviteState,
+  ): Promise<InviteState> {
+    const expiry = configuredInviteExpiry();
+    if (EXPIRY_SECONDS[expiry] === EXPIRY_SECONDS[DEFAULT_INVITE_EXPIRY]) {
+      return invites;
+    }
+    const invite = await environment.api.createInvite(
+      environment.token,
+      roomId,
+      EXPIRY_SECONDS[expiry],
+    );
+    environment.log.protect(invite.inviteToken);
+    await environment.api.revokeInvite(environment.token, roomId, defaultInviteId);
+    return { issued: [issued(invite, Date.now())], currentId: invite.inviteId };
   }
 
   get roomId(): string {
@@ -588,7 +693,11 @@ export class HostSession implements Session {
       return;
     }
     const { environment } = this;
-    const accepted = await environment.api.setKeepAlive(environment.token, this.roomId, keepAlive);
+    const accepted = await environment.api.setKeepAlive(
+      await environment.refreshToken(),
+      this.roomId,
+      keepAlive,
+    );
     if (this.isActive()) {
       await this.applyKeepAlive(accepted);
     }
@@ -659,7 +768,7 @@ export class HostSession implements Session {
       serverUrl: environment.serverUrl,
       roomId: room.roomId,
       hostToken: room.hostToken,
-      inviteToken: room.inviteToken,
+      invites: this.invites.state(),
       key: room.key,
       root: room.scope.root.toString(),
       onlyFiles: room.scope.onlyFiles === undefined ? null : [...room.scope.onlyFiles],
@@ -720,7 +829,9 @@ export class HostSession implements Session {
           Promise.resolve(environment.secrets.delete(roomKeySecret(roomId))),
         );
         if (DELETING_REASONS.has(end.reason)) {
-          tasks.push(environment.api.deleteRoom(environment.token, roomId));
+          tasks.push(
+            environment.refreshToken().then((token) => environment.api.deleteRoom(token, roomId)),
+          );
         }
       }
       for (const result of await Promise.allSettled(tasks)) {

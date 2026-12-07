@@ -84,6 +84,16 @@
         "category": "CoEdit"
       },
       {
+        "command": "coedit.newInviteLink",
+        "title": "New Invite Link…",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.revokeInviteLink",
+        "title": "Revoke Invite Link…",
+        "category": "CoEdit"
+      },
+      {
         "command": "coedit.endSession",
         "title": "End Session",
         "category": "CoEdit"
@@ -199,6 +209,14 @@
         },
         {
           "command": "coedit.copyInviteLink",
+          "when": "coedit.isHost"
+        },
+        {
+          "command": "coedit.newInviteLink",
+          "when": "coedit.isHost"
+        },
+        {
+          "command": "coedit.revokeInviteLink",
           "when": "coedit.isHost"
         },
         {
@@ -352,6 +370,23 @@
           "type": "boolean",
           "default": false,
           "markdownDescription": "Start new rooms with keep-alive on. A kept room stays open when you leave: guests keep editing, the server stores their encrypted changes, and you review them before anything reaches your disk."
+        },
+        "coedit.inviteExpiry": {
+          "type": "string",
+          "enum": [
+            "1h",
+            "24h",
+            "7d",
+            "never"
+          ],
+          "enumDescriptions": [
+            "The link stops working after 1 hour.",
+            "The link stops working after 24 hours.",
+            "The link stops working after 7 days.",
+            "The link works until you revoke it or the room ends."
+          ],
+          "default": "7d",
+          "markdownDescription": "How long new invite links work. Revoke a link at any time with **CoEdit: Revoke Invite Link…**. People already in the room stay when their link expires."
         },
         "coedit.autoCoAuthors": {
           "type": "boolean",

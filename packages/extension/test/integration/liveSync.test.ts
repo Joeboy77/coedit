@@ -13,12 +13,13 @@ import {
   coeditApi,
   connectPeer,
   guestDocument,
-  shareOf,
   hostPeer,
+  linkOf,
+  type LocalRelay,
+  shareOf,
   signInPeer,
   startLocalRelay,
   waitFor,
-  type LocalRelay,
 } from './support.js';
 
 const INITIAL = 'const greeting = "hello";\r\nconst face = "😀";\r\n';
@@ -92,7 +93,7 @@ describe('live sync of one file', () => {
     api.setApprovals(approvals);
     const document = await sharedFile('shared.ts', INITIAL);
     const session = await api.sessions.host(shareOf(document), relay.serverUrl);
-    const invite = parseInviteLink(session.inviteLink);
+    const invite = parseInviteLink(linkOf(session));
     assert.ok(invite);
     assert.equal(invite.serverUrl, relay.serverUrl);
 
@@ -150,7 +151,7 @@ describe('live sync of one file', () => {
       shareOf(await sharedFile('secret.ts', INITIAL)),
       relay.serverUrl,
     );
-    const invite = parseInviteLink(session.inviteLink);
+    const invite = parseInviteLink(linkOf(session));
     assert.ok(invite);
     const identity = await signInPeer(relay, 'Uninvited');
 
@@ -171,7 +172,7 @@ describe('live sync of one file', () => {
       shareOf(await sharedFile('team.ts', INITIAL)),
       relay.serverUrl,
     );
-    const invite = parseInviteLink(session.inviteLink);
+    const invite = parseInviteLink(linkOf(session));
     assert.ok(invite);
     const identity = await signInPeer(relay, 'Short Stay');
     const guest = await connectPeer(relay, identity, invite.roomId, invite.key, {
@@ -290,9 +291,9 @@ describe('live sync of one file', () => {
         shareOf(await sharedFile('key.ts', INITIAL)),
         relay.serverUrl,
       );
-      const invite = parseInviteLink(session.inviteLink);
+      const invite = parseInviteLink(linkOf(session));
       assert.ok(invite);
-      const keyText = new URL(session.inviteLink).hash.slice('#k='.length);
+      const keyText = new URL(linkOf(session)).hash.slice('#k='.length);
       api.sessions.end();
       await waitFor(() => !relay.server.directory.has(invite.roomId), 'the room to be deleted');
 

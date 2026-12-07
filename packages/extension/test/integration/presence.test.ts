@@ -12,11 +12,12 @@ import {
   answerJoinsWith,
   coeditApi,
   connectPeer,
+  linkOf,
+  type LocalRelay,
   shareOf,
   signInPeer,
   startLocalRelay,
   waitFor,
-  type LocalRelay,
 } from './support.js';
 
 const INITIAL = 'line one\nline two\nline three\n';
@@ -48,7 +49,7 @@ describe('presence', () => {
     const editor = await vscode.window.showTextDocument(document);
     api.setApprovals(answerJoinsWith({ accept: true, role: 'editor' }));
     const session = await api.sessions.host(shareOf(document), relay.serverUrl);
-    const code = parseInviteLink(session.inviteLink);
+    const code = parseInviteLink(linkOf(session));
     assert.ok(code);
     assert.equal(api.statusBar.text, '$(live-share) CoEdit: 1');
 

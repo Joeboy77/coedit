@@ -14,10 +14,11 @@ import {
   answerJoinsWith,
   coeditApi,
   connectPeer,
+  linkOf,
+  type LocalRelay,
   signInPeer,
   startLocalRelay,
   waitFor,
-  type LocalRelay,
 } from './support.js';
 
 const SECRET = 'sk_live_coedit_run_7f3a91c2';
@@ -78,7 +79,7 @@ describe('shared run commands', () => {
       folderShareRequest(vscode.Uri.file(project())),
       relay.serverUrl,
     );
-    const invite = parseInviteLink(host.inviteLink);
+    const invite = parseInviteLink(linkOf(host));
     assert.ok(invite);
     const identity = await signInPeer(relay, 'Kofi');
     const guest = await connectPeer(relay, identity, invite.roomId, invite.key, {

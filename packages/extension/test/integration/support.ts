@@ -117,6 +117,13 @@ export async function coeditApi(): Promise<CoEditApi> {
   return api;
 }
 
+export function linkOf(session: { readonly inviteLink: string | null }): string {
+  if (session.inviteLink === null) {
+    throw new Error('The host has no working invite link.');
+  }
+  return session.inviteLink;
+}
+
 export function shareOf(document: vscode.TextDocument): ShareRequest {
   const request = fileShareRequest(document.uri);
   if (request === null) {

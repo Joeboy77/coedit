@@ -241,11 +241,14 @@ describe('RoomRouter guest approval', () => {
     expect(guest.peer.closed?.code).toBe(CLOSE_CODES.unauthorized);
   });
 
-  it('refuses a revoked invite', async () => {
-    const { room, directory, invite, user } = await hostedRoom();
+  it('refuses a revoked invite to newcomers but lets approved guests reconnect', async () => {
+    const { room, directory, invite, user, approve } = await hostedRoom();
+    const member = approve('Ada');
+    member.connection.disconnect();
     directory.revokeInvite(room.roomId, room.invite.inviteId);
 
-    expect(invite(room, user('Ada')).peer.closed?.code).toBe(CLOSE_CODES.unauthorized);
+    expect(invite(room, user('Bea')).peer.closed?.code).toBe(CLOSE_CODES.unauthorized);
+    expect(invite(room, member.user).connection.joined).toBe(true);
   });
 
   it('rate limits join requests per device and per address', async () => {

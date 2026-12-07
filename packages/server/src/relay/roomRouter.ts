@@ -238,9 +238,6 @@ export class RoomRouter {
       const member = this.admit(roomId, room, userId, 'host', peer, identity.profile);
       return { kind: 'joined', roomId, member };
     }
-    if (!directory.isValidInvite(roomId, credential.inviteToken)) {
-      return closeWith(peer, 'unauthorized');
-    }
     if (directory.isBanned(roomId, userId)) {
       return closeWith(peer, 'removed');
     }
@@ -250,6 +247,9 @@ export class RoomRouter {
       const member = this.admit(roomId, room, userId, knownRole, peer, identity.profile);
       this.watchHostAbsence(roomId, room);
       return { kind: 'joined', roomId, member };
+    }
+    if (!directory.isValidInvite(roomId, credential.inviteToken)) {
+      return closeWith(peer, 'unauthorized');
     }
     if (!this.dependencies.joinLimiter.takeAll([`user:${userId}`, `ip:${info.address}`])) {
       return closeWith(peer, 'rateLimited');

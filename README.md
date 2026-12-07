@@ -14,6 +14,8 @@ Secrets stay on your computer. `.env` files, keys and credentials, anything in `
 
 No account is needed. You can link GitHub to show a verified badge.
 
+Invite links last 7 days by default. Change that with `coedit.inviteExpiry` (1 hour, 24 hours, 7 days or never), make a fresh link with `CoEdit: New Invite Link…`, and stop links working with `CoEdit: Revoke Invite Link…`. Revoking a link keeps out people who have not joined yet. People you already let in stay until you remove them.
+
 ## Running a relay
 
 ```sh

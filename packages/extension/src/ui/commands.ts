@@ -13,16 +13,13 @@ import { GuestSession } from '../session/guestSession.js';
 import { HostSession, type ShareRequest } from '../session/hostSession.js';
 import type { SessionManager } from '../session/sessionManager.js';
 import { COMMAND_IDS } from './commandIds.js';
+import { copyInviteLink, newInviteLink, revokeInviteLinks } from './inviteFlow.js';
 import { configuredServerUrl, joinWithInvite, promptForInvite } from './joinFlow.js';
 import { endHostSession, pickKeptRoom, toggleKeepAlive } from './keptRoomFlow.js';
 import { allowRun, disallowRun, runSharedCommand, stopSharedCommand } from './runFlow.js';
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-async function copyInvite(link: string): Promise<void> {
-  await vscode.env.clipboard.writeText(link);
 }
 
 async function pickWorkspaceFolder(): Promise<vscode.Uri | null> {
@@ -141,14 +138,16 @@ async function startSharing(sessions: SessionManager, request: ShareRequest): Pr
     { location: vscode.ProgressLocation.Notification, title: 'Starting CoEdit session…' },
     () => sessions.host(request, configuredServerUrl()),
   );
-  await copyInvite(session.inviteLink);
+  if (!(await copyInviteLink(session))) {
+    return;
+  }
   const again = 'Copy Again';
   const choice = await vscode.window.showInformationMessage(
     'Invite link copied. Anyone you send it to asks you before they can join.',
     again,
   );
   if (choice === again) {
-    await copyInvite(session.inviteLink);
+    await copyInviteLink(session);
   }
 }
 
@@ -261,9 +260,26 @@ export function registerCommands(
       COMMAND_IDS.copyInviteLink,
       guarded(async () => {
         const session = sessions.current;
-        if (session instanceof HostSession) {
-          await copyInvite(session.inviteLink);
+        if (session instanceof HostSession && (await copyInviteLink(session))) {
           void vscode.window.showInformationMessage('Invite link copied.');
+        }
+      }),
+    ),
+    vscode.commands.registerCommand(
+      COMMAND_IDS.newInviteLink,
+      guarded(async () => {
+        const session = sessions.current;
+        if (session instanceof HostSession) {
+          await newInviteLink(session);
+        }
+      }),
+    ),
+    vscode.commands.registerCommand(
+      COMMAND_IDS.revokeInviteLink,
+      guarded(async () => {
+        const session = sessions.current;
+        if (session instanceof HostSession) {
+          await revokeInviteLinks(session);
         }
       }),
     ),

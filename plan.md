@@ -361,7 +361,7 @@ Tasks
 - [ ] Continuous follow and bring everyone here.
 - [ ] Comment threads anchored by relative positions.
 - [ ] Adding and removing scope during a session, and sharing a hand-picked set of files.
-- [ ] Invite expiry and revocation.
+- [x] Invite expiry and revocation.
 
 Gate
 - Every listed requirement is demonstrable. Tag `v0.5.0` (Beta).
@@ -433,6 +433,6 @@ Gate
 | M7 Git co-author credit | Complete on 2026-12-07. Room document `users` map added to protocol v1 with owner approval | |
 | M8 Run commands and masking | Complete on 2026-12-07. Run messages added to protocol v1 and run permission enforced by the host, both with owner approval | |
 | M9 Per-user undo | Complete on 2026-12-07 | |
-| M10 Follow, comments, scope, expiry | Not started | v0.5.0 |
+| M10 Follow, comments, scope, expiry | In progress | v0.5.0 |
 | M11 History replay | Not started | |
 | M12 v1.0 hardening | Not started | v1.0.0 |

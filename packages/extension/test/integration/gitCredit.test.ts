@@ -13,12 +13,13 @@ import {
   answerJoinsWith,
   coeditApi,
   connectPeer,
+  linkOf,
+  type LocalRelay,
   openSharedDoc,
+  type Peer,
   signInPeer,
   startLocalRelay,
   waitFor,
-  type LocalRelay,
-  type Peer,
 } from './support.js';
 
 let relay: LocalRelay;
@@ -125,7 +126,7 @@ describe('Git co-author credit', () => {
       folderShareRequest(vscode.Uri.file(root)),
       relay.serverUrl,
     );
-    const invite = parseInviteLink(host.inviteLink);
+    const invite = parseInviteLink(linkOf(host));
     assert.ok(invite);
     const kofi = await joinAs(invite, 'Kofi', 'kofi@example.com');
     const ama = await joinAs(invite, 'Ama', 'ama@example.com');

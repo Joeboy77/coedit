@@ -44,7 +44,12 @@ function room(roomId: string, savedAt = 1_000): KeptRoom {
     serverUrl: 'https://relay.example.com',
     roomId,
     hostToken: `host-${roomId}`,
-    inviteToken: `invite-${roomId}`,
+    invites: {
+      issued: [
+        { inviteId: `i-${roomId}`, inviteToken: `invite-${roomId}`, expiresAt: null, createdAt: 1 },
+      ],
+      currentId: `i-${roomId}`,
+    },
     key: generateRoomKey(),
     root: 'file:///work/project',
     onlyFiles: null,
@@ -136,6 +141,22 @@ describe('kept rooms', () => {
     expect(await kept.load(2_000)).toEqual([]);
   });
 
+  it('trusts its own list when global state reads lag behind writes', async () => {
+    const state = memoryState();
+    const lagging: StateStore = {
+      get: () => undefined,
+      update: (key, value) => state.update(key, value),
+    };
+    const kept = new KeptRooms(memorySecrets(), lagging);
+    await kept.save(room('one'));
+    await kept.forget('one');
+    await kept.save(room('two'));
+    expect((await kept.load(2_000)).map((entry) => entry.roomId)).toEqual(['two']);
+    expect(state.values.get(KEPT_ROOMS_STATE)).toEqual([
+      expect.objectContaining({ roomId: 'two' }),
+    ]);
+  });
+
   it('skips rooms whose secret is missing or unreadable without dropping them', async () => {
     const secrets = memorySecrets();
     const state = memoryState();
@@ -148,7 +169,7 @@ describe('kept rooms', () => {
     expect(await kept.load(2_000)).toEqual([]);
     secrets.values.set(
       keptRoomSecret('two'),
-      JSON.stringify({ hostToken: 'h', inviteToken: 'i', key: 'short' }),
+      JSON.stringify({ hostToken: 'h', invites: { issued: [], currentId: null }, key: 'short' }),
     );
     expect(await kept.load(2_000)).toEqual([]);
     expect(state.values.get(KEPT_ROOMS_STATE)).toHaveLength(2);
@@ -167,11 +188,10 @@ describe('kept rooms', () => {
     await stale.save(room('old', 0));
     expect(await stale.load(KEPT_ROOM_MAX_AGE_MS + 1)).toEqual([]);
     expect(staleSecrets.values.size).toBe(0);
-    const state = memoryState();
-    const broken = new KeptRooms(memorySecrets(), state);
-    state.values.set(KEPT_ROOMS_STATE, [{ roomId: 'x' }, 5]);
-    expect(await broken.load(1_000)).toEqual([]);
-    state.values.set(KEPT_ROOMS_STATE, { a: 1 });
-    expect(await broken.load(1_000)).toEqual([]);
+    for (const stored of [[{ roomId: 'x' }, 5], { a: 1 }]) {
+      const state = memoryState();
+      state.values.set(KEPT_ROOMS_STATE, stored);
+      expect(await new KeptRooms(memorySecrets(), state).load(1_000)).toEqual([]);
+    }
   });
 });

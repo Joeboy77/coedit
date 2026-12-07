@@ -30,12 +30,13 @@ import {
   coeditApi,
   connectPeer,
   hostPeer,
+  linkOf,
+  type LocalRelay,
   openSharedDoc,
+  type Peer,
   signInPeer,
   startLocalRelay,
   waitFor,
-  type LocalRelay,
-  type Peer,
 } from './support.js';
 
 const MARKER = 'COEDIT-KEPT-SECRET-41c2';
@@ -77,7 +78,7 @@ function project(): string {
 }
 
 function inviteOf(host: HostSession): Invite {
-  const invite = parseInviteLink(host.inviteLink);
+  const invite = parseInviteLink(linkOf(host));
   if (invite === null) {
     throw new Error('The host invite link did not parse.');
   }

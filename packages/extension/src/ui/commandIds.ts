@@ -4,6 +4,8 @@ export const COMMAND_IDS = {
   openSharedFile: 'coedit.openSharedFile',
   join: 'coedit.join',
   copyInviteLink: 'coedit.copyInviteLink',
+  newInviteLink: 'coedit.newInviteLink',
+  revokeInviteLink: 'coedit.revokeInviteLink',
   endSession: 'coedit.endSession',
   leaveSession: 'coedit.leaveSession',
   jumpToParticipant: 'coedit.jumpToParticipant',

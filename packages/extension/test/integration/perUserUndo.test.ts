@@ -21,12 +21,13 @@ import {
   connectPeer,
   guestDocument,
   hostPeer,
+  linkOf,
+  type LocalRelay,
   openSharedDoc,
+  type Peer,
   signInPeer,
   startLocalRelay,
   waitFor,
-  type LocalRelay,
-  type Peer,
 } from './support.js';
 
 const INITIAL = 'shared line\n';
@@ -144,7 +145,7 @@ describe('per-user undo', () => {
       folderShareRequest(vscode.Uri.file(root)),
       relay.serverUrl,
     );
-    const invite = parseInviteLink(host.inviteLink);
+    const invite = parseInviteLink(linkOf(host));
     assert.ok(invite);
     const identity = await signInPeer(relay, 'Kofi');
     const guest = await connectPeer(relay, identity, invite.roomId, invite.key, {

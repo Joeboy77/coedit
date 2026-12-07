@@ -29,12 +29,13 @@ import {
   answerJoinsWith,
   coeditApi,
   connectPeer,
+  linkOf,
+  type LocalRelay,
   openSharedDoc,
+  type Peer,
   signInPeer,
   startLocalRelay,
   waitFor,
-  type LocalRelay,
-  type Peer,
 } from './support.js';
 
 const MARKER = 'COEDIT-SECRET-MARKER-7f3a9c';
@@ -154,8 +155,8 @@ describe('sharing a folder', () => {
       { scope: { root: vscode.Uri.file(root) } },
       relay.serverUrl,
     );
-    const keyText = encodeRoomKey(parseInviteLink(session.inviteLink)?.key ?? new Uint8Array());
-    const guest = await joinAsGuest(session.inviteLink, 'Folder Guest');
+    const keyText = encodeRoomKey(parseInviteLink(linkOf(session))?.key ?? new Uint8Array());
+    const guest = await joinAsGuest(linkOf(session), 'Folder Guest');
 
     const manifest = guest.manifest();
     for (const path of [
@@ -309,7 +310,7 @@ describe('sharing a folder', () => {
       { scope: { root: vscode.Uri.file(root) } },
       relay.serverUrl,
     );
-    const guest = await joinAsGuest(session.inviteLink, 'Rule Editor');
+    const guest = await joinAsGuest(linkOf(session), 'Rule Editor');
     const ignoreText = await openSharedDoc(
       guest.peer,
       guest.roomId,
@@ -359,7 +360,7 @@ describe('sharing a folder', () => {
       { scope: { root: vscode.Uri.file(root) } },
       relay.serverUrl,
     );
-    const guest = await joinAsGuest(session.inviteLink, 'Link Follower');
+    const guest = await joinAsGuest(linkOf(session), 'Link Follower');
     assert.equal(guest.manifest().has('early-link.txt'), false);
     symlinkSync(join(outside, 'id_key'), join(root, 'src', 'late-link.ts'));
     write(root, 'src/after-link.ts', 'after\n');
@@ -378,7 +379,7 @@ describe('sharing a folder', () => {
       { scope: { root: vscode.Uri.file(root) } },
       relay.serverUrl,
     );
-    const guest = await joinAsGuest(session.inviteLink, 'Viewer');
+    const guest = await joinAsGuest(linkOf(session), 'Viewer');
     guest.peer.client.send(
       'fs-op',
       guest.roomId,
@@ -402,7 +403,7 @@ describe('sharing a folder', () => {
       { scope: { root: vscode.Uri.file(root), onlyFiles: new Set(['.env']) } },
       relay.serverUrl,
     );
-    const guest = await joinAsGuest(session.inviteLink, 'Single File');
+    const guest = await joinAsGuest(linkOf(session), 'Single File');
     assert.deepEqual([...guest.manifest().keys()], ['.env']);
     assert.equal(guest.manifest().get('.env')?.protected, true);
     assert.equal(guest.seen.join('\n').includes(MARKER), false);

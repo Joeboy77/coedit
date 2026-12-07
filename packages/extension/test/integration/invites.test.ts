@@ -1,0 +1,126 @@
+import * as assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { CLOSE_CODES, initCrypto } from '@coedit/protocol';
+import { RoomClientError } from '@coedit/core';
+import * as vscode from 'vscode';
+import { folderShareRequest } from '../../src/host/shareRequests.js';
+import type { HostSession } from '../../src/session/hostSession.js';
+import { parseInviteLink, type Invite } from '../../src/session/inviteLink.js';
+import {
+  answerJoinsWith,
+  coeditApi,
+  connectPeer,
+  linkOf,
+  type LocalRelay,
+  type Peer,
+  signInPeer,
+  startLocalRelay,
+} from './support.js';
+
+const HOUR_MS = 60 * 60_000;
+
+let relay: LocalRelay;
+
+before(async () => {
+  await initCrypto();
+  relay = await startLocalRelay();
+});
+
+after(async () => {
+  await relay.server.close();
+});
+
+afterEach(async () => {
+  const api = await coeditApi();
+  api.sessions.end();
+  api.setApprovals(null);
+  await vscode.workspace
+    .getConfiguration('coedit')
+    .update('inviteExpiry', undefined, vscode.ConfigurationTarget.Global);
+});
+
+async function share(): Promise<HostSession> {
+  const root = mkdtempSync(join(tmpdir(), 'coedit-invites-'));
+  writeFileSync(join(root, 'notes.md'), '# Notes\n');
+  const api = await coeditApi();
+  api.setApprovals(answerJoinsWith({ accept: true, role: 'editor' }));
+  return api.sessions.host(folderShareRequest(vscode.Uri.file(root)), relay.serverUrl);
+}
+
+function inviteOf(link: string): Invite {
+  const invite = parseInviteLink(link);
+  assert.ok(invite);
+  return invite;
+}
+
+async function joinWith(invite: Invite, name: string): Promise<Peer> {
+  const identity = await signInPeer(relay, name);
+  return connectPeer(relay, identity, invite.roomId, invite.key, {
+    kind: 'invite',
+    inviteToken: invite.inviteToken,
+  });
+}
+
+async function refused(invite: Invite, name: string): Promise<void> {
+  await assert.rejects(
+    joinWith(invite, name),
+    (error: unknown) =>
+      error instanceof RoomClientError && error.close?.code === CLOSE_CODES.unauthorized,
+  );
+}
+
+describe('invite links', () => {
+  it('makes expiring links, revokes them, and keeps approved guests in the room', async () => {
+    const host = await share();
+    const first = inviteOf(linkOf(host));
+    const kofiIdentity = await signInPeer(relay, 'Kofi');
+    const kofi = await connectPeer(relay, kofiIdentity, first.roomId, first.key, {
+      kind: 'invite',
+      inviteToken: first.inviteToken,
+    });
+
+    const before = Date.now();
+    const second = inviteOf(await host.createInvite('1h'));
+    assert.notEqual(second.inviteToken, first.inviteToken);
+    assert.equal(inviteOf(linkOf(host)).inviteToken, second.inviteToken);
+    const newest = host.activeInvites[0];
+    assert.ok(newest?.expiresAt);
+    assert.ok(Math.abs(newest.expiresAt - (before + HOUR_MS)) < 60_000);
+    assert.equal(host.currentInviteId, newest.inviteId);
+
+    const firstId = host.activeInvites.find(
+      (invite) => invite.inviteId !== newest.inviteId,
+    )?.inviteId;
+    assert.ok(firstId);
+    assert.equal(await host.revokeInvites([firstId]), 1);
+    await refused(first, 'Bea');
+
+    kofi.client.close();
+    const back = await connectPeer(relay, kofiIdentity, first.roomId, first.key, {
+      kind: 'invite',
+      inviteToken: first.inviteToken,
+    });
+    back.client.close();
+
+    const ama = await joinWith(second, 'Ama');
+    ama.client.close();
+
+    assert.equal(await host.revokeInvites([newest.inviteId]), 1);
+    assert.equal(host.inviteLink, null);
+    assert.deepEqual(host.activeInvites, []);
+    await refused(second, 'Esi');
+  });
+
+  it('starts a room with the configured link expiry', async () => {
+    await vscode.workspace
+      .getConfiguration('coedit')
+      .update('inviteExpiry', 'never', vscode.ConfigurationTarget.Global);
+    const host = await share();
+    assert.equal(host.activeInvites.length, 1);
+    assert.equal(host.activeInvites[0]?.expiresAt, null);
+    const guest = await joinWith(inviteOf(linkOf(host)), 'Yaw');
+    guest.client.close();
+  });
+});

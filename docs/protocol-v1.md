@@ -16,7 +16,7 @@ Frozen on 2026-12-07 at the end of M3. Any change needs owner approval and a new
 | `GET /v1/health` | Health check. |
 | `WS /v1/ws` | The relay. Binary frames only. |
 
-Invite links have the form `https://<server>/j/<roomId>?i=<inviteToken>#k=<roomKey>`. The landing page opens `vscode://<publisher>.coedit/join?s=<server>&r=<roomId>&i=<inviteToken>#k=<roomKey>`.
+Invite links have the form `https://<server>/j/<roomId>?i=<inviteToken>#k=<roomKey>`. An invite is checked only for people who are not yet members of the room. A guest the host already approved reconnects with any invite credential, even one that has expired or was revoked, until the host removes them. The landing page opens `vscode://<publisher>.coedit/join?s=<server>&r=<roomId>&i=<inviteToken>#k=<roomKey>`.
 
 ## Envelope
 
