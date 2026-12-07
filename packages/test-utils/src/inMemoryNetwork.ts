@@ -10,7 +10,9 @@ import { AuthService, TokenSigner } from '@coedit/server/auth';
 import { createLogger } from '@coedit/server/logger';
 import { RateLimiter } from '@coedit/server/rateLimiter';
 import { RoomDirectory, type CreatedRoom } from '@coedit/server/roomDirectory';
+import { KeepAlive } from '@coedit/server/keepAlive';
 import { RoomRouter, type Connection } from '@coedit/server/roomRouter';
+import { openSqliteStore } from '@coedit/server/sqliteStore';
 import { pickIndex, type Random } from './random.js';
 
 export const MEMORY_AUDIENCE = 'https://memory.invalid';
@@ -37,33 +39,67 @@ export interface InMemoryNetworkOptions {
   readonly maxParticipants?: number;
   readonly scheduler?: Scheduler;
   readonly hostGraceMs?: number;
+  readonly keepAlive?: boolean;
+  readonly maxMessageBytes?: number;
 }
 
 export class InMemoryNetwork {
   readonly router: RoomRouter;
   readonly auth = new AuthService(new TokenSigner(randomBytes(32)), MEMORY_AUDIENCE);
-  readonly directory = new RoomDirectory({ maxRooms: 1_000, idleRoomMs: 3_600_000 });
+  readonly directory: RoomDirectory;
+  readonly keepAlive: KeepAlive | null;
   readonly frames: Uint8Array[] = [];
   private readonly links: InternalLink[] = [];
   private nextId = 0;
 
   constructor(options: InMemoryNetworkOptions = {}) {
     const { scheduler } = options;
+    const logger = createLogger(() => undefined);
+    let keepAlive: KeepAlive | null = null;
+    this.directory = new RoomDirectory({
+      maxRooms: 1_000,
+      idleRoomMs: 3_600_000,
+      onSavedChange: (roomId) => {
+        void keepAlive?.persist(roomId);
+      },
+    });
+    if (options.keepAlive === true) {
+      keepAlive = new KeepAlive({
+        store: openSqliteStore(':memory:'),
+        directory: this.directory,
+        logger,
+        maxRoomBytes: 64 * 1_048_576,
+        retentionMs: 30 * 24 * 60 * 60_000,
+      });
+    }
+    this.keepAlive = keepAlive;
     this.router = new RoomRouter(
       {
         maxParticipants: options.maxParticipants ?? 25,
         ...(options.hostGraceMs === undefined ? {} : { hostGraceMs: options.hostGraceMs }),
+        ...(options.maxMessageBytes === undefined
+          ? {}
+          : { maxMessageBytes: options.maxMessageBytes }),
       },
-      createLogger(() => undefined),
+      logger,
       {
         identify: (token) => this.auth.identify(token),
         directory: this.directory,
+        ...(keepAlive === null ? {} : { keepAlive }),
         joinLimiter: new RateLimiter({ capacity: 1_000_000, refillPerMinute: 1_000_000 }),
         ...(scheduler === undefined
           ? {}
           : { schedule: (callback, delayMs) => scheduler.schedule(callback, delayMs) }),
       },
     );
+  }
+
+  async keepRoomAlive(roomId: string): Promise<void> {
+    if (this.keepAlive === null) {
+      throw new Error('This network has no keep-alive store.');
+    }
+    await this.keepAlive.enable(roomId);
+    this.router.keepAliveChanged(roomId);
   }
 
   signIn(name: string, keys: DeviceKeyPair = generateDeviceKeyPair()): Identity {

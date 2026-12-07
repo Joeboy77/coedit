@@ -14,7 +14,7 @@ export interface HttpResponse {
 }
 
 export interface HttpRequest {
-  readonly method: 'GET' | 'POST' | 'DELETE';
+  readonly method: 'GET' | 'POST' | 'PATCH' | 'DELETE';
   readonly headers: Readonly<Record<string, string>>;
   readonly body?: string;
 }
@@ -27,6 +27,7 @@ const sessionSchema = z.object({
   userId: idSchema,
   expiresAt: z.number(),
 });
+const keepAliveSchema = z.object({ keepAlive: z.boolean() });
 const inviteSchema = z.object({
   inviteId: idSchema,
   inviteToken: z.string().min(1),
@@ -90,6 +91,13 @@ export class RelayApi {
 
   async revokeInvite(token: string, roomId: string, inviteId: string): Promise<void> {
     await this.call('DELETE', `/v1/rooms/${roomId}/invites/${inviteId}`, null, token);
+  }
+
+  async setKeepAlive(token: string, roomId: string, keepAlive: boolean): Promise<boolean> {
+    const result = await this.call('PATCH', `/v1/rooms/${roomId}`, keepAliveSchema, token, {
+      keepAlive,
+    });
+    return result.keepAlive;
   }
 
   async deleteRoom(token: string, roomId: string): Promise<void> {

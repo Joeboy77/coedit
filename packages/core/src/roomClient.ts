@@ -6,6 +6,7 @@ import {
   encodeControlEnvelope,
   isEncryptedType,
   isServerControlType,
+  isStoredType,
   isWriteType,
   MAX_PAYLOAD_BYTES,
   openEnvelope,
@@ -214,6 +215,35 @@ export class RoomClient {
         },
         { alwaysCompress: this.options.alwaysCompress ?? false },
       ),
+    );
+  }
+
+  sealStored(docId: string, payload: Uint8Array): Uint8Array {
+    this.seq += 1;
+    return sealEnvelope(this.options.key, {
+      type: 'doc-update',
+      roomId: this.options.roomId,
+      docId,
+      from: this.options.userId,
+      seq: this.seq,
+      payload,
+    });
+  }
+
+  openStored(bytes: Uint8Array, docId: string): Uint8Array | null {
+    const decoded = decodeEnvelope(bytes);
+    if (
+      !decoded.ok ||
+      !isStoredType(decoded.envelope.type) ||
+      decoded.envelope.roomId !== this.options.roomId ||
+      decoded.envelope.docId !== docId
+    ) {
+      return null;
+    }
+    return openEnvelope(
+      this.options.key,
+      decoded.envelope,
+      this.options.maxPayloadBytes ?? MAX_PAYLOAD_BYTES,
     );
   }
 

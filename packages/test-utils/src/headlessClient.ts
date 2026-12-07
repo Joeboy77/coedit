@@ -2,6 +2,7 @@ import {
   DocRegistry,
   LOCAL_ORIGIN,
   RoomClient,
+  StoredDocs,
   type ConnectRelaySocket,
   type RelaySocket,
   type Scheduler,
@@ -25,6 +26,7 @@ export interface HeadlessClientOptions {
 interface Connected {
   readonly client: RoomClient;
   readonly registry: DocRegistry;
+  readonly stored: StoredDocs;
 }
 
 export class HeadlessClient {
@@ -61,6 +63,20 @@ export class HeadlessClient {
 
   get registry(): DocRegistry | null {
     return this.connected?.registry ?? null;
+  }
+
+  get stored(): StoredDocs {
+    if (this.connected === null) {
+      throw new Error('Not connected.');
+    }
+    return this.connected.stored;
+  }
+
+  close(): void {
+    this.connected?.client.close();
+    this.connected?.registry.dispose();
+    this.connected?.stored.dispose();
+    this.connected = null;
   }
 
   addDoc(docId: string, doc: Y.Doc = new Y.Doc({ guid: docId })): Y.Doc {
@@ -110,9 +126,7 @@ export class HeadlessClient {
   }
 
   async reconnect(): Promise<void> {
-    this.connected?.client.close();
-    this.connected?.registry.dispose();
-    this.connected = null;
+    this.close();
     await this.connect();
   }
 
@@ -168,7 +182,8 @@ export class HeadlessClient {
     const pending = client.connect();
     this.network.deliverAll(random);
     await pending;
-    this.connected = { client, registry };
+    const stored = new StoredDocs(client, { scheduler: this.options.scheduler });
+    this.connected = { client, registry, stored };
     for (const [docId, doc] of this.docs) {
       registry.register(docId, doc);
     }

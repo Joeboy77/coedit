@@ -95,3 +95,16 @@ export {
 } from './relayApi.js';
 export { timerScheduler, type Cancel, type Scheduler } from './scheduler.js';
 export { MIN_SECRET_LENGTH, REDACTED, redact } from './redact.js';
+export {
+  applyStored,
+  COMPACT_AFTER_UPDATES,
+  COMPACT_INTERVAL_MS,
+  Compactor,
+  STORE_READ_TIMEOUT_MS,
+  StoredDocs,
+  StoreReadError,
+  type CompactorOptions,
+  type StoreClient,
+  type StoredDocsOptions,
+  type StoredState,
+} from './storedDocs.js';
