@@ -277,3 +277,8 @@ Each entry records the date, the decision, the reason and the alternatives consi
 - **Decision:** While a guest's connection or the host is away, the guest writes the full Yjs state of each open file to `globalStorage/pending/<roomId>/<fileId>.yjs` half a second after each change. When the guest opens that file again in the same room, the stored state is applied before syncing. The folder is deleted 10 seconds after the link is back, and when the session ends for any reason other than the window closing. Room and file ids are checked against `[A-Za-z0-9_-]{1,64}` before they become paths.
 - **Reason:** A window reload during an outage would otherwise lose edits the host has not received. Applying the whole state is safe because Yjs ignores updates it already has.
 - **Alternatives:** Store only the incremental updates, which saves disk but needs a log that has to be compacted.
+
+## 2026-12-07. The shared root is matched by its real path too
+
+- **Decision:** The host resolves the shared root with `realpath` and accepts paths below either the root as given or its real path. On Windows the comparison ignores case.
+- **Reason:** Watchers can report a different spelling of the same folder than the one that was shared: a Windows 8.3 short name such as `RUNNER~1`, a different drive letter case, or `/private/var` for `/var` on macOS. The host then ignored outside changes to the folder. Open editors keep the spelling they were opened with, so the root as given has to keep matching too.

@@ -40,12 +40,21 @@ afterEach(async () => {
   api.setApprovals(null);
 });
 
+const TYPING_ATTEMPTS = 5;
+
 async function typeAtEnd(document: vscode.TextDocument, text: string): Promise<boolean> {
-  const editor = await vscode.window.showTextDocument(document);
-  const end = document.positionAt(document.getText().length);
-  return editor.edit((builder) => {
-    builder.insert(end, text);
-  });
+  for (let attempt = 0; attempt < TYPING_ATTEMPTS; attempt += 1) {
+    const editor = await vscode.window.showTextDocument(document);
+    const end = document.positionAt(document.getText().length);
+    const applied = await editor.edit((builder) => {
+      builder.insert(end, text);
+    });
+    if (applied) {
+      return true;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return false;
 }
 
 async function sharedFile(name: string, text: string): Promise<vscode.TextDocument> {

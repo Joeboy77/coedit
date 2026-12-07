@@ -27,6 +27,7 @@ import { replaceText } from '../binding/replaceText.js';
 import type { SharedTexts } from '../files/sharedTexts.js';
 import type { Logger } from '../log/redactingLog.js';
 import type { RoomConnection } from '../session/roomConnection.js';
+import { isSamePath, pathBelow } from './rootPaths.js';
 import {
   directoryEntry,
   fileEntry,
@@ -37,6 +38,8 @@ import {
   type ScanResult,
   type ScanSource,
 } from './scopeScanner.js';
+
+const IGNORE_PATH_CASE = process.platform === 'win32';
 
 export const AUTOSAVE_DELAY_MS = 1_500;
 export const RESCAN_DELAY_MS = 250;
@@ -57,6 +60,7 @@ export interface HostFilesOptions {
   readonly confirmRuleChange: (path: string) => Promise<boolean>;
   readonly autoSave: boolean;
   readonly autoSaveDelayMs?: number;
+  readonly rootAliases?: readonly vscode.Uri[];
 }
 
 interface LoadedFile {
@@ -664,19 +668,25 @@ export class HostFiles implements vscode.Disposable {
     }, RESCAN_DELAY_MS);
   }
 
+  private roots(): vscode.Uri[] {
+    return [this.options.scope.root, ...(this.options.rootAliases ?? [])];
+  }
+
   private isRoot(uri: vscode.Uri): boolean {
-    const { root } = this.options.scope;
-    return (
-      uri.scheme === root.scheme && uri.path.replace(/\/+$/, '') === root.path.replace(/\/+$/, '')
+    return this.roots().some(
+      (root) => uri.scheme === root.scheme && isSamePath(uri.path, root.path, IGNORE_PATH_CASE),
     );
   }
 
   private relativePath(uri: vscode.Uri): string | null {
-    const rootPath = this.options.scope.root.path.replace(/\/+$/, '');
-    if (uri.scheme !== this.options.scope.root.scheme || !uri.path.startsWith(`${rootPath}/`)) {
-      return null;
+    for (const root of this.roots()) {
+      const below =
+        uri.scheme === root.scheme ? pathBelow(root.path, uri.path, IGNORE_PATH_CASE) : null;
+      if (below !== null) {
+        return normaliseSharedPath(below);
+      }
     }
-    return normaliseSharedPath(uri.path.slice(rootPath.length + 1));
+    return null;
   }
 
   private async onDiskCreate(uri: vscode.Uri): Promise<void> {

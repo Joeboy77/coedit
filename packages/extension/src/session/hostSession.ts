@@ -10,6 +10,7 @@ import {
 import * as vscode from 'vscode';
 import * as Y from 'yjs';
 import { SharedTexts } from '../files/sharedTexts.js';
+import { canonicalRoot } from '../host/canonicalRoot.js';
 import { HostFiles, type HostScope } from '../host/hostFiles.js';
 import { roomKeySecret } from '../identity/deviceKeys.js';
 import { SessionPresence } from '../presence/sessionPresence.js';
@@ -93,6 +94,7 @@ export class HostSession implements Session {
       connection.registry.register(roomId, roomDoc);
       files = await HostFiles.start({
         scope: request.scope,
+        rootAliases: [await canonicalRoot(request.scope.root)],
         roomId,
         roomDoc,
         connection,
