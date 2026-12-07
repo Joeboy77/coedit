@@ -102,6 +102,7 @@ export class FileServiceError extends Error {
 
 export class HostFiles implements vscode.Disposable {
   private readonly loaded = new Map<string, LoadedFile>();
+  private readonly diskWork = new Set<Promise<unknown>>();
   private readonly loading = new Map<string, Promise<void>>();
   private readonly disposables: vscode.Disposable[] = [];
   private readonly unsubscribes: Unsubscribe[] = [];
@@ -147,7 +148,7 @@ export class HostFiles implements vscode.Disposable {
         this.onDiskDelete(uri);
       }),
       watcher.onDidChange((uri) => {
-        void this.onDiskChange(uri);
+        void this.tracked(this.onDiskChange(uri));
       }),
     );
   }
@@ -221,18 +222,37 @@ export class HostFiles implements vscode.Disposable {
     await Promise.all([...fileIds].map((fileId) => this.open(fileId)));
   }
 
-  leaveState(): LeftFile[] {
-    const files: LeftFile[] = [];
+  async leaveState(): Promise<LeftFile[]> {
+    const captured: { fileId: string; path: string; state: Uint8Array; file: LoadedFile }[] = [];
     for (const [fileId, file] of this.loaded) {
       const path = this.entryOf(fileId)?.path;
       if (path !== undefined) {
-        files.push({ fileId, path, state: Y.encodeStateAsUpdate(file.doc), disk: file.disk });
+        captured.push({ fileId, path, state: Y.encodeStateAsUpdate(file.doc), file });
       }
     }
-    return files;
+    await Promise.allSettled([...this.diskWork]);
+    return captured.map(({ fileId, path, state, file }) => ({
+      fileId,
+      path,
+      state,
+      disk: file.disk,
+    }));
+  }
+
+  private async tracked<T>(work: Promise<T>): Promise<T> {
+    this.diskWork.add(work);
+    try {
+      return await work;
+    } finally {
+      this.diskWork.delete(work);
+    }
   }
 
   async save(fileId: string): Promise<void> {
+    await this.tracked(this.saveNow(fileId));
+  }
+
+  private async saveNow(fileId: string): Promise<void> {
     const file = this.loaded.get(fileId);
     if (file === undefined) {
       return;

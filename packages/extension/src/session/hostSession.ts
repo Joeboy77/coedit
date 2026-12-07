@@ -42,6 +42,10 @@ import type { Session, SessionEnd, SessionEnvironment, StopReason } from './sess
 
 export const CHECKPOINT_DELAY_MS = 2_000;
 
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 export class KeptRoomGoneError extends Error {
   constructor() {
     super('The CoEdit server no longer has this room.');
@@ -302,9 +306,7 @@ export class HostSession implements Session {
     }
     if (keepAliveByDefault()) {
       void session.setKeepAlive(true).catch((error: unknown) => {
-        environment.log.warn(
-          `Could not keep room ${roomId} alive: ${error instanceof Error ? error.message : String(error)}`,
-        );
+        environment.log.warn(`Could not keep room ${roomId} alive: ${messageOf(error)}`);
         void vscode.window.showWarningMessage(
           'This CoEdit server cannot keep rooms alive, so the room ends when you leave.',
         );
@@ -610,7 +612,7 @@ export class HostSession implements Session {
 
   private async checkpoint(): Promise<void> {
     if (this.keepAliveOn && !this.ended) {
-      await this.environment.leaveStore.write(this.roomId, this.files.leaveState());
+      await this.environment.leaveStore.write(this.roomId, await this.files.leaveState());
     }
   }
 
@@ -650,7 +652,7 @@ export class HostSession implements Session {
       return;
     }
     const keep = this.keepAliveOn && KEEPING_REASONS.has(end.reason);
-    const left = keep ? this.files.leaveState() : [];
+    const left = keep ? this.files.leaveState() : Promise.resolve([]);
     this.ended = true;
     const { environment, roomId } = this;
     if (this.checkpointTimer !== null) {
@@ -670,7 +672,10 @@ export class HostSession implements Session {
       await this.keepAliveWork;
       const tasks: Promise<unknown>[] = [];
       if (keep) {
-        tasks.push(environment.leaveStore.write(roomId, left), this.rememberRoom());
+        tasks.push(
+          left.then(async (files) => environment.leaveStore.write(roomId, files)),
+          this.rememberRoom(),
+        );
       } else {
         tasks.push(
           this.forgetRoom(),
@@ -680,7 +685,13 @@ export class HostSession implements Session {
           tasks.push(environment.api.deleteRoom(environment.token, roomId));
         }
       }
-      await Promise.allSettled(tasks);
+      for (const result of await Promise.allSettled(tasks)) {
+        if (result.status === 'rejected') {
+          environment.log.warn(
+            `Could not finish leaving room ${roomId}: ${messageOf(result.reason)}`,
+          );
+        }
+      }
     };
     this.settling = settle().catch(() => undefined);
     environment.log.info(`Stopped hosting room ${roomId}: ${end.reason}`);

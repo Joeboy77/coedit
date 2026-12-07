@@ -92,6 +92,27 @@ describe('kept rooms', () => {
     expect((await loadKeptRooms(slow, 2_000)).map((kept) => kept.roomId)).toEqual(['three', 'two']);
   });
 
+  it('stores an empty list when deleting the record does not take', async () => {
+    const secrets = memorySecrets();
+    const ignoringDelete: SecretStore = { ...secrets, delete: () => Promise.resolve() };
+    await saveKeptRoom(ignoringDelete, room('one'));
+    await forgetKeptRoom(ignoringDelete, 'one');
+    expect(secrets.values.get(KEPT_ROOMS_SECRET)).toBe('[]');
+    expect(await loadKeptRooms(ignoringDelete, 2_000)).toEqual([]);
+  });
+
+  it('fails when the record cannot be forgotten at all', async () => {
+    const secrets = memorySecrets();
+    await saveKeptRoom(secrets, room('one'));
+    const stuck: SecretStore = {
+      ...secrets,
+      store: () => Promise.resolve(),
+      delete: () => Promise.resolve(),
+    };
+    await expect(forgetKeptRoom(stuck, 'one')).rejects.toThrow('still stored');
+    expect(await loadKeptRooms(secrets, 2_000)).toHaveLength(1);
+  });
+
   it('drops expired, unreadable and surplus records', async () => {
     const secrets = memorySecrets();
     for (let index = 0; index < MAX_KEPT_ROOMS + 2; index += 1) {

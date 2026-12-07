@@ -32,6 +32,8 @@ type KeptRecord = z.infer<typeof recordSchema>;
 
 const queues = new WeakMap<SecretStore, Promise<unknown>>();
 
+export const FORGET_ATTEMPTS = 3;
+
 async function serially<T>(secrets: SecretStore, work: () => Promise<T>): Promise<T> {
   const previous = queues.get(secrets) ?? Promise.resolve();
   const next = previous.then(work, work);
@@ -73,8 +75,12 @@ function toRecord(room: KeptRoom): KeptRecord {
   };
 }
 
-async function writeRecords(secrets: SecretStore, records: readonly KeptRecord[]): Promise<void> {
-  if (records.length === 0) {
+async function writeRecords(
+  secrets: SecretStore,
+  records: readonly KeptRecord[],
+  deleteWhenEmpty = true,
+): Promise<void> {
+  if (records.length === 0 && deleteWhenEmpty) {
     await secrets.delete(KEPT_ROOMS_SECRET);
     return;
   }
@@ -115,9 +121,13 @@ export async function forgetKeptRoom(secrets: SecretStore, roomId: string): Prom
 }
 
 async function forgetNow(secrets: SecretStore, roomId: string): Promise<void> {
-  const records = parseRecords(await secrets.get(KEPT_ROOMS_SECRET));
-  const remaining = records.filter((record) => record.roomId !== roomId);
-  if (remaining.length !== records.length) {
-    await writeRecords(secrets, remaining);
+  for (let attempt = 0; attempt < FORGET_ATTEMPTS; attempt += 1) {
+    const records = parseRecords(await secrets.get(KEPT_ROOMS_SECRET));
+    const remaining = records.filter((record) => record.roomId !== roomId);
+    if (remaining.length === records.length) {
+      return;
+    }
+    await writeRecords(secrets, remaining, attempt === 0);
   }
+  throw new Error('The kept room is still stored after forgetting it.');
 }
