@@ -61,7 +61,24 @@ interface Timer {
   cancelled: boolean;
 }
 
-export async function routerFixture(options: FixtureOptions = {}) {
+export interface RouterFixture {
+  readonly auth: AuthService;
+  readonly directory: RoomDirectory;
+  readonly router: RoomRouter;
+  readonly logLines: string[];
+  readonly user: (name: string) => TestUser;
+  readonly connect: (
+    roomId: string,
+    who: TestUser,
+    credential: Credential,
+    address?: string,
+  ) => Client;
+  readonly host: (name?: string) => { room: CreatedRoom; client: Client };
+  readonly invite: (room: CreatedRoom, who: TestUser, address?: string) => Client;
+  readonly fireTimers: () => void;
+}
+
+export async function routerFixture(options: FixtureOptions = {}): Promise<RouterFixture> {
   await initCrypto();
   const logLines: string[] = [];
   const auth = new AuthService(new TokenSigner(randomBytes(32)), TEST_AUDIENCE);

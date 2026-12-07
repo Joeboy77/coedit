@@ -1,27 +1,19 @@
-import { initCrypto } from '@coedit/protocol';
+import { initCrypto, type GuestRole } from '@coedit/protocol';
 import * as vscode from 'vscode';
-import { relayUrl } from '../net/webSocketConnector.js';
-import { HostSession } from '../session/hostSession.js';
-import { parseJoinCode } from '../session/joinCode.js';
-import type { SessionManager } from '../session/sessionManager.js';
 import { VIEW_IDS } from '../constants.js';
+import type { ProfileStore } from '../identity/profile.js';
+import type { Person } from '../presence/person.js';
+import { HostSession } from '../session/hostSession.js';
+import type { SessionManager } from '../session/sessionManager.js';
 import { COMMAND_IDS } from './commandIds.js';
-
-function configuredRelayUrl(): string {
-  const serverUrl = vscode.workspace.getConfiguration('coedit').get<string>('serverUrl', '');
-  const url = relayUrl(serverUrl);
-  if (url === null) {
-    throw new Error(`The CoEdit server address "${serverUrl}" is not a valid http or https URL.`);
-  }
-  return url;
-}
+import { configuredServerUrl, joinWithInvite, promptForInvite } from './joinFlow.js';
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-async function copyInvite(joinCode: string): Promise<void> {
-  await vscode.env.clipboard.writeText(joinCode);
+async function copyInvite(link: string): Promise<void> {
+  await vscode.env.clipboard.writeText(link);
 }
 
 async function documentToShare(resource: unknown): Promise<vscode.TextDocument | null> {
@@ -48,39 +40,25 @@ async function share(sessions: SessionManager, resource: unknown): Promise<void>
   }
   const session = await vscode.window.withProgress(
     { location: vscode.ProgressLocation.Notification, title: 'Starting CoEdit session…' },
-    () => sessions.host(document, configuredRelayUrl()),
+    () => sessions.host(document, configuredServerUrl()),
   );
-  await copyInvite(session.joinCode);
+  await copyInvite(session.inviteLink);
   const again = 'Copy Again';
   const choice = await vscode.window.showInformationMessage(
-    'Invite code copied. Send it to a teammate, who runs "CoEdit: Join Session from Link…".',
+    'Invite link copied. Anyone you send it to asks you before they can join.',
     again,
   );
   if (choice === again) {
-    await copyInvite(session.joinCode);
+    await copyInvite(session.inviteLink);
   }
 }
 
 async function join(sessions: SessionManager): Promise<void> {
   await initCrypto();
-  const input = await vscode.window.showInputBox({
-    title: 'Join a CoEdit session',
-    prompt: 'Paste the invite code you were sent.',
-    ignoreFocusOut: true,
-    validateInput: (value) =>
-      value.trim() === '' || parseJoinCode(value) !== null
-        ? null
-        : 'This is not a valid CoEdit invite code.',
-  });
-  const code = input === undefined ? null : parseJoinCode(input);
-  if (code === null) {
-    return;
+  const invite = await promptForInvite();
+  if (invite !== null) {
+    await joinWithInvite(sessions, invite);
   }
-  const session = await vscode.window.withProgress(
-    { location: vscode.ProgressLocation.Notification, title: 'Joining CoEdit session…' },
-    () => sessions.join(code, configuredRelayUrl()),
-  );
-  await vscode.window.showTextDocument(session.document);
 }
 
 async function jumpToParticipant(sessions: SessionManager, userId: unknown): Promise<void> {
@@ -104,6 +82,40 @@ async function jumpToParticipant(sessions: SessionManager, userId: unknown): Pro
   }
 }
 
+function isPerson(value: unknown): value is Person {
+  return typeof value === 'object' && value !== null && 'userId' in value && 'name' in value;
+}
+
+function hostAndTarget(sessions: SessionManager, item: unknown): [HostSession, Person] | null {
+  const session = sessions.current;
+  if (!(session instanceof HostSession) || !isPerson(item) || item.isSelf) {
+    return null;
+  }
+  return [session, item];
+}
+
+function setRole(sessions: SessionManager, item: unknown, role: GuestRole): void {
+  const target = hostAndTarget(sessions, item);
+  target?.[0].setRole(target[1].userId, role);
+}
+
+async function removeParticipant(sessions: SessionManager, item: unknown): Promise<void> {
+  const target = hostAndTarget(sessions, item);
+  if (target === null) {
+    return;
+  }
+  const [session, person] = target;
+  const remove = 'Remove';
+  const choice = await vscode.window.showWarningMessage(
+    `Remove ${person.name} from this session? They cannot rejoin with the same link.`,
+    { modal: true },
+    remove,
+  );
+  if (choice === remove) {
+    session.remove(person.userId);
+  }
+}
+
 function guarded(
   action: (...args: unknown[]) => Promise<void>,
 ): (...args: unknown[]) => Promise<void> {
@@ -116,7 +128,10 @@ function guarded(
   };
 }
 
-export function registerCommands(sessions: SessionManager): vscode.Disposable[] {
+export function registerCommands(
+  sessions: SessionManager,
+  profiles: ProfileStore,
+): vscode.Disposable[] {
   return [
     vscode.commands.registerCommand(
       COMMAND_IDS.shareResource,
@@ -131,8 +146,8 @@ export function registerCommands(sessions: SessionManager): vscode.Disposable[] 
       guarded(async () => {
         const session = sessions.current;
         if (session instanceof HostSession) {
-          await copyInvite(session.joinCode);
-          void vscode.window.showInformationMessage('Invite code copied.');
+          await copyInvite(session.inviteLink);
+          void vscode.window.showInformationMessage('Invite link copied.');
         }
       }),
     ),
@@ -149,5 +164,21 @@ export function registerCommands(sessions: SessionManager): vscode.Disposable[] 
     vscode.commands.registerCommand(COMMAND_IDS.showParticipants, async () => {
       await vscode.commands.executeCommand(`${VIEW_IDS.participants}.focus`);
     }),
+    vscode.commands.registerCommand(COMMAND_IDS.makeEditor, (item: unknown) => {
+      setRole(sessions, item, 'editor');
+    }),
+    vscode.commands.registerCommand(COMMAND_IDS.makeViewer, (item: unknown) => {
+      setRole(sessions, item, 'viewer');
+    }),
+    vscode.commands.registerCommand(
+      COMMAND_IDS.removeParticipant,
+      guarded((item) => removeParticipant(sessions, item)),
+    ),
+    vscode.commands.registerCommand(
+      COMMAND_IDS.editProfile,
+      guarded(async () => {
+        await profiles.edit();
+      }),
+    ),
   ];
 }

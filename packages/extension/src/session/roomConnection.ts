@@ -1,4 +1,5 @@
 import { DocRegistry, RoomClient, type CloseInfo } from '@coedit/core';
+import type { Credential } from '@coedit/protocol';
 import type { SessionEnvironment } from './session.js';
 
 export interface RoomConnection {
@@ -7,18 +8,26 @@ export interface RoomConnection {
   close(): void;
 }
 
+export interface RoomConnectionOptions {
+  readonly roomId: string;
+  readonly key: Uint8Array;
+  readonly credential: Credential;
+  readonly onClose: (info: CloseInfo) => void;
+  readonly onPending?: (timeoutMs: number) => void;
+}
+
 export async function openRoomConnection(
   environment: SessionEnvironment,
-  roomId: string,
-  key: Uint8Array,
-  onClose: (info: CloseInfo) => void,
+  options: RoomConnectionOptions,
 ): Promise<RoomConnection> {
   const client = new RoomClient({
     url: environment.relayUrl,
-    roomId,
+    roomId: options.roomId,
     userId: environment.userId,
-    key,
+    key: options.key,
     clientVersion: environment.clientVersion,
+    token: environment.token,
+    credential: options.credential,
     connect: environment.connect,
   });
   const registry = new DocRegistry({
@@ -29,7 +38,10 @@ export async function openRoomConnection(
   client.onMessage.on((message) => {
     registry.handleMessage(message);
   });
-  client.onClose.on(onClose);
+  client.onClose.on(options.onClose);
+  if (options.onPending !== undefined) {
+    client.onPending.on(options.onPending);
+  }
   await client.connect();
   return {
     client,

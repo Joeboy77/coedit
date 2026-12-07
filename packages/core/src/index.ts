@@ -36,7 +36,9 @@ export {
   RoomClientError,
   WELCOME_TIMEOUT_MS,
   type CloseInfo,
+  type JoinRequest,
   type ReceivedMessage,
+  type RoleChange,
   type RoomClientOptions,
 } from './roomClient.js';
 export {

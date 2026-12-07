@@ -1,10 +1,20 @@
 import { Emitter, writeManifestEntry, writeRoomMeta } from '@coedit/core';
-import { generateRoomKey, initCrypto, PROTOCOL_VERSION, randomId } from '@coedit/protocol';
+import {
+  encodeRoomKey,
+  generateRoomKey,
+  initCrypto,
+  PROTOCOL_VERSION,
+  randomId,
+  type GuestRole,
+  type Role,
+} from '@coedit/protocol';
 import type * as vscode from 'vscode';
 import * as Y from 'yjs';
+import { roomKeySecret } from '../identity/deviceKeys.js';
 import { SessionPresence } from '../presence/sessionPresence.js';
-import { formatJoinCode } from './joinCode.js';
+import { formatInviteLink } from './inviteLink.js';
 import { openRoomConnection, type RoomConnection } from './roomConnection.js';
+import { sessionEndReason } from './closeReasons.js';
 import type { Session, SessionEnd, SessionEnvironment } from './session.js';
 
 const encoder = new TextEncoder();
@@ -21,7 +31,7 @@ export class HostSession implements Session {
 
   private constructor(
     readonly roomId: string,
-    readonly joinCode: string,
+    readonly inviteLink: string,
     readonly fileId: string,
     private readonly sharedUri: vscode.Uri,
     private readonly connection: RoomConnection,
@@ -34,7 +44,8 @@ export class HostSession implements Session {
     environment: SessionEnvironment,
   ): Promise<HostSession> {
     await initCrypto();
-    const roomId = randomId();
+    const room = await environment.api.createRoom(environment.token);
+    const { roomId } = room;
     const fileId = randomId();
     const key = generateRoomKey();
     const initialText = document.getText();
@@ -58,9 +69,21 @@ export class HostSession implements Session {
     fileDoc.getText('content').insert(0, initialText);
 
     let session: HostSession | null = null;
-    const connection = await openRoomConnection(environment, roomId, key, () => {
-      session?.finish({ reason: 'connection_lost' });
-    });
+    let connection: RoomConnection;
+    try {
+      connection = await openRoomConnection(environment, {
+        roomId,
+        key,
+        credential: { kind: 'host', hostToken: room.hostToken },
+        onClose: (info) => {
+          session?.finish({ reason: sessionEndReason(info.code) });
+        },
+      });
+    } catch (error) {
+      await environment.api.deleteRoom(environment.token, roomId).catch(() => undefined);
+      throw error;
+    }
+    await environment.secrets.store(roomKeySecret(roomId), encodeRoomKey(key));
     connection.registry.register(roomId, roomDoc);
     connection.registry.register(fileId, fileDoc);
     const text = fileDoc.getText('content');
@@ -73,21 +96,55 @@ export class HostSession implements Session {
       displayName: environment.displayName,
       shared: { fileId, uri: document.uri, text },
     });
-    session = new HostSession(
+    const created = new HostSession(
       roomId,
-      formatJoinCode({ roomId, key }),
+      formatInviteLink({
+        serverUrl: environment.serverUrl,
+        roomId,
+        inviteToken: room.invite.inviteToken,
+        key,
+      }),
       fileId,
       document.uri,
       connection,
       presence,
       environment,
     );
+    session = created;
+    connection.client.onJoinRequest.on((request) => {
+      void created.answer(request.userId, environment.approvals.ask(request));
+    });
+    connection.client.onJoinCancelled.on((userId) => {
+      environment.approvals.cancel(userId);
+    });
     environment.log.info(`Hosting room ${roomId}`);
-    return session;
+    return created;
+  }
+
+  roleOf(userId: string): Role | null {
+    return this.connection.client.roleOf(userId);
+  }
+
+  setRole(userId: string, role: GuestRole): void {
+    this.connection.client.sendControl('role-set', { userId, role });
+  }
+
+  remove(userId: string): void {
+    this.connection.client.sendControl('remove', { userId });
   }
 
   end(): void {
     this.finish({ reason: 'ended_by_user' });
+  }
+
+  private async answer(
+    userId: string,
+    decision: Promise<{ accept: boolean; role: GuestRole } | null>,
+  ): Promise<void> {
+    const answer = await decision;
+    if (answer !== null && !this.ended) {
+      this.connection.client.sendControl('join-decision', { userId, ...answer });
+    }
   }
 
   private finish(end: SessionEnd): void {
@@ -95,10 +152,15 @@ export class HostSession implements Session {
       return;
     }
     this.ended = true;
+    const { environment } = this;
     this.presence.dispose();
-    this.environment.bindings.untrack(this.sharedUri);
+    environment.bindings.untrack(this.sharedUri);
     this.connection.close();
-    this.environment.log.info(`Stopped hosting room ${this.roomId}: ${end.reason}`);
+    if (end.reason === 'ended_by_user') {
+      void environment.api.deleteRoom(environment.token, this.roomId).catch(() => undefined);
+    }
+    void environment.secrets.delete(roomKeySecret(this.roomId));
+    environment.log.info(`Stopped hosting room ${this.roomId}: ${end.reason}`);
     this.onEnded.emit(end);
     this.onEnded.clear();
   }

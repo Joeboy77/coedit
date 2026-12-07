@@ -3,7 +3,6 @@ import {
   Emitter,
   LOCAL_ORIGIN,
   Presence,
-  readRoomMeta,
   type Participant,
   type Unsubscribe,
 } from '@coedit/core';
@@ -28,6 +27,10 @@ export interface SessionPresenceOptions {
   readonly userId: string;
   readonly displayName: string;
   readonly shared: SharedText;
+}
+
+function roleOrGuest(role: PersonRole | null): PersonRole {
+  return role ?? 'editor';
 }
 
 export class SessionPresence implements vscode.Disposable {
@@ -67,6 +70,9 @@ export class SessionPresence implements vscode.Disposable {
       }),
       connection.client.onParticipantLeft.on((leftUserId) => {
         this.presence.handlePeerLeft(leftUserId);
+      }),
+      connection.client.onRoleChanged.on(() => {
+        this.onChange.emit(undefined);
       }),
       this.presence.onChange.on(() => {
         this.render();
@@ -180,7 +186,7 @@ export class SessionPresence implements vscode.Disposable {
   }
 
   private roleOf(userId: string): PersonRole {
-    return readRoomMeta(this.options.roomDoc)?.hostUserId === userId ? 'host' : 'guest';
+    return roleOrGuest(this.options.connection.client.roleOf(userId));
   }
 
   private colors(participants: readonly Participant[]): Map<string, number> {

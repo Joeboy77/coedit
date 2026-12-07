@@ -7,8 +7,16 @@ import { initCrypto } from '@coedit/protocol';
 import * as vscode from 'vscode';
 import * as Y from 'yjs';
 import { toAbsoluteIndex, toRelativePosition } from '../../src/presence/positions.js';
-import { parseJoinCode } from '../../src/session/joinCode.js';
-import { coeditApi, connectPeer, startLocalRelay, waitFor, type LocalRelay } from './support.js';
+import { parseInviteLink } from '../../src/session/inviteLink.js';
+import {
+  answerJoinsWith,
+  coeditApi,
+  connectPeer,
+  signInPeer,
+  startLocalRelay,
+  waitFor,
+  type LocalRelay,
+} from './support.js';
 
 const INITIAL = 'line one\nline two\nline three\n';
 
@@ -24,7 +32,9 @@ after(async () => {
 });
 
 afterEach(async () => {
-  (await coeditApi()).sessions.end();
+  const api = await coeditApi();
+  api.sessions.end();
+  api.setApprovals(null);
 });
 
 describe('presence', () => {
@@ -35,12 +45,17 @@ describe('presence', () => {
     writeFileSync(path, INITIAL);
     const document = await vscode.workspace.openTextDocument(vscode.Uri.file(path));
     const editor = await vscode.window.showTextDocument(document);
-    const session = await api.sessions.host(document, relay.url);
-    const code = parseJoinCode(session.joinCode);
+    api.setApprovals(answerJoinsWith({ accept: true, role: 'editor' }));
+    const session = await api.sessions.host(document, relay.serverUrl);
+    const code = parseInviteLink(session.inviteLink);
     assert.ok(code);
     assert.equal(api.statusBar.text, '$(live-share) CoEdit: 1');
 
-    const guest = await connectPeer(relay.url, code.roomId, code.key, 'guest');
+    const identity = await signInPeer(relay, 'Remote Guest');
+    const guest = await connectPeer(relay, identity, code.roomId, code.key, {
+      kind: 'invite',
+      inviteToken: code.inviteToken,
+    });
     const roomDoc = new Y.Doc();
     guest.registry.register(code.roomId, roomDoc);
     await guest.registry.whenSynced(code.roomId);
@@ -53,9 +68,9 @@ describe('presence', () => {
 
     const guestPresence = new Presence(
       roomDoc,
-      'guest',
+      identity.userId,
       {
-        user: { id: 'guest', name: 'Remote Guest' },
+        user: { id: identity.userId, name: 'Remote Guest' },
         fileId,
         selections: [
           { anchor: toRelativePosition(guestText, 14), head: toRelativePosition(guestText, 14) },
@@ -82,7 +97,7 @@ describe('presence', () => {
     );
     const guestPerson = session.presence.people().find((person) => !person.isSelf);
     assert.equal(guestPerson?.inSharedFile, true);
-    assert.equal(guestPerson.role, 'guest');
+    assert.equal(guestPerson.role, 'editor');
     assert.equal(session.presence.people()[0]?.role, 'host');
     assert.equal(api.statusBar.text, '$(live-share) CoEdit: 2');
 
@@ -94,7 +109,7 @@ describe('presence', () => {
     editor.selection = new vscode.Selection(document.positionAt(5), document.positionAt(5));
     await waitFor(() => hostHead() === 5, 'the host cursor at the guest');
 
-    await vscode.commands.executeCommand('coedit.jumpToParticipant', 'guest');
+    await vscode.commands.executeCommand('coedit.jumpToParticipant', identity.userId);
     const active = vscode.window.activeTextEditor;
     assert.equal(active?.document.offsetAt(active.selection.active), 14);
 

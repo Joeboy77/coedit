@@ -30,7 +30,7 @@ export class ParticipantsView implements vscode.TreeDataProvider<Person>, vscode
       'circle-filled',
       new vscode.ThemeColor(cursorColorId(person.colorIndex)),
     );
-    item.contextValue = person.isSelf ? 'coedit.self' : 'coedit.participant';
+    item.contextValue = person.isSelf ? 'coedit.self' : `coedit.participant.${person.role}`;
     if (!person.isSelf) {
       item.tooltip = `Jump to ${person.name}`;
       item.command = {

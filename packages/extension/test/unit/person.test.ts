@@ -6,7 +6,7 @@ const base: Person = {
   userId: 'u',
   name: 'Ada',
   colorIndex: 0,
-  role: 'guest',
+  role: 'editor',
   isSelf: false,
   inSharedFile: true,
   typing: false,
@@ -19,6 +19,7 @@ describe('describePerson', () => {
     [{}, 'in the shared file'],
     [{ inSharedFile: false }, 'elsewhere'],
     [{ role: 'host', typing: true }, 'host · in the shared file · typing'],
+    [{ role: 'viewer', inSharedFile: false }, 'viewer · elsewhere'],
   ])('describes %j as %j', (overrides, expected) => {
     expect(describePerson({ ...base, ...overrides })).toBe(expected);
   });

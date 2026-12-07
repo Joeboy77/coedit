@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   MAX_DISPLAY_NAME_LENGTH,
   normaliseDisplayName,
+  normaliseEmail,
   resolveDisplayName,
+  suggestedCreditEmail,
 } from '../../src/identity/displayName.js';
 
 describe('normaliseDisplayName', () => {
@@ -33,5 +35,25 @@ describe('resolveDisplayName', () => {
     const name = await resolveDisplayName('');
     expect(name.length).toBeGreaterThan(0);
     expect(name.length).toBeLessThanOrEqual(MAX_DISPLAY_NAME_LENGTH);
+  });
+});
+
+describe('normaliseEmail', () => {
+  it.each([
+    [' ada@example.com ', 'ada@example.com'],
+    ['a.b+c@sub.example.org', 'a.b+c@sub.example.org'],
+  ])('accepts %j', (raw, expected) => {
+    expect(normaliseEmail(raw)).toBe(expected);
+  });
+
+  it.each(['', 'ada', 'ada@', 'ada@example', 'a b@example.com', '<ada@example.com>'])(
+    'rejects %j',
+    (raw) => {
+      expect(normaliseEmail(raw)).toBeNull();
+    },
+  );
+
+  it('prefers a configured credit email', async () => {
+    await expect(suggestedCreditEmail('me@example.com')).resolves.toBe('me@example.com');
   });
 });

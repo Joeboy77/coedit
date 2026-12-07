@@ -13,7 +13,9 @@
     "Other"
   ],
   "main": "./dist/extension.js",
-  "activationEvents": [],
+  "activationEvents": [
+    "onUri"
+  ],
   "contributes": {
     "viewsContainers": {
       "activitybar": [
@@ -63,7 +65,7 @@
       },
       {
         "command": "coedit.join",
-        "title": "Join Session from Link\u2026",
+        "title": "Join Session from Invite Link\u2026",
         "category": "CoEdit"
       },
       {
@@ -89,6 +91,26 @@
       {
         "command": "coedit.showParticipants",
         "title": "Show Participants",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.makeEditor",
+        "title": "Allow Editing",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.makeViewer",
+        "title": "Make Viewer",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.removeParticipant",
+        "title": "Remove from Session",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.editProfile",
+        "title": "Edit Profile\u2026",
         "category": "CoEdit"
       }
     ],
@@ -121,6 +143,18 @@
         {
           "command": "coedit.showParticipants",
           "when": "coedit.inSession"
+        },
+        {
+          "command": "coedit.makeEditor",
+          "when": "false"
+        },
+        {
+          "command": "coedit.makeViewer",
+          "when": "false"
+        },
+        {
+          "command": "coedit.removeParticipant",
+          "when": "false"
         }
       ],
       "explorer/context": [
@@ -135,6 +169,23 @@
           "command": "coedit.shareResource",
           "when": "!coedit.inSession",
           "group": "navigation@99"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "coedit.makeEditor",
+          "when": "view == coedit.participants && coedit.isHost && viewItem == coedit.participant.viewer",
+          "group": "1_role@1"
+        },
+        {
+          "command": "coedit.makeViewer",
+          "when": "view == coedit.participants && coedit.isHost && viewItem == coedit.participant.editor",
+          "group": "1_role@1"
+        },
+        {
+          "command": "coedit.removeParticipant",
+          "when": "view == coedit.participants && coedit.isHost && viewItem =~ /^coedit\\.participant\\./",
+          "group": "2_remove@1"
         }
       ]
     },
@@ -152,6 +203,12 @@
           "default": "",
           "maxLength": 64,
           "markdownDescription": "Name other participants see. When empty, CoEdit uses your Git `user.name`, then your system user name."
+        },
+        "coedit.creditEmail": {
+          "type": "string",
+          "default": "",
+          "maxLength": 254,
+          "markdownDescription": "Email used for Git co-author credit when you edit a shared workspace. Leave empty to skip credit."
         }
       }
     },
@@ -422,6 +479,7 @@
     "@coedit/protocol": "workspace:^",
     "fast-diff": "^1.3.0",
     "ws": "^8.23.1",
-    "yjs": "^13.6.33"
+    "yjs": "^13.6.33",
+    "zod": "^4.6.7"
   }
 }

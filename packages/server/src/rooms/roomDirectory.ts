@@ -120,11 +120,7 @@ export class RoomDirectory {
 
   isHostToken(roomId: string, userId: string, hostToken: string): boolean {
     const record = this.rooms.get(roomId);
-    return (
-      record !== undefined &&
-      record.hostUserId === userId &&
-      sameHash(record.hostTokenHash, hashOf(hostToken))
-    );
+    return record?.hostUserId === userId && sameHash(record.hostTokenHash, hashOf(hostToken));
   }
 
   isValidInvite(roomId: string, inviteToken: string): boolean {

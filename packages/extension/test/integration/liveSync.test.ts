@@ -7,8 +7,17 @@ import { generateRoomKey, initCrypto, PROTOCOL_VERSION, randomId } from '@coedit
 import * as vscode from 'vscode';
 import * as Y from 'yjs';
 import { COEDIT_SCHEME } from '../../src/fs/coeditFileSystemProvider.js';
-import { parseJoinCode } from '../../src/session/joinCode.js';
-import { coeditApi, connectPeer, startLocalRelay, waitFor, type LocalRelay } from './support.js';
+import { parseInviteLink } from '../../src/session/inviteLink.js';
+import {
+  answerJoinsWith,
+  coeditApi,
+  connectPeer,
+  hostPeer,
+  signInPeer,
+  startLocalRelay,
+  waitFor,
+  type LocalRelay,
+} from './support.js';
 
 const INITIAL = 'const greeting = "hello";\r\nconst face = "😀";\r\n';
 
@@ -24,33 +33,68 @@ after(async () => {
 });
 
 afterEach(async () => {
-  (await coeditApi()).sessions.end();
+  const api = await coeditApi();
+  api.sessions.end();
+  api.setApprovals(null);
 });
 
-async function typeAtEnd(document: vscode.TextDocument, text: string): Promise<void> {
+async function typeAtEnd(document: vscode.TextDocument, text: string): Promise<boolean> {
   const editor = await vscode.window.showTextDocument(document);
   const end = document.positionAt(document.getText().length);
-  const applied = await editor.edit((builder) => {
+  return editor.edit((builder) => {
     builder.insert(end, text);
   });
-  assert.equal(applied, true);
+}
+
+async function sharedFile(name: string, text: string): Promise<vscode.TextDocument> {
+  const directory = mkdtempSync(join(tmpdir(), 'coedit-host-'));
+  const path = join(directory, name);
+  writeFileSync(path, text);
+  return vscode.workspace.openTextDocument(vscode.Uri.file(path));
+}
+
+function hostedRoomDocs(hostUserId: string, fileId: string, path: string) {
+  const roomDoc = new Y.Doc();
+  writeRoomMeta(roomDoc, {
+    protocolVersion: PROTOCOL_VERSION,
+    hostUserId,
+    createdAt: Date.now(),
+    keepAlive: false,
+    scopeKind: 'file',
+  });
+  writeManifestEntry(roomDoc, fileId, {
+    path,
+    kind: 'text',
+    size: INITIAL.length,
+    readOnly: false,
+    protected: false,
+  });
+  const fileDoc = new Y.Doc();
+  fileDoc.getText('content').insert(0, INITIAL);
+  return { roomDoc, fileDoc };
 }
 
 describe('live sync of one file', () => {
-  it('lets a guest edit a file the VS Code host shares, in both directions', async () => {
+  it('lets an approved guest edit a file the VS Code host shares, in both directions', async () => {
     const api = await coeditApi();
-    const directory = mkdtempSync(join(tmpdir(), 'coedit-host-'));
-    const path = join(directory, 'shared.ts');
-    writeFileSync(path, INITIAL);
-    const document = await vscode.workspace.openTextDocument(vscode.Uri.file(path));
-    const session = await api.sessions.host(document, relay.url);
-    const code = parseJoinCode(session.joinCode);
-    assert.ok(code);
+    const approvals = answerJoinsWith({ accept: true, role: 'editor' });
+    api.setApprovals(approvals);
+    const document = await sharedFile('shared.ts', INITIAL);
+    const session = await api.sessions.host(document, relay.serverUrl);
+    const invite = parseInviteLink(session.inviteLink);
+    assert.ok(invite);
+    assert.equal(invite.serverUrl, relay.serverUrl);
 
-    const guest = await connectPeer(relay.url, code.roomId, code.key, 'guest');
+    const identity = await signInPeer(relay, 'Remote Guest');
+    const guest = await connectPeer(relay, identity, invite.roomId, invite.key, {
+      kind: 'invite',
+      inviteToken: invite.inviteToken,
+    });
+    assert.deepEqual(approvals.asked, ['Remote Guest']);
+    assert.equal(guest.client.role, 'editor');
     const roomDoc = new Y.Doc();
-    guest.registry.register(code.roomId, roomDoc);
-    await guest.registry.whenSynced(code.roomId);
+    guest.registry.register(invite.roomId, roomDoc);
+    await guest.registry.whenSynced(invite.roomId);
     const [fileId, entry] = [...readManifest(roomDoc)][0] ?? [];
     assert.equal(entry?.path, 'shared.ts');
     assert.ok(fileId);
@@ -68,52 +112,87 @@ describe('live sync of one file', () => {
       'the guest edit in VS Code',
     );
 
-    await typeAtEnd(document, 'export {};\r\n');
+    assert.equal(await typeAtEnd(document, 'export {};\r\n'), true);
     await waitFor(
       () => guestText.toJSON().endsWith('export {};\r\n'),
       'the host edit at the guest',
     );
     assert.equal(guestText.toJSON(), document.getText());
 
-    const left: string[] = [];
-    guest.client.onParticipantLeft.on((userId) => left.push(userId));
+    const departures: string[] = [];
+    guest.client.onParticipantLeft.on((userId) => departures.push(`left:${userId}`));
+    guest.client.onClose.on((info) => departures.push(`closed:${String(info.code)}`));
     api.sessions.end();
-    await waitFor(() => left.length === 1, 'the host to leave');
+    await waitFor(() => departures.length > 0, 'the guest to learn the session ended');
+    assert.ok(
+      departures[0]?.startsWith('left:') === true || departures[0] === 'closed:4411',
+      departures.join(', '),
+    );
     guest.client.close();
+    await waitFor(() => !relay.server.directory.has(invite.roomId), 'the room to be deleted');
   });
 
-  it('opens a shared file for a VS Code guest and syncs edits both ways', async () => {
+  it('never admits a guest the host declines', async () => {
     const api = await coeditApi();
-    const roomId = randomId();
-    const fileId = randomId();
+    api.setApprovals(answerJoinsWith({ accept: false, role: 'viewer' }));
+    const session = await api.sessions.host(
+      await sharedFile('secret.ts', INITIAL),
+      relay.serverUrl,
+    );
+    const invite = parseInviteLink(session.inviteLink);
+    assert.ok(invite);
+    const identity = await signInPeer(relay, 'Uninvited');
+
+    await assert.rejects(
+      connectPeer(relay, identity, invite.roomId, invite.key, {
+        kind: 'invite',
+        inviteToken: invite.inviteToken,
+      }),
+      (error: { close?: { code: number } }) => error.close?.code === 4402,
+    );
+    assert.deepEqual(relay.server.router.participantsOf(invite.roomId).length, 1);
+  });
+
+  it('lets the host remove a guest', async () => {
+    const api = await coeditApi();
+    api.setApprovals(answerJoinsWith({ accept: true, role: 'editor' }));
+    const session = await api.sessions.host(await sharedFile('team.ts', INITIAL), relay.serverUrl);
+    const invite = parseInviteLink(session.inviteLink);
+    assert.ok(invite);
+    const identity = await signInPeer(relay, 'Short Stay');
+    const guest = await connectPeer(relay, identity, invite.roomId, invite.key, {
+      kind: 'invite',
+      inviteToken: invite.inviteToken,
+    });
+    const closed: number[] = [];
+    guest.client.onClose.on((info) => closed.push(info.code));
+    session.remove(identity.userId);
+
+    await waitFor(() => closed.length === 1, 'the guest to be removed');
+    assert.deepEqual(closed, [4405]);
+  });
+
+  it('opens a shared file for a VS Code guest after approval and syncs edits both ways', async () => {
+    const api = await coeditApi();
     const key = generateRoomKey();
-    const roomDoc = new Y.Doc();
-    writeRoomMeta(roomDoc, {
-      protocolVersion: PROTOCOL_VERSION,
-      hostUserId: 'host',
-      createdAt: Date.now(),
-      keepAlive: false,
-      scopeKind: 'file',
-    });
-    writeManifestEntry(roomDoc, fileId, {
-      path: 'notes.md',
-      kind: 'text',
-      size: INITIAL.length,
-      readOnly: false,
-      protected: false,
-    });
-    const fileDoc = new Y.Doc();
+    const { peer: host, room, identity } = await hostPeer(relay, 'Headless Host', key);
+    const fileId = randomId();
+    const { roomDoc, fileDoc } = hostedRoomDocs(identity.userId, fileId, 'notes.md');
     const hostText = fileDoc.getText('content');
-    hostText.insert(0, INITIAL);
-    const host = await connectPeer(relay.url, roomId, key, 'host');
-    host.registry.register(roomId, roomDoc);
+    host.registry.register(room.roomId, roomDoc);
     host.registry.register(fileId, fileDoc);
 
-    const session = await api.sessions.join({ roomId, key }, relay.url);
+    const session = await api.sessions.join({
+      serverUrl: relay.serverUrl,
+      roomId: room.roomId,
+      inviteToken: room.invite.inviteToken,
+      key,
+    });
     const document = session.document;
     assert.equal(document.uri.scheme, COEDIT_SCHEME);
     assert.equal(document.uri.path, '/notes.md');
     assert.equal(document.getText(), INITIAL);
+    assert.equal(session.ownRole, 'editor');
     await vscode.window.showTextDocument(document);
 
     fileDoc.transact(() => {
@@ -121,7 +200,7 @@ describe('live sync of one file', () => {
     }, LOCAL_ORIGIN);
     await waitFor(() => document.getText().endsWith('host line\r\n'), 'the host edit in VS Code');
 
-    await typeAtEnd(document, 'guest line 中文\r\n');
+    assert.equal(await typeAtEnd(document, 'guest line 中文\r\n'), true);
     await waitFor(
       () => hostText.toJSON().endsWith('guest line 中文\r\n'),
       'the guest edit at the host',
@@ -133,11 +212,95 @@ describe('live sync of one file', () => {
     await waitFor(() => api.sessions.current === null, 'the session to end when the host leaves');
   });
 
-  it('refuses to join when the host is not online', async () => {
+  it('keeps a VS Code viewer read-only until the host allows editing', async () => {
     const api = await coeditApi();
-    await assert.rejects(
-      api.sessions.join({ roomId: randomId(), key: generateRoomKey() }, 'ws://127.0.0.1:9/v1/ws'),
+    const key = generateRoomKey();
+    const { peer: host, room, identity } = await hostPeer(relay, 'Strict Host', key, 'viewer');
+    const fileId = randomId();
+    const { roomDoc, fileDoc } = hostedRoomDocs(identity.userId, fileId, 'readme.md');
+    const hostText = fileDoc.getText('content');
+    host.registry.register(room.roomId, roomDoc);
+    host.registry.register(fileId, fileDoc);
+
+    const session = await api.sessions.join({
+      serverUrl: relay.serverUrl,
+      roomId: room.roomId,
+      inviteToken: room.invite.inviteToken,
+      key,
+    });
+    const document = session.document;
+    assert.equal(session.ownRole, 'viewer');
+    const stat = await vscode.workspace.fs.stat(document.uri);
+    assert.equal(stat.permissions, vscode.FilePermission.Readonly);
+
+    fileDoc.transact(() => {
+      hostText.insert(0, 'host says hi\r\n');
+    }, LOCAL_ORIGIN);
+    await waitFor(
+      () => document.getText().startsWith('host says hi\r\n'),
+      'the host edit at the viewer',
     );
+
+    const before = hostText.toJSON();
+    await typeAtEnd(document, 'viewer typing\r\n');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(hostText.toJSON(), before);
+
+    const roleChanges: string[] = [];
+    session.onRoleChanged.on((role) => roleChanges.push(role));
+    host.client.sendControl('role-set', {
+      userId: session.presence.people()[0]?.userId ?? '',
+      role: 'editor',
+    });
+    await waitFor(() => roleChanges.includes('editor'), 'the promotion to editor');
+    const writable = await vscode.workspace.fs.stat(document.uri);
+    assert.equal(writable.permissions, undefined);
+
+    host.client.close();
+    await waitFor(() => api.sessions.current === null, 'the session to end');
+  });
+
+  it('never sends the room key to the server', async () => {
+    const api = await coeditApi();
+    api.setApprovals(answerJoinsWith({ accept: true, role: 'editor' }));
+    const requests: string[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (input, init) => {
+      requests.push(
+        `${input instanceof Request ? input.url : input.toString()} ${JSON.stringify(init ?? {})}`,
+      );
+      return realFetch(input, init);
+    };
+    try {
+      const session = await api.sessions.host(await sharedFile('key.ts', INITIAL), relay.serverUrl);
+      const invite = parseInviteLink(session.inviteLink);
+      assert.ok(invite);
+      const keyText = new URL(session.inviteLink).hash.slice('#k='.length);
+      api.sessions.end();
+      await waitFor(() => !relay.server.directory.has(invite.roomId), 'the room to be deleted');
+
+      assert.ok(requests.length >= 1);
+      assert.equal(requests.join('\n').includes(keyText), false);
+      assert.equal(relay.logLines.join('\n').includes(keyText), false);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  it('explains why joining failed', async () => {
+    const api = await coeditApi();
+    const key = generateRoomKey();
+    const { peer: host, room } = await hostPeer(relay, 'Host', key);
+    await assert.rejects(
+      api.sessions.join({
+        serverUrl: relay.serverUrl,
+        roomId: room.roomId,
+        inviteToken: 'revoked-or-made-up',
+        key,
+      }),
+      /no longer valid/,
+    );
+    host.client.close();
     assert.equal(api.sessions.current, null);
   });
 });

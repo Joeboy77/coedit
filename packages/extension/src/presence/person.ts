@@ -1,6 +1,7 @@
+import type { Role } from '@coedit/protocol';
 import { NAME_LABEL_MS } from './remoteMarks.js';
 
-export type PersonRole = 'host' | 'guest';
+export type PersonRole = Role;
 
 export interface Person {
   readonly userId: string;
@@ -21,8 +22,8 @@ export function describePerson(person: Person): string {
   if (person.isSelf) {
     parts.push('you');
   }
-  if (person.role === 'host') {
-    parts.push('host');
+  if (person.role !== 'editor') {
+    parts.push(person.role);
   }
   if (!person.isSelf) {
     parts.push(person.inSharedFile ? 'in the shared file' : 'elsewhere');

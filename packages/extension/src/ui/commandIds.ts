@@ -6,4 +6,8 @@ export const COMMAND_IDS = {
   leaveSession: 'coedit.leaveSession',
   jumpToParticipant: 'coedit.jumpToParticipant',
   showParticipants: 'coedit.showParticipants',
+  makeEditor: 'coedit.makeEditor',
+  makeViewer: 'coedit.makeViewer',
+  removeParticipant: 'coedit.removeParticipant',
+  editProfile: 'coedit.editProfile',
 } as const;

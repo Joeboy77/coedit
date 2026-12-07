@@ -9,10 +9,12 @@ interface MountedFile {
   readonly text: Y.Text;
   readonly ctime: number;
   mtime: number;
+  readOnly: boolean;
 }
 
 export interface Mount {
   readonly uri: vscode.Uri;
+  setReadOnly(readOnly: boolean): void;
   dispose(): void;
 }
 
@@ -28,12 +30,20 @@ export class CoEditFileSystemProvider implements vscode.FileSystemProvider {
     return vscode.Uri.from({ scheme: COEDIT_SCHEME, authority: roomId, path: `/${path}` });
   }
 
-  mount(roomId: string, path: string, text: Y.Text): Mount {
+  mount(roomId: string, path: string, text: Y.Text, readOnly = false): Mount {
     const uri = CoEditFileSystemProvider.uriFor(roomId, path);
     const now = Date.now();
-    this.files.set(uri.toString(), { roomId, path, text, ctime: now, mtime: now });
+    const file: MountedFile = { roomId, path, text, ctime: now, mtime: now, readOnly };
+    this.files.set(uri.toString(), file);
     return {
       uri,
+      setReadOnly: (value) => {
+        if (file.readOnly !== value) {
+          file.readOnly = value;
+          file.mtime = Math.max(Date.now(), file.mtime + 1);
+          this.changes.fire([{ type: vscode.FileChangeType.Changed, uri }]);
+        }
+      },
       dispose: () => {
         this.files.delete(uri.toString());
       },
@@ -52,6 +62,7 @@ export class CoEditFileSystemProvider implements vscode.FileSystemProvider {
         ctime: file.ctime,
         mtime: file.mtime,
         size: encoder.encode(file.text.toJSON()).byteLength,
+        ...(file.readOnly ? { permissions: vscode.FilePermission.Readonly } : {}),
       };
     }
     if (uri.path === '/' && this.filesInRoom(uri.authority).length > 0) {
@@ -81,6 +92,9 @@ export class CoEditFileSystemProvider implements vscode.FileSystemProvider {
       throw vscode.FileSystemError.NoPermissions(
         'Only shared files can be saved in a CoEdit session.',
       );
+    }
+    if (file.readOnly) {
+      throw vscode.FileSystemError.NoPermissions('You are viewing this session and cannot edit.');
     }
     file.mtime = Math.max(Date.now(), file.mtime + 1);
   }
