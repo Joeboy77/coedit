@@ -403,3 +403,13 @@ Each entry records the date, the decision, the reason and the alternatives consi
 
 - **Decision:** `render.yaml` deploys the relay's existing Docker image as a Render web service with `TRUST_PROXY` on and a health check on `/v1/health`. `PUBLIC_URL`, `SERVER_SECRET` and `DATABASE_URL` are set in Render's dashboard, never in the repository. Keep-alive storage uses Neon Postgres, so the service needs no disk.
 - **Reason:** The owner chose Render. Free instances sleep when idle, which would drop live WebSocket sessions, so the blueprint uses a paid plan.
+
+## 2026-12-07. Undo history lives with the open editor
+
+- **Decision:** Each bound editor gets a `Y.UndoManager` that tracks only `LOCAL_ORIGIN`, with a 500 ms capture window. It is created when the editor is bound and dropped when the editor closes. In shared editors, Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z (Cmd on macOS) run `coedit.undo` and `coedit.redo` while `coedit.sharedEditorFocused` is set. Undo changes are sent to others like local edits and written into the editor like remote ones, and the cursor moves to the change. When there is nothing of yours to undo, the key does nothing rather than falling back to VS Code's undo. `coedit.perUserUndo` turns this off.
+- **Reason:** Build spec 8.6. Keeping history only while the editor is open means changes that arrive from disk while a file is closed, such as a checkout, never land on anyone's undo stack. Falling back to native undo would undo other people's typing, which is what this milestone prevents.
+
+## 2026-12-07. Kept rooms can still go missing now and then
+
+- **Decision:** No change yet. Once in three local runs, a kept room saved when the host stepped away was not in the list read straight afterwards. It did not happen again in the next two runs, or in CI on any OS for the last two commits.
+- **Reason:** It matches the stale reads from encrypted secret storage seen before, but it could not be reproduced. The CI annotation now carries the newest log lines, so the next occurrence will show what happened. If it recurs, the list moves out of one shared secret into one secret per room with an index in global state.

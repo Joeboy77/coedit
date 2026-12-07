@@ -21,4 +21,6 @@ export const COMMAND_IDS = {
   stopRun: 'coedit.stopRun',
   allowRun: 'coedit.allowRun',
   disallowRun: 'coedit.disallowRun',
+  undo: 'coedit.undo',
+  redo: 'coedit.redo',
 } as const;

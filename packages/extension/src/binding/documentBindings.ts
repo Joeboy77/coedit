@@ -1,12 +1,20 @@
+import { Emitter, UserUndo } from '@coedit/core';
 import * as vscode from 'vscode';
 import type * as Y from 'yjs';
 import type { Logger } from '../log/redactingLog.js';
 import { DocumentBinding } from './documentBinding.js';
 import { VscodeBoundDocument } from './vscodeDocument.js';
 
+export interface BoundText {
+  readonly text: Y.Text;
+  readonly binding: DocumentBinding;
+  readonly undo: UserUndo;
+}
+
 export class DocumentBindings implements vscode.Disposable {
+  readonly onDidChange = new Emitter<undefined>();
   private readonly tracked = new Map<string, Y.Text>();
-  private readonly active = new Map<string, DocumentBinding>();
+  private readonly active = new Map<string, BoundText>();
   private readonly subscriptions: vscode.Disposable[];
 
   constructor(private readonly log: Logger) {
@@ -20,7 +28,7 @@ export class DocumentBindings implements vscode.Disposable {
       vscode.workspace.onDidChangeTextDocument((event) => {
         this.active
           .get(event.document.uri.toString())
-          ?.handleDocumentChange(event.contentChanges, event.document.version);
+          ?.binding.handleDocumentChange(event.contentChanges, event.document.version);
       }),
     ];
   }
@@ -41,6 +49,10 @@ export class DocumentBindings implements vscode.Disposable {
   }
 
   bindingFor(uri: vscode.Uri): DocumentBinding | undefined {
+    return this.active.get(uri.toString())?.binding;
+  }
+
+  boundText(uri: vscode.Uri): BoundText | undefined {
     return this.active.get(uri.toString());
   }
 
@@ -52,6 +64,7 @@ export class DocumentBindings implements vscode.Disposable {
       this.unbind(key);
     }
     this.tracked.clear();
+    this.onDidChange.clear();
   }
 
   private bindIfTracked(document: vscode.TextDocument): void {
@@ -72,11 +85,18 @@ export class DocumentBindings implements vscode.Disposable {
         );
       },
     });
-    this.active.set(key, binding);
+    this.active.set(key, { text, binding, undo: new UserUndo(text) });
+    this.onDidChange.emit(undefined);
   }
 
   private unbind(key: string): void {
-    this.active.get(key)?.dispose();
+    const bound = this.active.get(key);
+    if (bound === undefined) {
+      return;
+    }
+    bound.binding.dispose();
+    bound.undo.dispose();
     this.active.delete(key);
+    this.onDidChange.emit(undefined);
   }
 }

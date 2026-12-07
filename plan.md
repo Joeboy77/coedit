@@ -344,8 +344,8 @@ Gate
 **Goal:** Ctrl+Z only ever reverses the presser's own changes.
 
 Tasks
-- [ ] Y.UndoManager per binding with its own origin.
-- [ ] Context key and keybindings for shared editors, and the fallback setting.
+- [x] Y.UndoManager per binding with its own origin.
+- [x] Context key and keybindings for shared editors, and the fallback setting.
 
 Tests
 - Two simulated typists in one file, with undo and redo by each.
@@ -432,7 +432,7 @@ Gate
 | M6 Keep-alive rooms | Complete on 2026-12-07. Store messages added to protocol v1 with owner approval | |
 | M7 Git co-author credit | Complete on 2026-12-07. Room document `users` map added to protocol v1 with owner approval | |
 | M8 Run commands and masking | Complete on 2026-12-07. Run messages added to protocol v1 and run permission enforced by the host, both with owner approval | |
-| M9 Per-user undo | Not started | |
+| M9 Per-user undo | Complete on 2026-12-07 | |
 | M10 Follow, comments, scope, expiry | Not started | v0.5.0 |
 | M11 History replay | Not started | |
 | M12 v1.0 hardening | Not started | v1.0.0 |

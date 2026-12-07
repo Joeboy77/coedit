@@ -20,6 +20,7 @@ import { MergePreviews } from './ui/returnReview.js';
 import { inviteFromUri, joinWithInvite, revealSharedFiles } from './ui/joinFlow.js';
 import { registerSidebar } from './ui/sidebar.js';
 import { followSessions } from './run/runTerminals.js';
+import { SharedUndo } from './undo/sharedUndo.js';
 import { SessionStatusBar } from './ui/statusBar.js';
 import type { ApprovalPrompt } from './session/session.js';
 
@@ -29,6 +30,7 @@ export interface CoEditApi {
   readonly profiles: ProfileStore;
   readonly log: RedactingLog;
   readonly credit: GitCredit;
+  readonly undo: SharedUndo;
   setApprovals(prompt: ApprovalPrompt | null): void;
 }
 
@@ -86,6 +88,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
   });
   activeSessions = sessions;
   const statusBar = new SessionStatusBar(sessions);
+  const undo = new SharedUndo(bindings);
   context.subscriptions.push(
     channel,
     credit,
@@ -96,6 +99,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     bindings,
     sessions,
     statusBar,
+    undo,
     followSessions(sessions.onDidChange),
     ...registerSidebar(sessions),
     ...registerCommands(sessions, profiles, github, log, credit),
@@ -148,6 +152,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     profiles,
     log,
     credit,
+    undo,
     setApprovals: (prompt) => {
       approvals = prompt ?? notifications;
     },

@@ -271,3 +271,31 @@
 - Guests who join during a run see output from that point on.
 - Guest terminals are read-only, apart from Ctrl+C. Interactive shared terminals are P2.
 - Processes are stopped when the session ends. If VS Code itself crashes, processes it started may keep running.
+
+## M9. Per-user undo (2026-12-07)
+
+**What works**
+
+- In a shared file, Ctrl+Z (Cmd+Z on macOS) undoes only your own changes. Text other people typed stays, even when they typed in between or around your change. Ctrl+Y and Ctrl+Shift+Z redo.
+- Undo works the same for the host and for guests. Everyone sees the undone text disappear, and your cursor moves to where the change was.
+- Typing within half a second is undone together. When you have nothing left to undo, the key does nothing.
+- `coedit.perUserUndo` turns this off and brings back VS Code's normal undo.
+
+**How to see it**
+
+1. Share a file and join from a second window as an editor.
+2. Type a line in each window.
+3. Press Ctrl+Z in either window. Only that window's line disappears, in both windows. Ctrl+Shift+Z brings it back.
+
+**Evidence**
+
+| Check | Result |
+|---|---|
+| Unit, property and fuzz tests | 687 passing. Two typists in one document undo and redo their own work, deletions inside someone else's words come back, typing is grouped by the capture window, and a property test shows that when one person undoes everything, exactly their text is removed and everyone else's stays |
+| Integration tests in VS Code 1.149 | 29 passing. A VS Code guest and a VS Code host each type alongside a headless partner in the same file, undo and redo, and only their own line changes, on both sides |
+
+**Known limits**
+
+- Undo history starts when you open the file and ends when you close it.
+- VS Code's Edit menu still uses its own undo. Only the keyboard shortcuts are per user.
+- The keep-alive suite failed once locally with a kept room missing after the host stepped away. See DECISIONS.md.

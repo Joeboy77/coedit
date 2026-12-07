@@ -167,6 +167,16 @@
         "command": "coedit.disallowRun",
         "title": "Stop Allowing Running Commands",
         "category": "CoEdit"
+      },
+      {
+        "command": "coedit.undo",
+        "title": "Undo My Last Change",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.redo",
+        "title": "Redo My Last Change",
+        "category": "CoEdit"
       }
     ],
     "menus": {
@@ -242,6 +252,14 @@
         {
           "command": "coedit.disallowRun",
           "when": "coedit.isHost"
+        },
+        {
+          "command": "coedit.undo",
+          "when": "false"
+        },
+        {
+          "command": "coedit.redo",
+          "when": "false"
         }
       ],
       "explorer/context": [
@@ -374,6 +392,11 @@
             "type": "string"
           },
           "markdownDescription": "Extra regular expressions to mask in shared command output, added to the values read from your protected files."
+        },
+        "coedit.perUserUndo": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "In shared files, undo and redo only your own changes, never someone else’s. Turn off to use VS Code’s normal undo, which can undo other people’s typing."
         }
       }
     },
@@ -617,6 +640,25 @@
           "highContrast": "#E425A460",
           "highContrastLight": "#E425A460"
         }
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "coedit.undo",
+        "key": "ctrl+z",
+        "mac": "cmd+z",
+        "when": "editorTextFocus && coedit.sharedEditorFocused"
+      },
+      {
+        "command": "coedit.redo",
+        "key": "ctrl+y",
+        "when": "editorTextFocus && coedit.sharedEditorFocused"
+      },
+      {
+        "command": "coedit.redo",
+        "key": "ctrl+shift+z",
+        "mac": "cmd+shift+z",
+        "when": "editorTextFocus && coedit.sharedEditorFocused"
       }
     ]
   },

@@ -68,6 +68,7 @@ export {
 } from './files/protection.js';
 export { isWithin, MAX_PATH_LENGTH, normaliseSharedPath, parentOf } from './files/sharedPath.js';
 export { LOCAL_ORIGIN, REMOTE_ORIGIN } from './origins.js';
+export { UNDO_CAPTURE_MS, UserUndo } from './undo/userUndo.js';
 export {
   readRunCommands,
   readRunners,
