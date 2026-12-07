@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import type { GuestRole, Role } from '@coedit/protocol';
+import { guestRoleSchema, idSchema, type GuestRole, type Role } from '@coedit/protocol';
+import { z } from 'zod';
 
 export const DEFAULT_INVITE_TTL_MS = 7 * 24 * 60 * 60_000;
 export const MAX_INVITES_PER_ROOM = 50;
@@ -32,7 +33,31 @@ interface RoomRecord {
   connections: number;
   idleSince: number;
   hostAwaySince: number | null;
+  keepAlive: boolean;
 }
+
+export interface SavedRoom {
+  readonly roomId: string;
+  readonly hostUserId: string;
+  readonly state: string;
+}
+
+const hashText = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+
+const savedStateSchema = z.strictObject({
+  hostTokenHash: hashText,
+  invites: z
+    .array(
+      z.strictObject({
+        inviteId: z.string().regex(/^[A-Za-z0-9_-]{1,32}$/),
+        hash: hashText,
+        expiresAt: z.number().int().nullable(),
+      }),
+    )
+    .max(MAX_INVITES_PER_ROOM),
+  members: z.record(idSchema, guestRoleSchema),
+  banned: z.array(idSchema),
+});
 
 export type HostCheck = 'ok' | 'not_found' | 'forbidden';
 
@@ -40,6 +65,7 @@ export interface RoomDirectoryOptions {
   readonly maxRooms: number;
   readonly idleRoomMs: number;
   readonly now?: () => number;
+  readonly onSavedChange?: (roomId: string) => void;
 }
 
 function secret(): string {
@@ -87,6 +113,7 @@ export class RoomDirectory {
       connections: 0,
       idleSince: this.now(),
       hostAwaySince: null,
+      keepAlive: false,
     };
     this.rooms.set(roomId, record);
     return { roomId, hostToken, invite: this.addInvite(record, DEFAULT_INVITE_TTL_MS) };
@@ -109,11 +136,18 @@ export class RoomDirectory {
     if (record === undefined || record.invites.size >= MAX_INVITES_PER_ROOM) {
       return null;
     }
-    return this.addInvite(record, ttlMs);
+    const invite = this.addInvite(record, ttlMs);
+    this.changed(record);
+    return invite;
   }
 
   revokeInvite(roomId: string, inviteId: string): boolean {
-    return this.rooms.get(roomId)?.invites.delete(inviteId) ?? false;
+    const record = this.rooms.get(roomId);
+    if (record?.invites.delete(inviteId) !== true) {
+      return false;
+    }
+    this.changed(record);
+    return true;
   }
 
   delete(roomId: string): boolean {
@@ -157,6 +191,7 @@ export class RoomDirectory {
     const record = this.rooms.get(roomId);
     if (record !== undefined && record.hostUserId !== userId && !record.banned.has(userId)) {
       record.members.set(userId, role);
+      this.changed(record);
     }
   }
 
@@ -166,6 +201,7 @@ export class RoomDirectory {
       return false;
     }
     record.members.set(userId, role);
+    this.changed(record);
     return true;
   }
 
@@ -174,6 +210,7 @@ export class RoomDirectory {
     if (record !== undefined && record.hostUserId !== userId) {
       record.members.delete(userId);
       record.banned.add(userId);
+      this.changed(record);
     }
   }
 
@@ -217,12 +254,91 @@ export class RoomDirectory {
     const cutoff = this.now() - this.options.idleRoomMs;
     const removed: string[] = [];
     for (const record of this.rooms.values()) {
-      if (record.connections === 0 && record.idleSince <= cutoff) {
+      if (!record.keepAlive && record.connections === 0 && record.idleSince <= cutoff) {
         this.rooms.delete(record.roomId);
         removed.push(record.roomId);
       }
     }
     return removed;
+  }
+
+  isKeepAlive(roomId: string): boolean {
+    return this.rooms.get(roomId)?.keepAlive ?? false;
+  }
+
+  setKeepAlive(roomId: string, keepAlive: boolean): boolean {
+    const record = this.rooms.get(roomId);
+    if (record === undefined) {
+      return false;
+    }
+    record.keepAlive = keepAlive;
+    if (!keepAlive) {
+      record.idleSince = this.now();
+    }
+    return true;
+  }
+
+  save(roomId: string): SavedRoom | null {
+    const record = this.rooms.get(roomId);
+    if (record === undefined) {
+      return null;
+    }
+    const state: z.infer<typeof savedStateSchema> = {
+      hostTokenHash: record.hostTokenHash.toString('base64url'),
+      invites: [...record.invites.values()].map((invite) => ({
+        inviteId: invite.inviteId,
+        hash: invite.hash.toString('base64url'),
+        expiresAt: invite.expiresAt,
+      })),
+      members: Object.fromEntries(record.members),
+      banned: [...record.banned],
+    };
+    return { roomId, hostUserId: record.hostUserId, state: JSON.stringify(state) };
+  }
+
+  restore(saved: SavedRoom): boolean {
+    if (this.rooms.has(saved.roomId) || !idSchema.safeParse(saved.hostUserId).success) {
+      return false;
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(saved.state);
+    } catch {
+      return false;
+    }
+    const result = savedStateSchema.safeParse(parsed);
+    if (!result.success) {
+      return false;
+    }
+    const state = result.data;
+    this.rooms.set(saved.roomId, {
+      roomId: saved.roomId,
+      hostUserId: saved.hostUserId,
+      hostTokenHash: Buffer.from(state.hostTokenHash, 'base64url'),
+      invites: new Map(
+        state.invites.map((invite) => [
+          invite.inviteId,
+          {
+            inviteId: invite.inviteId,
+            hash: Buffer.from(invite.hash, 'base64url'),
+            expiresAt: invite.expiresAt,
+          },
+        ]),
+      ),
+      members: new Map(Object.entries(state.members)),
+      banned: new Set(state.banned),
+      connections: 0,
+      idleSince: this.now(),
+      hostAwaySince: this.now(),
+      keepAlive: true,
+    });
+    return true;
+  }
+
+  private changed(record: RoomRecord): void {
+    if (record.keepAlive) {
+      this.options.onSavedChange?.(record.roomId);
+    }
   }
 
   private addInvite(record: RoomRecord, ttlMs: number | null): Invite {

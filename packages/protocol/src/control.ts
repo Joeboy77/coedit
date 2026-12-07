@@ -34,6 +34,15 @@ const memberSchema = z.strictObject({
 });
 const roleChangeSchema = z.strictObject({ userId: idSchema, role: roleSchema });
 
+export const MAX_STORED_ENVELOPE_CHARS = 6_000_000;
+export const MAX_STORE_UPDATES_PER_MESSAGE = 10_000;
+
+const storedEnvelopeSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]+$/)
+  .max(MAX_STORED_ENVELOPE_CHARS);
+const storeSeqSchema = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+
 const controlSchemas = {
   hello: z.strictObject({
     protocolVersion: z.number().int().positive(),
@@ -58,6 +67,22 @@ const controlSchemas = {
   'join-request': z.strictObject({ userId: idSchema, profile: profileSchema }),
   'join-cancelled': z.strictObject({ userId: idSchema }),
   'role-changed': roleChangeSchema,
+  'store-read': z.strictObject({ docId: idSchema }),
+  'store-snapshot': z.strictObject({
+    docId: idSchema,
+    coversSeq: storeSeqSchema,
+    envelope: storedEnvelopeSchema,
+  }),
+  'store-doc': z.strictObject({
+    docId: idSchema,
+    available: z.boolean(),
+    snapshotSeq: storeSeqSchema,
+    snapshot: storedEnvelopeSchema.nullable(),
+    updates: z
+      .array(z.strictObject({ seq: storeSeqSchema, envelope: storedEnvelopeSchema }))
+      .max(MAX_STORE_UPDATES_PER_MESSAGE),
+    done: z.boolean(),
+  }),
 } as const satisfies Record<ControlType, z.ZodType>;
 
 export type ControlBody<T extends ControlType> = z.infer<(typeof controlSchemas)[T]>;

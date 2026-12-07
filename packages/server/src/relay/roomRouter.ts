@@ -4,9 +4,13 @@ import {
   decodeControlBody,
   decodeEnvelope,
   encodeControlEnvelope,
+  fromBase64Url,
   isClientControlType,
   isEncryptedType,
+  isMemberControlType,
+  isStoredType,
   isWriteType,
+  MAX_STORE_UPDATES_PER_MESSAGE,
   NONCE_BYTES,
   PROTOCOL_VERSION,
   SERVER_ID,
@@ -17,17 +21,21 @@ import {
   type Profile,
   type Role,
   type ServerControlType,
+  toBase64Url,
 } from '@coedit/protocol';
 import type { Identity } from '../auth/authService.js';
 import type { Logger } from '../logger.js';
 import type { RateLimiter } from '../rateLimiter.js';
 import type { RoomDirectory } from '../rooms/roomDirectory.js';
+import type { KeepAlive } from '../storage/keepAlive.js';
+import type { StoredDoc } from '../storage/keepAliveStore.js';
 
 export { CLOSE_CODES };
 
 export const APPROVAL_TIMEOUT_MS = 120_000;
 export const HOST_GRACE_MS = 300_000;
 export const MAX_PENDING_PER_ROOM = 20;
+export const STORE_CHUNK_SHARE = 0.6;
 
 export interface Peer {
   send(bytes: Uint8Array): void;
@@ -42,12 +50,14 @@ export interface RouterLimits {
   readonly maxParticipants: number;
   readonly approvalTimeoutMs?: number;
   readonly hostGraceMs?: number;
+  readonly maxMessageBytes?: number;
 }
 
 export interface RouterDependencies {
   readonly identify: (token: string) => Identity | null;
   readonly directory: RoomDirectory;
   readonly joinLimiter: RateLimiter;
+  readonly keepAlive?: KeepAlive;
   readonly schedule?: (callback: () => void, delayMs: number) => () => void;
 }
 
@@ -137,6 +147,19 @@ export class RoomRouter {
     }
     for (const member of [...room.members.values()]) {
       closeWith(member.peer, 'roomEnded');
+    }
+  }
+
+  keepAliveChanged(roomId: string): void {
+    const room = this.rooms.get(roomId);
+    if (room === undefined) {
+      return;
+    }
+    if (this.dependencies.directory.isKeepAlive(roomId)) {
+      room.cancelGrace?.();
+      room.cancelGrace = null;
+    } else {
+      this.watchHostAbsence(roomId, room);
     }
   }
 
@@ -274,6 +297,7 @@ export class RoomRouter {
     const member: Member = { userId, peer, role, profile };
     room.members.set(userId, member);
     this.dependencies.directory.connected(roomId);
+    this.dependencies.keepAlive?.touch(roomId);
     if (role === 'host') {
       room.cancelGrace?.();
       room.cancelGrace = null;
@@ -301,7 +325,11 @@ export class RoomRouter {
   }
 
   private watchHostAbsence(roomId: string, room: LiveRoom): void {
-    if (room.cancelGrace !== null || this.hostMember(roomId, room) !== undefined) {
+    if (
+      room.cancelGrace !== null ||
+      this.hostMember(roomId, room) !== undefined ||
+      this.dependencies.directory.isKeepAlive(roomId)
+    ) {
       return;
     }
     const awayFor = this.dependencies.directory.hostAwayFor(roomId);
@@ -319,7 +347,10 @@ export class RoomRouter {
   }
 
   private expireHost(roomId: string, room: LiveRoom): void {
-    if (this.hostMember(roomId, room) !== undefined) {
+    if (
+      this.hostMember(roomId, room) !== undefined ||
+      this.dependencies.directory.isKeepAlive(roomId)
+    ) {
       return;
     }
     for (const guest of [...room.pending.values()]) {
@@ -348,6 +379,10 @@ export class RoomRouter {
       return;
     }
     const { envelope } = decoded;
+    if (isMemberControlType(envelope.type)) {
+      this.receiveStoreControl(roomId, sender, envelope);
+      return;
+    }
     if (isClientControlType(envelope.type)) {
       this.receiveControl(roomId, sender, envelope, envelope.type);
       return;
@@ -423,9 +458,92 @@ export class RoomRouter {
         return;
       }
       case 'hello':
+      case 'store-read':
+      case 'store-snapshot':
         this.droppedCount += 1;
         return;
     }
+  }
+
+  private receiveStoreControl(roomId: string, sender: Member, envelope: Envelope): void {
+    const { keepAlive } = this.dependencies;
+    if (envelope.nonce.length !== 0) {
+      this.droppedCount += 1;
+      return;
+    }
+    if (envelope.type === 'store-read') {
+      const body = decodeControlBody('store-read', envelope.body);
+      if (body === null) {
+        this.droppedCount += 1;
+        return;
+      }
+      const reading =
+        keepAlive === undefined ? Promise.resolve(null) : keepAlive.read(roomId, body.docId);
+      void reading
+        .catch(() => null)
+        .then((stored) => {
+          this.sendStoredDoc(sender, roomId, body.docId, stored);
+        });
+      return;
+    }
+    const body = decodeControlBody('store-snapshot', envelope.body);
+    const bytes = body === null ? null : fromBase64Url(body.envelope);
+    if (body === null || bytes === null || keepAlive === undefined || !canEdit(sender.role)) {
+      this.droppedCount += 1;
+      return;
+    }
+    void keepAlive
+      .snapshot(roomId, body.docId, sender.userId, body.coversSeq, bytes)
+      .catch(() => 'invalid' as const)
+      .then((result) => {
+        if (result !== 'stored') {
+          this.droppedCount += 1;
+        }
+      });
+  }
+
+  private sendStoredDoc(
+    member: Member,
+    roomId: string,
+    docId: string,
+    stored: StoredDoc | null,
+  ): void {
+    const budget = Math.floor(
+      (this.limits.maxMessageBytes ?? Number.MAX_SAFE_INTEGER) * STORE_CHUNK_SHARE,
+    );
+    const storedSnapshot = stored?.snapshot ?? null;
+    const snapshot = storedSnapshot === null ? null : toBase64Url(storedSnapshot);
+    const base = {
+      docId,
+      available: stored !== null,
+      snapshotSeq: stored?.snapshotSeq ?? 0,
+    };
+    let chunk: { seq: number; envelope: string }[] = [];
+    let used = snapshot?.length ?? 0;
+    let first = true;
+    const flush = (done: boolean): void => {
+      this.sendControl(member.peer, member.userId, roomId, 'store-doc', {
+        ...base,
+        snapshot: first ? snapshot : null,
+        updates: chunk,
+        done,
+      });
+      first = false;
+      chunk = [];
+      used = 0;
+    };
+    for (const update of stored?.updates ?? []) {
+      const envelope = toBase64Url(update.ciphertext);
+      if (
+        chunk.length > 0 &&
+        (used + envelope.length > budget || chunk.length >= MAX_STORE_UPDATES_PER_MESSAGE)
+      ) {
+        flush(false);
+      }
+      chunk.push({ seq: update.seq, envelope });
+      used += envelope.length;
+    }
+    flush(true);
   }
 
   private route(roomId: string, sender: Member, envelope: Envelope, bytes: Uint8Array): void {
@@ -439,6 +557,9 @@ export class RoomRouter {
     ) {
       this.droppedCount += 1;
       return;
+    }
+    if (isStoredType(envelope.type)) {
+      this.dependencies.keepAlive?.record(roomId, envelope.docId, sender.userId, bytes);
     }
     const { to } = envelope;
     if (to !== undefined) {
@@ -480,6 +601,7 @@ export class RoomRouter {
     }
     room.members.delete(member.userId);
     this.dependencies.directory.disconnected(roomId);
+    this.dependencies.keepAlive?.touch(roomId);
     for (const other of room.members.values()) {
       this.sendControl(other.peer, other.userId, roomId, 'participant-left', {
         userId: member.userId,

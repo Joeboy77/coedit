@@ -6,6 +6,9 @@ import { createLogger } from '../../src/logger.js';
 import { RateLimiter } from '../../src/rateLimiter.js';
 import { RoomRouter, type Connection, type Peer } from '../../src/relay/roomRouter.js';
 import { RoomDirectory, type CreatedRoom } from '../../src/rooms/roomDirectory.js';
+import { KeepAlive } from '../../src/storage/keepAlive.js';
+import type { KeepAliveStore } from '../../src/storage/keepAliveStore.js';
+import { openSqliteStore } from '../../src/storage/sqliteStore.js';
 import { helloFrame } from './frames.js';
 import { signIn, TEST_AUDIENCE, type TestUser } from './identity.js';
 
@@ -54,6 +57,7 @@ export interface Client {
 export interface FixtureOptions {
   readonly maxParticipants?: number;
   readonly joinsPerMinute?: number;
+  readonly keepAlive?: { readonly maxRoomBytes?: number; readonly maxMessageBytes?: number };
 }
 
 interface Timer {
@@ -65,6 +69,8 @@ export interface RouterFixture {
   readonly auth: AuthService;
   readonly directory: RoomDirectory;
   readonly router: RoomRouter;
+  readonly keepAlive: KeepAlive | null;
+  readonly store: KeepAliveStore | null;
   readonly logLines: string[];
   readonly user: (name: string) => TestUser;
   readonly connect: (
@@ -82,14 +88,39 @@ export async function routerFixture(options: FixtureOptions = {}): Promise<Route
   await initCrypto();
   const logLines: string[] = [];
   const auth = new AuthService(new TokenSigner(randomBytes(32)), TEST_AUDIENCE);
-  const directory = new RoomDirectory({ maxRooms: 100, idleRoomMs: 60_000 });
+  const logger = createLogger((line) => logLines.push(line));
+  let keepAlive: KeepAlive | null = null;
+  const directory = new RoomDirectory({
+    maxRooms: 100,
+    idleRoomMs: 60_000,
+    onSavedChange: (roomId) => {
+      void keepAlive?.persist(roomId);
+    },
+  });
+  const store = options.keepAlive === undefined ? null : openSqliteStore(':memory:');
+  if (store !== null) {
+    keepAlive = new KeepAlive({
+      store,
+      directory,
+      logger,
+      maxRoomBytes: options.keepAlive?.maxRoomBytes ?? 1_048_576,
+      retentionMs: 30 * 24 * 60 * 60_000,
+    });
+  }
   const timers: Timer[] = [];
   const router = new RoomRouter(
-    { maxParticipants: options.maxParticipants ?? 25, approvalTimeoutMs: 1_000 },
-    createLogger((line) => logLines.push(line)),
+    {
+      maxParticipants: options.maxParticipants ?? 25,
+      approvalTimeoutMs: 1_000,
+      ...(options.keepAlive?.maxMessageBytes === undefined
+        ? {}
+        : { maxMessageBytes: options.keepAlive.maxMessageBytes }),
+    },
+    logger,
     {
       identify: (token) => auth.identify(token),
       directory,
+      ...(keepAlive === null ? {} : { keepAlive }),
       joinLimiter: new RateLimiter({
         capacity: options.joinsPerMinute ?? 1_000,
         refillPerMinute: options.joinsPerMinute ?? 1_000,
@@ -141,5 +172,17 @@ export async function routerFixture(options: FixtureOptions = {}): Promise<Route
     }
   };
 
-  return { auth, directory, router, logLines, user, connect, host, invite, fireTimers };
+  return {
+    auth,
+    directory,
+    router,
+    keepAlive,
+    store,
+    logLines,
+    user,
+    connect,
+    host,
+    invite,
+    fireTimers,
+  };
 }

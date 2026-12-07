@@ -1,4 +1,11 @@
-export const CLIENT_CONTROL_TYPES = ['hello', 'join-decision', 'role-set', 'remove'] as const;
+export const CLIENT_CONTROL_TYPES = [
+  'hello',
+  'join-decision',
+  'role-set',
+  'remove',
+  'store-read',
+  'store-snapshot',
+] as const;
 export const SERVER_CONTROL_TYPES = [
   'welcome',
   'participant-joined',
@@ -7,6 +14,7 @@ export const SERVER_CONTROL_TYPES = [
   'join-request',
   'join-cancelled',
   'role-changed',
+  'store-doc',
 ] as const;
 export const ENCRYPTED_TYPES = [
   'sync-step1',
@@ -21,6 +29,8 @@ export const ENCRYPTED_TYPES = [
   'fs-result',
 ] as const;
 export const WRITE_TYPES = ['sync-step2', 'doc-update', 'save', 'fs-op'] as const;
+export const STORED_TYPES = ['sync-step2', 'doc-update'] as const;
+export const MEMBER_CONTROL_TYPES = ['store-read', 'store-snapshot'] as const;
 
 export type ClientControlType = (typeof CLIENT_CONTROL_TYPES)[number];
 export type ServerControlType = (typeof SERVER_CONTROL_TYPES)[number];
@@ -44,6 +54,14 @@ export function isServerControlType(type: MessageType): type is ServerControlTyp
 
 export function isClientControlType(type: MessageType): type is ClientControlType {
   return (CLIENT_CONTROL_TYPES as readonly MessageType[]).includes(type);
+}
+
+export function isStoredType(type: MessageType): boolean {
+  return (STORED_TYPES as readonly MessageType[]).includes(type);
+}
+
+export function isMemberControlType(type: MessageType): boolean {
+  return (MEMBER_CONTROL_TYPES as readonly MessageType[]).includes(type);
 }
 
 export function isWriteType(type: MessageType): boolean {

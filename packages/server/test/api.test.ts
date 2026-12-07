@@ -1,3 +1,6 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   generateDeviceKeyPair,
   PROTOCOL_VERSION,
@@ -326,5 +329,70 @@ describe('invite landing page', () => {
     const relay = await startRelay();
 
     expect((await fetch(`${relay.baseUrl}/j/${'x'.repeat(65)}`)).status).toBe(404);
+  });
+});
+
+describe('keep-alive settings', () => {
+  it('lets only the host switch keep-alive and stores the room while it is on', async () => {
+    const relay = await startRelay({ dbPath: ':memory:' });
+    const host = relay.user('Host');
+    const room = await createRoom(relay, host.token);
+    const path = `/v1/rooms/${room.roomId}`;
+
+    expect(
+      (await post(relay, path, { keepAlive: true }, relay.user('Guest').token, 'PATCH')).status,
+    ).toBe(403);
+    expect((await post(relay, path, { keepAlive: 'yes' }, host.token, 'PATCH')).status).toBe(400);
+    expect(
+      (await post(relay, '/v1/rooms/nope', { keepAlive: true }, host.token, 'PATCH')).status,
+    ).toBe(404);
+
+    const on = await post(relay, path, { keepAlive: true }, host.token, 'PATCH');
+    expect(on.status).toBe(200);
+    expect(await on.json()).toEqual({ keepAlive: true });
+    expect(relay.relay.directory.isKeepAlive(room.roomId)).toBe(true);
+
+    expect((await post(relay, path, { keepAlive: false }, host.token, 'PATCH')).status).toBe(200);
+    expect(relay.relay.directory.isKeepAlive(room.roomId)).toBe(false);
+  });
+
+  it('reports keep-alive as unavailable when the relay has no store', async () => {
+    const relay = await startRelay();
+    const host = relay.user('Host');
+    const room = await createRoom(relay, host.token);
+    const response = await post(
+      relay,
+      `/v1/rooms/${room.roomId}`,
+      { keepAlive: true },
+      host.token,
+      'PATCH',
+    );
+    expect(response.status).toBe(501);
+    expect(relay.relay.keepAlive).toBeNull();
+  });
+
+  it('brings keep-alive rooms back after a restart and deletes them with the room', async () => {
+    const dbPath = join(mkdtempSync(join(tmpdir(), 'coedit-relay-')), 'keep.sqlite');
+    const serverSecret = new Uint8Array(32).fill(7);
+    const first = await startRelay({ dbPath, serverSecret });
+    const host = first.user('Host');
+    const kept = await createRoom(first, host.token);
+    const dropped = await createRoom(first, host.token);
+    await post(first, `/v1/rooms/${kept.roomId}`, { keepAlive: true }, host.token, 'PATCH');
+    await stopRelays();
+
+    const second = await startRelay({ dbPath, serverSecret });
+    expect(second.relay.directory.has(kept.roomId)).toBe(true);
+    expect(second.relay.directory.has(dropped.roomId)).toBe(false);
+    expect(second.relay.directory.isHostToken(kept.roomId, host.userId, kept.hostToken)).toBe(true);
+    expect(second.logLines.some((line) => line.includes('"restored":1'))).toBe(true);
+
+    expect(
+      (await post(second, `/v1/rooms/${kept.roomId}`, undefined, host.token, 'DELETE')).status,
+    ).toBe(204);
+    await second.relay.keepAlive?.idle();
+    await stopRelays();
+    const third = await startRelay({ dbPath, serverSecret });
+    expect(third.relay.directory.has(kept.roomId)).toBe(false);
   });
 });

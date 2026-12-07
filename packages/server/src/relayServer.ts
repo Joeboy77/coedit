@@ -12,10 +12,15 @@ import { RateLimiter, type RateLimit } from './rateLimiter.js';
 import { RoomRouter } from './relay/roomRouter.js';
 import { attachRelay } from './relay/webSocketRelay.js';
 import { RoomDirectory } from './rooms/roomDirectory.js';
+import { DAY_MS, KeepAlive } from './storage/keepAlive.js';
+import type { KeepAliveStore } from './storage/keepAliveStore.js';
+import { openKeepAliveStore } from './storage/openStore.js';
 
 export const HELLO_TIMEOUT_MS = 10_000;
 export const DEFAULT_GITHUB_API_URL = 'https://api.github.com';
 export const SWEEP_INTERVAL_MS = 60_000;
+export const RETENTION_INTERVAL_MS = 60 * 60_000;
+export const DEFAULT_KEEP_ALIVE_MAX_ROOM_BYTES = 256 * 1_048_576;
 
 export const RATE_LIMITS = {
   auth: { capacity: 30, refillPerMinute: 30 },
@@ -27,7 +32,18 @@ export type RelayServerConfig = Pick<
   ServerConfig,
   'maxParticipants' | 'maxMessageBytes' | 'publicUrl' | 'trustProxy' | 'extensionId' | 'maxRooms'
 > &
-  Partial<Pick<ServerConfig, 'serverSecret' | 'hostGraceSeconds' | 'githubApiUrl'>>;
+  Partial<
+    Pick<
+      ServerConfig,
+      | 'serverSecret'
+      | 'hostGraceSeconds'
+      | 'githubApiUrl'
+      | 'dbPath'
+      | 'databaseUrl'
+      | 'roomRetentionDays'
+      | 'keepAliveMaxRoomBytes'
+    >
+  >;
 
 export interface RelayTimeouts {
   readonly helloTimeoutMs?: number;
@@ -35,6 +51,23 @@ export interface RelayTimeouts {
   readonly hostGraceMs?: number;
   readonly heartbeatMs?: number;
   readonly verifyGitHub?: VerifyGitHub;
+  readonly store?: KeepAliveStore;
+}
+
+async function storeFor(
+  config: RelayServerConfig,
+  timeouts: RelayTimeouts,
+): Promise<KeepAliveStore | null> {
+  if (timeouts.store !== undefined) {
+    return timeouts.store;
+  }
+  if (config.databaseUrl === undefined && config.dbPath === undefined) {
+    return null;
+  }
+  return openKeepAliveStore({
+    dbPath: config.dbPath ?? ':memory:',
+    ...(config.databaseUrl === undefined ? {} : { databaseUrl: config.databaseUrl }),
+  });
 }
 
 export interface RelayServer {
@@ -42,6 +75,7 @@ export interface RelayServer {
   readonly router: RoomRouter;
   readonly auth: AuthService;
   readonly directory: RoomDirectory;
+  readonly keepAlive: KeepAlive | null;
   close(): Promise<void>;
 }
 
@@ -56,14 +90,31 @@ export async function createRelayServer(
     authAudience(config.publicUrl),
   );
   const hostGraceMs = timeouts.hostGraceMs ?? (config.hostGraceSeconds ?? 300) * 1_000;
+  const store = await storeFor(config, timeouts);
+  let keepAlive: KeepAlive | null = null;
   const directory = new RoomDirectory({
     maxRooms: config.maxRooms,
     idleRoomMs: hostGraceMs,
+    onSavedChange: (roomId) => {
+      void keepAlive?.persist(roomId);
+    },
   });
+  if (store !== null) {
+    keepAlive = new KeepAlive({
+      store,
+      directory,
+      logger,
+      maxRoomBytes: config.keepAliveMaxRoomBytes ?? DEFAULT_KEEP_ALIVE_MAX_ROOM_BYTES,
+      retentionMs: (config.roomRetentionDays ?? 30) * DAY_MS,
+    });
+    const restored = await keepAlive.restore();
+    logger.info('keep_alive_ready', { store: store.kind, restored });
+  }
   const router = new RoomRouter(
     {
       maxParticipants: config.maxParticipants,
       hostGraceMs,
+      maxMessageBytes: config.maxMessageBytes,
       ...(timeouts.approvalTimeoutMs === undefined
         ? {}
         : { approvalTimeoutMs: timeouts.approvalTimeoutMs }),
@@ -73,6 +124,7 @@ export async function createRelayServer(
       identify: (token) => auth.identify(token),
       directory,
       joinLimiter: new RateLimiter(RATE_LIMITS.joins),
+      ...(keepAlive === null ? {} : { keepAlive }),
     },
   );
   const http = createHttpServer(
@@ -85,6 +137,15 @@ export async function createRelayServer(
       roomLimiter: new RateLimiter(RATE_LIMITS.rooms),
       onRoomDeleted: (roomId) => {
         router.endRoom(roomId);
+        void keepAlive?.forget(roomId);
+      },
+      setKeepAlive: async (roomId, on) => {
+        if (keepAlive === null) {
+          return false;
+        }
+        await (on ? keepAlive.enable(roomId) : keepAlive.disable(roomId));
+        router.keepAliveChanged(roomId);
+        return true;
       },
       landing: { publicUrl: config.publicUrl, extensionId: config.extensionId },
     }),
@@ -108,9 +169,29 @@ export async function createRelayServer(
     }
   }, SWEEP_INTERVAL_MS);
   sweeper.unref();
+  const expireStored = async (): Promise<void> => {
+    if (keepAlive === null) {
+      return;
+    }
+    const removed = await keepAlive.expire();
+    for (const roomId of removed) {
+      router.endRoom(roomId);
+      directory.delete(roomId);
+    }
+    if (removed.length > 0) {
+      logger.info('keep_alive_rooms_expired', { count: removed.length });
+    }
+  };
+  const retention = setInterval(() => {
+    expireStored().catch(() => {
+      logger.error('keep_alive_expiry_failed');
+    });
+  }, RETENTION_INTERVAL_MS);
+  retention.unref();
   let closing: Promise<void> | null = null;
   const shutDown = async (): Promise<void> => {
     clearInterval(sweeper);
+    clearInterval(retention);
     await relay.close();
     await new Promise<void>((resolve, reject) => {
       http.close((error) => {
@@ -121,12 +202,14 @@ export async function createRelayServer(
         }
       });
     });
+    await keepAlive?.close();
   };
   return {
     http,
     router,
     auth,
     directory,
+    keepAlive,
     close: () => {
       closing ??= shutDown();
       return closing;

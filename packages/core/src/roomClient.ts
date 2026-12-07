@@ -126,6 +126,7 @@ export class RoomClient {
   readonly onRoleChanged = new Emitter<RoleChange>();
   readonly onConnectionChange = new Emitter<ConnectionState>();
   readonly onRtt = new Emitter<number>();
+  readonly onStoredDoc = new Emitter<ControlBody<'store-doc'>>();
 
   private readonly members = new Map<string, Role>();
   private readonly profiles = new Map<string, Profile>();
@@ -528,6 +529,15 @@ export class RoomClient {
           return;
         }
         this.onJoinCancelled.emit(body.userId);
+        return;
+      }
+      case 'store-doc': {
+        const body = decodeControlBody('store-doc', envelope.body);
+        if (body === null || this.state !== 'open') {
+          this.drop();
+          return;
+        }
+        this.onStoredDoc.emit(body);
         return;
       }
       case 'role-changed': {

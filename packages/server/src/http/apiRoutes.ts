@@ -17,8 +17,11 @@ export interface ApiDependencies {
   readonly authLimiter: RateLimiter;
   readonly roomLimiter: RateLimiter;
   readonly onRoomDeleted: (roomId: string) => void;
+  readonly setKeepAlive: (roomId: string, keepAlive: boolean) => Promise<boolean>;
   readonly landing: LandingPageOptions;
 }
+
+const roomSettingsSchema = z.strictObject({ keepAlive: z.boolean() });
 
 const inviteRequestSchema = z.strictObject({
   ttlSeconds: z.number().int().positive().max(MAX_INVITE_TTL_SECONDS).nullable(),
@@ -125,6 +128,18 @@ export function apiRoutes(dependencies: ApiDependencies): Route[] {
         dependencies.onRoomDeleted(roomId);
         directory.delete(roomId);
         sendJson(context.response, 204, null);
+      },
+    },
+    {
+      method: 'PATCH',
+      path: '/v1/rooms/:roomId',
+      handle: async (context) => {
+        const roomId = requireHost(context);
+        const { keepAlive } = parse(roomSettingsSchema, await readJson(context.request));
+        if (!(await dependencies.setKeepAlive(roomId, keepAlive))) {
+          throw new HttpError(501, 'keep_alive_unavailable');
+        }
+        sendJson(context.response, 200, { keepAlive });
       },
     },
     {

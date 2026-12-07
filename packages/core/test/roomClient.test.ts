@@ -472,6 +472,65 @@ describe('RoomClient approval and roles', () => {
     expect(client.dropped).toBe(1);
   });
 
+  it('passes stored documents from the relay to listeners', async () => {
+    const { socket, client } = await connected();
+    const stored: string[] = [];
+    client.onStoredDoc.on((body) => stored.push(`${body.docId}:${String(body.updates.length)}`));
+    const body = {
+      docId: 'file',
+      available: true,
+      snapshotSeq: 3,
+      snapshot: 'abc',
+      updates: [{ seq: 4, envelope: 'def' }],
+      done: true,
+    };
+    socket.deliver(control('store-doc', body));
+    socket.deliver(
+      encodeControlEnvelope({
+        type: 'store-doc',
+        roomId: ROOM,
+        from: SERVER_ID,
+        to: ME,
+        seq: 0,
+        body: { ...body, docId: 'other' },
+      }).map((byte, index, all) => (index === all.length - 2 ? 0 : byte)),
+    );
+
+    expect(stored).toEqual(['file:1']);
+    expect(client.dropped).toBe(1);
+  });
+
+  it('drops stored documents before the session opens', () => {
+    const socket = new FakeSocket();
+    const client = new RoomClient({
+      url: 'ws://relay',
+      roomId: ROOM,
+      userId: ME,
+      key,
+      clientVersion: 'test',
+      ...CREDENTIALS,
+      connect: socket.connect,
+      scheduler: new StepScheduler(),
+    });
+    const stored: unknown[] = [];
+    client.onStoredDoc.on((body) => stored.push(body));
+    void client.connect().catch(() => undefined);
+    socket.handlers?.onOpen();
+    socket.deliver(
+      control('store-doc', {
+        docId: 'file',
+        available: false,
+        snapshotSeq: 0,
+        snapshot: null,
+        updates: [],
+        done: true,
+      }),
+    );
+    expect(stored).toEqual([]);
+    expect(client.dropped).toBe(1);
+    client.close();
+  });
+
   it('ignores edits and sync answers from viewers', async () => {
     const { socket, messages } = await connected([
       [ME, 'host'],

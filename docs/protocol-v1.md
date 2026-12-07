@@ -37,6 +37,9 @@ Every frame is a lib0-encoded envelope: `v`, `type`, `roomId`, `docId`, `from`, 
 | `role-set` | host to server | user id and the role `editor` or `viewer` |
 | `role-changed` | server to all | user id and role |
 | `remove` | host to server | user id. The server closes the connection and bans the user from the room |
+| `store-read` | any member to server | `{docId}`. Asks for the stored state of a document in a keep-alive room |
+| `store-doc` | server to the asker | `{docId, available, snapshotSeq, snapshot, updates: [{seq, envelope}], done}`. Stored envelopes in base64url, split over several messages when large. Only the first carries the snapshot. `available` is false when the room is not kept alive |
+| `store-snapshot` | editor or host to server | `{docId, coversSeq, envelope}`. A sealed `doc-update` envelope holding the merged state, which replaces every stored update with a sequence number up to `coversSeq` |
 | `sync-step1`, `sync-step2`, `doc-update` | encrypted, any to any | Yjs sync messages for `docId` |
 | `awareness` | encrypted, any to any | y-protocols awareness update, with the room id as `docId` |
 | `doc-open` | encrypted, guest to host | `{fileId}`. Asks the host to load a text file so a following `sync-step1` for that file gets an answer |
@@ -77,3 +80,10 @@ The room document has the room id as its guid. Its `meta` map holds the protocol
 The relay sends a WebSocket ping frame to every socket every 15 seconds and terminates a socket that did not answer the previous one. Clients may send their own ping frames to measure round-trip time. Neither uses an envelope message.
 
 When the host's socket closes, the relay keeps the room for the host grace period (300 seconds by default) and sends `participant-left` for the host. A host who rejoins with the same host token is admitted without approval. When the grace period ends without the host, the relay closes every connection in the room with 4410 and deletes the room. A known member who reconnects with the same credential is readmitted without approval, receives a new `welcome`, and should send sync-step1 for every open document.
+
+## Keep-alive rooms
+
+The host turns keep-alive on or off with `PATCH /v1/rooms/:id` and `{"keepAlive": true}` or `false`, using the host's session token. The relay answers 501 when it has no storage. While keep-alive is on, the relay stores every `doc-update` and `sync-step2` envelope it routes from an editor or the host, byte for byte. Each envelope is sealed with its own header as associated data, so any member can open it later. The relay cannot read it. The room record survives a relay restart, the host grace period does not apply, and guests the host has not approved yet are refused with 4410 until the host returns. Rooms with no activity for the retention period (30 days by default) are deleted with everything stored for them, and so is a room the host deletes or switches keep-alive off for.
+
+Compaction is done by clients. A member reads the stored state with `store-read`, merges it with its own state, and sends a `store-snapshot` that covers the highest sequence number it read. The relay checks that the snapshot is a well-formed envelope from that member for that room and document, and that the member can edit. Updates stored after the read keep higher sequence numbers and survive. An older snapshot never replaces a newer one.
+
