@@ -25,7 +25,7 @@ import * as Y from 'yjs';
 import { SharedTexts } from '../files/sharedTexts.js';
 import { canonicalRoot } from '../host/canonicalRoot.js';
 import { HostFiles, type DocTracker, type HostScope } from '../host/hostFiles.js';
-import { forgetKeptRoom, saveKeptRoom, type KeptRoom } from '../host/keptRooms.js';
+import type { KeptRoom } from '../host/keptRooms.js';
 import {
   mergeOnReturn,
   summarizeReturn,
@@ -655,7 +655,7 @@ export class HostSession implements Session {
   private async rememberRoom(): Promise<void> {
     const { room, environment } = this;
     environment.log.info(`Keeping room ${room.roomId} for when you come back`);
-    await saveKeptRoom(environment.secrets, {
+    await environment.keptRooms.save({
       serverUrl: environment.serverUrl,
       roomId: room.roomId,
       hostToken: room.hostToken,
@@ -669,7 +669,7 @@ export class HostSession implements Session {
 
   private async forgetRoom(): Promise<void> {
     this.environment.log.info(`Forgetting kept room ${this.roomId}`);
-    await forgetKeptRoom(this.environment.secrets, this.roomId);
+    await this.environment.keptRooms.forget(this.roomId);
     await this.environment.leaveStore.clear(this.roomId);
   }
 

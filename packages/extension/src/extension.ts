@@ -1,4 +1,5 @@
 import { filePendingStore } from './guest/pendingFiles.js';
+import { KeptRooms } from './host/keptRooms.js';
 import { fileLeaveStore } from './host/leaveFiles.js';
 import { fileLedgerStore, GitCredit } from './git/gitCredit.js';
 import { initCrypto } from '@coedit/protocol';
@@ -74,6 +75,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     secrets: context.secrets,
     pendingStore: filePendingStore(context.globalStorageUri),
     leaveStore: fileLeaveStore(context.globalStorageUri),
+    keptRooms: new KeptRooms(context.secrets, context.globalState),
     authorship: credit,
     approvals: {
       ask: (request) => approvals.ask(request),

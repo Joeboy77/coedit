@@ -7,6 +7,7 @@ import type { RedactingLog } from '../log/redactingLog.js';
 import type { SessionPresence } from '../presence/sessionPresence.js';
 import type { SharedTexts } from '../files/sharedTexts.js';
 import type { PendingStore } from '../guest/offlineEdits.js';
+import type { KeptRooms } from '../host/keptRooms.js';
 import type { LeaveStore } from '../host/leaveFiles.js';
 import type { MergedFile, ReturnSummary } from '../host/returnMerge.js';
 import type { RunAnswer, RunRequest } from '../run/hostRunner.js';
@@ -83,6 +84,7 @@ export interface SessionEnvironment {
   readonly refreshToken: () => Promise<string>;
   readonly pendingStore: PendingStore;
   readonly leaveStore: LeaveStore;
+  readonly keptRooms: KeptRooms;
   readonly bindings: DocumentBindings;
   readonly secrets: SecretStore;
   readonly approvals: ApprovalPrompt;

@@ -70,6 +70,29 @@ describe('RunProcess', () => {
     expect(exit).toEqual({ code: 0, failed: false, stopped: false });
   });
 
+  it('keeps the order of lines printed on the two streams', async () => {
+    const events: string[] = [];
+    const script =
+      "console.log('first sk_live_abcdef123'); setTimeout(() => { console.error('second'); setTimeout(() => console.log('third'), 20); }, 20);";
+    await new Promise<void>((resolve) => {
+      new RunProcess({
+        command: `${node} -e ${JSON.stringify(script)}`,
+        cwd: '.',
+        env: { ...globalThis.process.env },
+        masker,
+        onOutput: (stream, chunk) => {
+          events.push(`${stream}:${chunk}`);
+        },
+        onExit: () => {
+          resolve();
+        },
+      });
+    });
+    expect(events.join('')).toBe(
+      `stdout:first ${maskFor('API_KEY')}\nstderr:second\nstdout:third\n`,
+    );
+  });
+
   it('keeps multi-byte characters whole across pipe chunks', async () => {
     const script =
       'const b = Buffer.from([0xc3, 0xa9, 0xf0, 0x9f, 0x98, 0x80]); process.stdout.write(b.subarray(0, 1)); setTimeout(() => process.stdout.write(b.subarray(1)), 80);';

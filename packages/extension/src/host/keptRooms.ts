@@ -2,7 +2,7 @@ import { decodeRoomKey, encodeRoomKey } from '@coedit/protocol';
 import { z } from 'zod';
 import type { SecretStore } from '../identity/deviceKeys.js';
 
-export const KEPT_ROOMS_SECRET = 'coedit.keptRooms';
+export const KEPT_ROOMS_STATE = 'coedit.keptRooms';
 export const KEPT_ROOM_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 export const MAX_KEPT_ROOMS = 20;
 
@@ -17,109 +17,149 @@ export interface KeptRoom {
   readonly savedAt: number;
 }
 
-const recordSchema = z.strictObject({
+export interface StateStore {
+  get(key: string): unknown;
+  update(key: string, value: unknown): PromiseLike<void>;
+}
+
+const entrySchema = z.strictObject({
   serverUrl: z.string().min(1),
   roomId: z.string().min(1),
-  hostToken: z.string().min(1),
-  inviteToken: z.string().min(1),
-  key: z.string().min(1),
   root: z.string().min(1),
   onlyFiles: z.array(z.string()).nullable(),
   savedAt: z.number().int().nonnegative(),
 });
 
-type KeptRecord = z.infer<typeof recordSchema>;
+const secretSchema = z.strictObject({
+  hostToken: z.string().min(1),
+  inviteToken: z.string().min(1),
+  key: z.string().min(1),
+});
 
-const queues = new WeakMap<SecretStore, Promise<unknown>>();
+type KeptEntry = z.infer<typeof entrySchema>;
 
-export const FORGET_ATTEMPTS = 3;
-
-async function serially<T>(secrets: SecretStore, work: () => Promise<T>): Promise<T> {
-  const previous = queues.get(secrets) ?? Promise.resolve();
-  const next = previous.then(work, work);
-  queues.set(
-    secrets,
-    next.catch(() => undefined),
-  );
-  return next;
+export function keptRoomSecret(roomId: string): string {
+  return `coedit.keptRoom.${roomId}`;
 }
 
-function parseRecords(stored: string | undefined): KeptRecord[] {
+function secretOf(room: KeptRoom): string {
+  return JSON.stringify({
+    hostToken: room.hostToken,
+    inviteToken: room.inviteToken,
+    key: encodeRoomKey(room.key),
+  });
+}
+
+function entryOf(room: KeptRoom): KeptEntry {
+  return {
+    serverUrl: room.serverUrl,
+    roomId: room.roomId,
+    root: room.root,
+    onlyFiles: room.onlyFiles === null ? null : [...room.onlyFiles],
+    savedAt: room.savedAt,
+  };
+}
+
+function parseSecret(stored: string | undefined): z.infer<typeof secretSchema> | null {
   if (stored === undefined) {
-    return [];
+    return null;
   }
   try {
-    const parsed = z.array(z.unknown()).safeParse(JSON.parse(stored));
+    const parsed = secretSchema.safeParse(JSON.parse(stored));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+export class KeptRooms {
+  private queue: Promise<unknown> = Promise.resolve();
+  private readonly written = new Map<string, string>();
+
+  constructor(
+    private readonly secrets: SecretStore,
+    private readonly state: StateStore,
+  ) {}
+
+  async load(now: number): Promise<KeptRoom[]> {
+    return this.serially(async () => {
+      const entries = this.entries();
+      const fresh = entries.filter((entry) => now - entry.savedAt <= KEPT_ROOM_MAX_AGE_MS);
+      if (fresh.length !== entries.length) {
+        await this.writeEntries(fresh);
+        await this.deleteSecrets(entries.filter((entry) => !fresh.includes(entry)));
+      }
+      const rooms: KeptRoom[] = [];
+      for (const entry of fresh) {
+        const name = keptRoomSecret(entry.roomId);
+        const secret = parseSecret(this.written.get(name) ?? (await this.secrets.get(name)));
+        const key = secret === null ? null : decodeRoomKey(secret.key);
+        if (secret !== null && key !== null) {
+          rooms.push({
+            ...entry,
+            hostToken: secret.hostToken,
+            inviteToken: secret.inviteToken,
+            key,
+          });
+        }
+      }
+      return rooms;
+    });
+  }
+
+  async save(room: KeptRoom): Promise<void> {
+    await this.serially(async () => {
+      const name = keptRoomSecret(room.roomId);
+      const secret = secretOf(room);
+      this.written.set(name, secret);
+      await this.secrets.store(name, secret);
+      const entries = [
+        entryOf(room),
+        ...this.entries().filter((entry) => entry.roomId !== room.roomId),
+      ];
+      await this.writeEntries(entries.slice(0, MAX_KEPT_ROOMS));
+      await this.deleteSecrets(entries.slice(MAX_KEPT_ROOMS));
+    });
+  }
+
+  async forget(roomId: string): Promise<void> {
+    await this.serially(async () => {
+      const entries = this.entries();
+      await this.writeEntries(entries.filter((entry) => entry.roomId !== roomId));
+      await this.deleteSecret(roomId);
+    });
+  }
+
+  private entries(): KeptEntry[] {
+    const parsed = z.array(z.unknown()).safeParse(this.state.get(KEPT_ROOMS_STATE));
     if (!parsed.success) {
       return [];
     }
     return parsed.data.flatMap((value) => {
-      const record = recordSchema.safeParse(value);
-      return record.success ? [record.data] : [];
+      const entry = entrySchema.safeParse(value);
+      return entry.success ? [entry.data] : [];
     });
-  } catch {
-    return [];
   }
-}
 
-function toRoom(record: KeptRecord): KeptRoom | null {
-  const key = decodeRoomKey(record.key);
-  return key === null ? null : { ...record, key };
-}
-
-function toRecord(room: KeptRoom): KeptRecord {
-  return {
-    ...room,
-    onlyFiles: room.onlyFiles === null ? null : [...room.onlyFiles],
-    key: encodeRoomKey(room.key),
-  };
-}
-
-async function writeRecords(secrets: SecretStore, records: readonly KeptRecord[]): Promise<void> {
-  await secrets.store(KEPT_ROOMS_SECRET, JSON.stringify(records));
-}
-
-export async function loadKeptRooms(secrets: SecretStore, now: number): Promise<KeptRoom[]> {
-  return serially(secrets, () => loadNow(secrets, now));
-}
-
-async function loadNow(secrets: SecretStore, now: number): Promise<KeptRoom[]> {
-  const records = parseRecords(await secrets.get(KEPT_ROOMS_SECRET));
-  const fresh = records.filter((record) => now - record.savedAt <= KEPT_ROOM_MAX_AGE_MS);
-  const rooms = fresh.flatMap((record) => {
-    const room = toRoom(record);
-    return room === null ? [] : [room];
-  });
-  if (rooms.length !== records.length) {
-    await writeRecords(secrets, rooms.map(toRecord));
+  private async writeEntries(entries: readonly KeptEntry[]): Promise<void> {
+    await this.state.update(KEPT_ROOMS_STATE, entries);
   }
-  return rooms;
-}
 
-export async function saveKeptRoom(secrets: SecretStore, room: KeptRoom): Promise<void> {
-  await serially(secrets, () => saveNow(secrets, room));
-}
-
-async function saveNow(secrets: SecretStore, room: KeptRoom): Promise<void> {
-  const others = parseRecords(await secrets.get(KEPT_ROOMS_SECRET)).filter(
-    (record) => record.roomId !== room.roomId,
-  );
-  const records = [toRecord(room), ...others].slice(0, MAX_KEPT_ROOMS);
-  await writeRecords(secrets, records);
-}
-
-export async function forgetKeptRoom(secrets: SecretStore, roomId: string): Promise<void> {
-  await serially(secrets, () => forgetNow(secrets, roomId));
-}
-
-async function forgetNow(secrets: SecretStore, roomId: string): Promise<void> {
-  for (let attempt = 0; attempt < FORGET_ATTEMPTS; attempt += 1) {
-    const records = parseRecords(await secrets.get(KEPT_ROOMS_SECRET));
-    const remaining = records.filter((record) => record.roomId !== roomId);
-    if (remaining.length === records.length) {
-      return;
+  private async deleteSecrets(entries: readonly KeptEntry[]): Promise<void> {
+    for (const entry of entries) {
+      await this.deleteSecret(entry.roomId);
     }
-    await writeRecords(secrets, remaining);
   }
-  throw new Error('The kept room is still stored after forgetting it.');
+
+  private async deleteSecret(roomId: string): Promise<void> {
+    const name = keptRoomSecret(roomId);
+    this.written.delete(name);
+    await this.secrets.delete(name);
+  }
+
+  private async serially<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.queue.then(work, work);
+    this.queue = next.catch(() => undefined);
+    return next;
+  }
 }

@@ -1,13 +1,13 @@
 import { generateRoomKey, initCrypto } from '@coedit/protocol';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
-  forgetKeptRoom,
   KEPT_ROOM_MAX_AGE_MS,
-  KEPT_ROOMS_SECRET,
-  loadKeptRooms,
+  KEPT_ROOMS_STATE,
+  keptRoomSecret,
+  KeptRooms,
   MAX_KEPT_ROOMS,
-  saveKeptRoom,
   type KeptRoom,
+  type StateStore,
 } from '../../src/host/keptRooms.js';
 import type { SecretStore } from '../../src/identity/deviceKeys.js';
 
@@ -27,6 +27,18 @@ function memorySecrets(): SecretStore & { readonly values: Map<string, string> }
   };
 }
 
+function memoryState(): StateStore & { readonly values: Map<string, unknown> } {
+  const values = new Map<string, unknown>();
+  return {
+    values,
+    get: (key) => values.get(key),
+    update: (key, value) => {
+      values.set(key, value);
+      return Promise.resolve();
+    },
+  };
+}
+
 function room(roomId: string, savedAt = 1_000): KeptRoom {
   return {
     serverUrl: 'https://relay.example.com',
@@ -40,103 +52,126 @@ function room(roomId: string, savedAt = 1_000): KeptRoom {
   };
 }
 
+function delayed(secrets: SecretStore): SecretStore {
+  const pause = () => new Promise((resolve) => setTimeout(resolve, 5));
+  return {
+    get: async (key) => {
+      await pause();
+      return secrets.get(key);
+    },
+    store: async (key, value) => {
+      await pause();
+      await secrets.store(key, value);
+    },
+    delete: async (key) => {
+      await pause();
+      await secrets.delete(key);
+    },
+  };
+}
+
 beforeAll(async () => {
   await initCrypto();
 });
 
 describe('kept rooms', () => {
-  it('round-trips rooms through secret storage, newest first', async () => {
+  it('keeps the list in state and only tokens and keys in secrets, newest first', async () => {
     const secrets = memorySecrets();
+    const state = memoryState();
+    const kept = new KeptRooms(secrets, state);
     const first = room('one');
-    const second = { ...room('two'), onlyFiles: ['a.ts'] };
-    await saveKeptRoom(secrets, first);
-    await saveKeptRoom(secrets, second);
-    const loaded = await loadKeptRooms(secrets, 2_000);
-    expect(loaded.map((kept) => kept.roomId)).toEqual(['two', 'one']);
+    await kept.save(first);
+    await kept.save({ ...room('two'), onlyFiles: ['a.ts'] });
+    const loaded = await kept.load(2_000);
+    expect(loaded.map((entry) => entry.roomId)).toEqual(['two', 'one']);
     expect(loaded[0]?.onlyFiles).toEqual(['a.ts']);
     expect(loaded[1]?.key).toEqual(first.key);
+    expect(JSON.stringify(state.values.get(KEPT_ROOMS_STATE))).not.toContain('host-one');
+    expect(secrets.values.get(keptRoomSecret('one'))).toContain('host-one');
   });
 
   it('replaces a room saved again and forgets rooms on request', async () => {
     const secrets = memorySecrets();
-    await saveKeptRoom(secrets, room('one', 1));
-    await saveKeptRoom(secrets, room('one', 2));
-    expect((await loadKeptRooms(secrets, 3)).map((kept) => kept.savedAt)).toEqual([2]);
-    await forgetKeptRoom(secrets, 'missing');
-    await forgetKeptRoom(secrets, 'one');
-    expect(secrets.values.get(KEPT_ROOMS_SECRET)).toBe('[]');
+    const kept = new KeptRooms(secrets, memoryState());
+    await kept.save(room('one', 1));
+    await kept.save(room('one', 2));
+    expect((await kept.load(3)).map((entry) => entry.savedAt)).toEqual([2]);
+    await kept.forget('missing');
+    await kept.forget('one');
+    expect(await kept.load(3)).toEqual([]);
+    expect(secrets.values.size).toBe(0);
   });
 
   it('applies concurrent saves and removals one after another', async () => {
-    const secrets = memorySecrets();
-    const slow: SecretStore = {
-      get: async (key) => {
-        await new Promise((resolve) => setTimeout(resolve, 5));
-        return secrets.get(key);
-      },
-      store: async (key, value) => {
-        await new Promise((resolve) => setTimeout(resolve, 5));
-        await secrets.store(key, value);
-      },
-      delete: async (key) => {
-        await new Promise((resolve) => setTimeout(resolve, 5));
-        await secrets.delete(key);
-      },
-    };
+    const kept = new KeptRooms(delayed(memorySecrets()), memoryState());
     await Promise.all([
-      saveKeptRoom(slow, room('one')),
-      saveKeptRoom(slow, room('two')),
-      forgetKeptRoom(slow, 'one'),
-      saveKeptRoom(slow, room('three')),
+      kept.save(room('one')),
+      kept.save(room('two')),
+      kept.forget('one'),
+      kept.save(room('three')),
     ]);
-    expect((await loadKeptRooms(slow, 2_000)).map((kept) => kept.roomId)).toEqual(['three', 'two']);
+    expect((await kept.load(2_000)).map((entry) => entry.roomId)).toEqual(['three', 'two']);
   });
 
-  it('overwrites the record instead of deleting it', async () => {
+  it('never brings back a forgotten room when secret reads are stale', async () => {
     const secrets = memorySecrets();
-    const deleted: string[] = [];
-    const tracking: SecretStore = {
-      ...secrets,
-      delete: (key) => {
-        deleted.push(key);
-        return secrets.delete(key);
-      },
-    };
-    await saveKeptRoom(tracking, room('one'));
-    await forgetKeptRoom(tracking, 'one');
-    expect(secrets.values.get(KEPT_ROOMS_SECRET)).toBe('[]');
-    expect(deleted).toEqual([]);
-    expect(await loadKeptRooms(tracking, 2_000)).toEqual([]);
+    const state = memoryState();
+    const stale: SecretStore = { ...secrets, get: () => Promise.resolve(undefined) };
+    const kept = new KeptRooms(stale, state);
+    await kept.save(room('one'));
+    await kept.forget('one');
+    await kept.save(room('two'));
+    expect(state.values.get(KEPT_ROOMS_STATE)).toEqual([
+      expect.objectContaining({ roomId: 'two' }),
+    ]);
   });
 
-  it('fails when the record cannot be forgotten at all', async () => {
+  it('reads back rooms it saved even when secret reads lag behind writes', async () => {
     const secrets = memorySecrets();
-    await saveKeptRoom(secrets, room('one'));
-    const stuck: SecretStore = {
-      ...secrets,
-      store: () => Promise.resolve(),
-      delete: () => Promise.resolve(),
-    };
-    await expect(forgetKeptRoom(stuck, 'one')).rejects.toThrow('still stored');
-    expect(await loadKeptRooms(secrets, 2_000)).toHaveLength(1);
+    const lagging: SecretStore = { ...secrets, get: () => Promise.resolve(undefined) };
+    const kept = new KeptRooms(lagging, memoryState());
+    await kept.save(room('one'));
+    expect((await kept.load(2_000)).map((entry) => entry.roomId)).toEqual(['one']);
+    await kept.forget('one');
+    expect(await kept.load(2_000)).toEqual([]);
   });
 
-  it('drops expired, unreadable and surplus records', async () => {
+  it('skips rooms whose secret is missing or unreadable without dropping them', async () => {
     const secrets = memorySecrets();
+    const state = memoryState();
+    const writer = new KeptRooms(secrets, state);
+    await writer.save(room('one'));
+    await writer.save(room('two'));
+    const kept = new KeptRooms(secrets, state);
+    secrets.values.delete(keptRoomSecret('one'));
+    secrets.values.set(keptRoomSecret('two'), '{not json');
+    expect(await kept.load(2_000)).toEqual([]);
+    secrets.values.set(
+      keptRoomSecret('two'),
+      JSON.stringify({ hostToken: 'h', inviteToken: 'i', key: 'short' }),
+    );
+    expect(await kept.load(2_000)).toEqual([]);
+    expect(state.values.get(KEPT_ROOMS_STATE)).toHaveLength(2);
+  });
+
+  it('drops expired, malformed and surplus entries', async () => {
+    const secrets = memorySecrets();
+    const kept = new KeptRooms(secrets, memoryState());
     for (let index = 0; index < MAX_KEPT_ROOMS + 2; index += 1) {
-      await saveKeptRoom(secrets, room(`r${String(index)}`, index));
+      await kept.save(room(`r${String(index)}`, index));
     }
-    expect(await loadKeptRooms(secrets, 0)).toHaveLength(MAX_KEPT_ROOMS);
-    const stale = memorySecrets();
-    await saveKeptRoom(stale, room('old', 0));
-    expect(await loadKeptRooms(stale, KEPT_ROOM_MAX_AGE_MS + 1)).toEqual([]);
-    expect(stale.values.get(KEPT_ROOMS_SECRET)).toBe('[]');
-    const broken = memorySecrets();
-    broken.values.set(KEPT_ROOMS_SECRET, JSON.stringify([{ ...room('x'), key: 'short' }, 5]));
-    expect(await loadKeptRooms(broken, 1_000)).toEqual([]);
-    broken.values.set(KEPT_ROOMS_SECRET, '{not json');
-    expect(await loadKeptRooms(broken, 1_000)).toEqual([]);
-    broken.values.set(KEPT_ROOMS_SECRET, '{"a":1}');
-    expect(await loadKeptRooms(broken, 1_000)).toEqual([]);
+    expect(await kept.load(0)).toHaveLength(MAX_KEPT_ROOMS);
+    expect(secrets.values.size).toBe(MAX_KEPT_ROOMS);
+    const staleSecrets = memorySecrets();
+    const stale = new KeptRooms(staleSecrets, memoryState());
+    await stale.save(room('old', 0));
+    expect(await stale.load(KEPT_ROOM_MAX_AGE_MS + 1)).toEqual([]);
+    expect(staleSecrets.values.size).toBe(0);
+    const state = memoryState();
+    const broken = new KeptRooms(memorySecrets(), state);
+    state.values.set(KEPT_ROOMS_STATE, [{ roomId: 'x' }, 5]);
+    expect(await broken.load(1_000)).toEqual([]);
+    state.values.set(KEPT_ROOMS_STATE, { a: 1 });
+    expect(await broken.load(1_000)).toEqual([]);
   });
 });

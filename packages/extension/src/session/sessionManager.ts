@@ -8,7 +8,7 @@ import type { RedactingLog } from '../log/redactingLog.js';
 import { relayUrl } from '../net/webSocketConnector.js';
 import type { RelaySessions } from '../net/relaySessions.js';
 import type { PendingStore } from '../guest/offlineEdits.js';
-import { forgetKeptRoom, loadKeptRooms, type KeptRoom } from '../host/keptRooms.js';
+import type { KeptRoom, KeptRooms } from '../host/keptRooms.js';
 import type { LeaveStore } from '../host/leaveFiles.js';
 import { roomKeySecret } from '../identity/deviceKeys.js';
 import { clearRestore, loadRestore, saveRestore } from '../guest/restore.js';
@@ -47,6 +47,7 @@ export interface SessionManagerOptions {
   readonly secrets: SecretStore;
   readonly pendingStore: PendingStore;
   readonly leaveStore: LeaveStore;
+  readonly keptRooms: KeptRooms;
   readonly authorship: Authorship;
   readonly approvals: ApprovalPrompt;
   readonly log: RedactingLog;
@@ -139,7 +140,7 @@ export class SessionManager implements vscode.Disposable {
   }
 
   async keptRooms(): Promise<KeptRoom[]> {
-    return loadKeptRooms(this.options.secrets, Date.now());
+    return this.options.keptRooms.load(Date.now());
   }
 
   async endKeptRoom(kept: KeptRoom): Promise<void> {
@@ -149,7 +150,7 @@ export class SessionManager implements vscode.Disposable {
   }
 
   async forgetKept(roomId: string): Promise<void> {
-    await forgetKeptRoom(this.options.secrets, roomId);
+    await this.options.keptRooms.forget(roomId);
     await this.options.leaveStore.clear(roomId);
     await this.options.secrets.delete(roomKeySecret(roomId));
   }
@@ -211,6 +212,7 @@ export class SessionManager implements vscode.Disposable {
       refreshToken,
       pendingStore: this.options.pendingStore,
       leaveStore: this.options.leaveStore,
+      keptRooms: this.options.keptRooms,
       serverUrl,
       relayUrl: url,
       userId: session.userId,

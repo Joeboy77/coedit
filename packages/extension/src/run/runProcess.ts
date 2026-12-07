@@ -66,6 +66,12 @@ class OutputStream {
     this.buffer += this.redactor.push(this.decoder.write(data));
   }
 
+  release(): string {
+    const text = this.buffer + this.redactor.idle();
+    this.buffer = '';
+    return text;
+  }
+
   take(final: boolean): string {
     let text = this.buffer;
     this.buffer = '';
@@ -162,6 +168,10 @@ export class RunProcess {
   }
 
   private receive(stream: RunStream, data: Buffer): void {
+    const other = stream === 'stdout' ? 'stderr' : 'stdout';
+    if (this.streams[other].pending) {
+      this.send(other, this.streams[other].release());
+    }
     this.streams[stream].write(data);
     this.timer ??= setTimeout(() => {
       this.timer = null;
