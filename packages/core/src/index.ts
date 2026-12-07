@@ -71,6 +71,7 @@ export {
   type ReceivedMessage,
   type RoleChange,
   type RoomClientOptions,
+  type StoredPayload,
 } from './roomClient.js';
 export {
   readManifest,

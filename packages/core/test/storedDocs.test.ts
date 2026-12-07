@@ -130,6 +130,8 @@ describe('StoredDocs', () => {
     expect(state.updates).toEqual([first.update, second.update]);
     expect(state.coversSeq).toBe(9);
     expect(state.unreadable).toBe(4);
+    expect(state.loggedUpdates).toBe(1);
+    expect(state.senders).toEqual(['bob']);
   });
 
   it('loads stored updates into a document without duplicating text it already has', async () => {
@@ -164,7 +166,7 @@ describe('StoredDocs', () => {
     expect(snapshot?.coversSeq).toBe(12);
     const reader = new FakeStoreClient();
     const bytes = fromBase64Url(snapshot?.envelope ?? '') ?? new Uint8Array();
-    const payload = reader.openStored(bytes, 'doc');
+    const payload = reader.openStored(bytes, 'doc')?.payload;
     const check = new Y.Doc();
     Y.applyUpdate(check, payload ?? new Uint8Array());
     expect(check.getText('content').toJSON()).toBe(local.getText('content').toJSON());
@@ -218,9 +220,18 @@ describe('applyStored', () => {
       updates: [good.update, new Uint8Array([255, 255, 255])],
       coversSeq: 2,
       unreadable: 0,
+      loggedUpdates: 0,
+      senders: [],
     });
     expect(doc.getText('content').toJSON()).toBe('kept');
-    applyStored(doc, { available: true, updates: [], coversSeq: 0, unreadable: 0 });
+    applyStored(doc, {
+      available: true,
+      updates: [],
+      coversSeq: 0,
+      unreadable: 0,
+      loggedUpdates: 0,
+      senders: [],
+    });
     expect(doc.getText('content').toJSON()).toBe('kept');
   });
 });

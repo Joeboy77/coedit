@@ -1,10 +1,17 @@
 import type { JoinRequest } from '@coedit/core';
 import * as vscode from 'vscode';
-import type { ApprovalPrompt, JoinDecision } from '../session/session.js';
+import type { ApprovalPrompt, JoinDecision, ReturnReview } from '../session/session.js';
 import { APPROVAL_CHOICES, decisionFor, describeRequest } from './approvalChoices.js';
+import { reviewReturn, type MergePreviews } from './returnReview.js';
 
 export class NotificationApprovals implements ApprovalPrompt {
   private readonly cancelled = new Set<string>();
+
+  constructor(private readonly previews: MergePreviews) {}
+
+  async reviewReturn(review: ReturnReview): Promise<boolean> {
+    return reviewReturn(this.previews, review);
+  }
 
   async ask(request: JoinRequest): Promise<JoinDecision | null> {
     this.cancelled.delete(request.userId);

@@ -304,3 +304,29 @@ Each entry records the date, the decision, the reason and the alternatives consi
 - **Decision:** The relay stores the `doc-update` and `sync-step2` envelopes it already routes, byte for byte, instead of receiving a separate upload. Clients read stored state with `store-read`, answered by one or more `store-doc` messages, and compact it with `store-snapshot`, whose `coversSeq` is the highest sequence number the client read. Keep-alive is switched with `PATCH /v1/rooms/:id`. Keep-alive rooms skip the host grace period, survive relay restarts, and refuse new guests until the host returns. Each room is capped at `KEEP_ALIVE_MAX_ROOM_MB`, 256 by default. Past the cap the relay stops storing until compaction frees space, and keeps forwarding live traffic.
 - **Reason:** Envelopes are sealed with their header as associated data, so only whole envelopes can be opened later. Storing what is already routed costs no extra bandwidth. Letting clients name what a snapshot covers means updates the snapshot has not seen are never deleted.
 - **Alternatives:** A server-chosen compaction point, which can delete updates that are still in flight to the compacting client.
+
+## 2026-12-07. The host merges a kept room through Yjs, not a text merge
+
+- **Decision:** While a room is kept, the host saves each loaded file's Yjs state together with the text last written to or read from disk. It saves after each disk write, two seconds at most behind, and when the session ends. On return the host rebuilds each document from that saved state. If the disk changed since, it applies the disk changes as edits, rebased through any text the host had typed but not saved. Then it applies the stored room history. Yjs merges both sides, and the result keeps every change from the host and the guests. Files that have no saved state use the stored text, and the review shows them as changed by guests.
+- **Reason:** PRD PS-4 and the risk "merging keep-alive changes with local disk changes". Rebuilding from the same history the guests hold means no text is inserted twice, and the host's own edits become ordinary updates that reach the guests.
+- **Alternatives:** A line-based three-way merge with conflict markers, which can leave a file that does not compile and loses the shared history.
+
+## 2026-12-07. Nothing reaches the host's disk before the host approves
+
+- **Decision:** On return, CoEdit shows one summary, such as "Kofi and Ama made 37 changes in 5 files while you were away", with the files and which of them were merged with the host's own changes. Review Changes opens VS Code's multi-file diff, comparing each file on disk with the merged result. Apply Changes writes the files. Cancel disconnects, changes nothing on disk, and leaves the room running for the guests. Open editors receive the merged text before CoEdit starts syncing, so an editor never pushes old text back.
+- **Reason:** PRD PS-5 and the M6 task to write only after approval.
+
+## 2026-12-07. Resuming a kept room
+
+- **Decision:** A kept room's server address, room id, host token, invite token, key, root and scope are kept in VS Code secret storage, at most 20 rooms for at most 30 days. When VS Code opens a folder that has a kept room, CoEdit offers Resume Hosting or End Room. `CoEdit: Resume a Kept Room` lists every kept room. `CoEdit: End Session` in a kept room asks whether to leave it running or end it for everyone. Ending deletes the room and everything the server stored. A room the server no longer knows is forgotten with a message. Extension shutdown waits for the saved state to be written.
+- **Reason:** The host token and key must stay in memory and secret storage only.
+
+## 2026-12-07. Guests in a kept room keep editing while the host is away
+
+- **Decision:** When the room meta says `keepAlive`, guest files stay editable while the host is away. A guest opening a file while the host is away loads it from the relay's store. A file the store does not have, creating, renaming and deleting files, and reading binary files fail at once with "The host is away". Joining reads the stored room document as well as asking the peers, so an existing member can rejoin while the host is away. Editors compact the documents they hold every 200 updates or 5 minutes. The host compacts every loaded document when keep-alive is switched on and whenever it loads one.
+- **Reason:** The relay cannot read files, and only the host's computer has the disk. This confirms the plan's departure: guests edit only files whose shared document already exists on the server.
+
+## 2026-12-07. Storage backends load only when chosen
+
+- **Decision:** The relay imports the SQLite or Postgres module only when keep-alive storage is configured.
+- **Reason:** The VS Code integration tests bundle the relay. Loading `node:sqlite` at import time would tie every test to the Node version inside VS Code, and a relay without storage should not load either backend.

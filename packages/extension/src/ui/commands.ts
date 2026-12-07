@@ -13,6 +13,7 @@ import { HostSession, type ShareRequest } from '../session/hostSession.js';
 import type { SessionManager } from '../session/sessionManager.js';
 import { COMMAND_IDS } from './commandIds.js';
 import { configuredServerUrl, joinWithInvite, promptForInvite } from './joinFlow.js';
+import { endHostSession, pickKeptRoom, toggleKeepAlive } from './keptRoomFlow.js';
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -263,9 +264,18 @@ export function registerCommands(
         }
       }),
     ),
-    vscode.commands.registerCommand(COMMAND_IDS.endSession, () => {
-      sessions.end();
-    }),
+    vscode.commands.registerCommand(
+      COMMAND_IDS.endSession,
+      guarded(() => endHostSession(sessions)),
+    ),
+    vscode.commands.registerCommand(
+      COMMAND_IDS.toggleKeepAlive,
+      guarded(() => toggleKeepAlive(sessions)),
+    ),
+    vscode.commands.registerCommand(
+      COMMAND_IDS.resumeKeptRoom,
+      guarded(() => pickKeptRoom(sessions)),
+    ),
     vscode.commands.registerCommand(COMMAND_IDS.leaveSession, () => {
       sessions.end();
     }),

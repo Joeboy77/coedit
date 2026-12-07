@@ -9,6 +9,7 @@ import {
   type CreatedRoom,
 } from '@coedit/core';
 import { generateDeviceKeyPair, type Credential, type GuestRole } from '@coedit/protocol';
+import type { KeepAliveStore } from '@coedit/server/keepAliveStore';
 import { createLogger } from '@coedit/server/logger';
 import { createRelayServer, type RelayServer } from '@coedit/server/relayServer';
 import * as vscode from 'vscode';
@@ -20,7 +21,7 @@ import type { GuestSession } from '../../src/session/guestSession.js';
 import type { ShareRequest } from '../../src/session/hostSession.js';
 import { nodeFetch } from '../../src/net/relaySessions.js';
 import { connectWebSocket } from '../../src/net/webSocketConnector.js';
-import type { ApprovalPrompt, JoinDecision } from '../../src/session/session.js';
+import type { ApprovalPrompt, JoinDecision, ReturnReview } from '../../src/session/session.js';
 
 export interface LocalRelay {
   readonly server: RelayServer;
@@ -44,7 +45,11 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-export async function startLocalRelay(): Promise<LocalRelay> {
+export interface LocalRelayOptions {
+  readonly store?: KeepAliveStore;
+}
+
+export async function startLocalRelay(options: LocalRelayOptions = {}): Promise<LocalRelay> {
   const port = await freePort();
   const serverUrl = `http://127.0.0.1:${String(port)}`;
   const logLines: string[] = [];
@@ -58,7 +63,10 @@ export async function startLocalRelay(): Promise<LocalRelay> {
       maxRooms: 100,
     },
     createLogger((line) => logLines.push(line)),
-    { hostGraceMs: TEST_HOST_GRACE_MS },
+    {
+      hostGraceMs: TEST_HOST_GRACE_MS,
+      ...(options.store === undefined ? {} : { store: options.store }),
+    },
   );
   const sockets = new Set<Socket>();
   server.http.on('connection', (socket: Socket) => {
@@ -127,15 +135,23 @@ export async function guestDocument(session: GuestSession): Promise<vscode.TextD
 export function answerJoinsWith(
   decision: JoinDecision | null,
   acceptRuleChanges = false,
+  applyReturn = true,
 ): ApprovalPrompt & {
   readonly asked: string[];
   readonly ruleChanges: string[];
+  readonly reviews: ReturnReview[];
 } {
   const asked: string[] = [];
   const ruleChanges: string[] = [];
+  const reviews: ReturnReview[] = [];
   return {
     asked,
     ruleChanges,
+    reviews,
+    reviewReturn: (review) => {
+      reviews.push(review);
+      return Promise.resolve(applyReturn);
+    },
     ask: (request) => {
       asked.push(request.profile.name);
       return Promise.resolve(decision);

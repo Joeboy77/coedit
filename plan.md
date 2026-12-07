@@ -64,7 +64,7 @@ D8 was raised because the spec's defaults would list all of `node_modules` and b
 | Code comments | Build spec section 14: a one-line comment on every exported function | No comments in code. Clear names and types carry the meaning | Decided by the owner |
 | Node version | Build spec: Node 20 LTS or later | Node 22 LTS (D9) | Decided by the owner |
 | Protected placeholders | Placeholders for every protected file | Placeholders only for explicit secret rules (D8) | Decided by the owner |
-| Keep-alive editing while the host is away | Not addressed | Guests can only edit files whose shared document already exists on the server. Shown in the UI and logged in DECISIONS.md | Gap to confirm at M6 |
+| Keep-alive editing while the host is away | Not addressed | Guests can only edit files whose shared document already exists on the server. Shown in the UI and logged in DECISIONS.md | Implemented at M6 as planned |
 | MVP exit | Five internal teams for two weeks | M5 delivers the code and tags v0.1.0-rc. The v0.1.0 tag follows the team trial | Logged |
 | Product name | Working name CoEdit, placeholder | CoEdit is the final name (D2) | Decided by the owner |
 | Identity | Build spec locked decision: GitHub sign-in required, anonymous guests optional. PRD JN-1 requires GitHub sign-in | No sign-in for anyone. Device key plus display name, optional GitHub (D10) | Decided by the owner |
@@ -290,10 +290,10 @@ Gate
 **PRD:** PS-3, PS-4, PS-5, PS-7.
 
 Tasks
-- [ ] SQLite storage for encrypted snapshots and update logs, with snapshot compaction.
-- [ ] Encrypted upload from clients, editing while the host is away, joins paused until the host returns.
-- [ ] Host return: merge stored state, reconcile with disk against the last synced snapshot, show a change summary with per-file diffs, write only after approval.
-- [ ] End room and delete stored data. Retention cleanup per D5.
+- [x] SQLite storage for encrypted snapshots and update logs, with snapshot compaction. Postgres as well, for the owner's Neon deployment.
+- [x] Encrypted upload from clients, editing while the host is away, joins paused until the host returns.
+- [x] Host return: merge stored state, reconcile with disk against the last synced snapshot, show a change summary with per-file diffs, write only after approval.
+- [x] End room and delete stored data. Retention cleanup per D5.
 
 Tests
 - Storage, compaction and retention.
@@ -428,8 +428,8 @@ Gate
 | M2 Presence | Complete on 2026-12-07 | |
 | M3 Identity and invites | Complete on 2026-12-07. Protocol v1 frozen | |
 | M4 Workspace sharing and protection | Complete on 2026-12-07. File messages added to protocol v1 with owner approval | |
-| M5 Resilience | Not started | v0.1.0 |
-| M6 Keep-alive rooms | Not started | |
+| M5 Resilience | Complete on 2026-12-07 | v0.1.0 |
+| M6 Keep-alive rooms | Complete on 2026-12-07. Store messages added to protocol v1 with owner approval | |
 | M7 Git co-author credit | Not started | |
 | M8 Run commands and masking | Not started | |
 | M9 Per-user undo | Not started | |

@@ -14,6 +14,8 @@ export interface StoredState {
   readonly updates: readonly Uint8Array[];
   readonly coversSeq: number;
   readonly unreadable: number;
+  readonly loggedUpdates: number;
+  readonly senders: readonly string[];
 }
 
 export class StoreReadError extends Error {
@@ -27,6 +29,8 @@ interface PendingRead {
   readonly updates: Uint8Array[];
   coversSeq: number;
   unreadable: number;
+  loggedUpdates: number;
+  readonly senders: Set<string>;
   readonly resolve: (state: StoredState) => void;
   readonly reject: (error: Error) => void;
   readonly cancel: Cancel;
@@ -67,6 +71,8 @@ export class StoredDocs {
         updates: [],
         coversSeq: 0,
         unreadable: 0,
+        loggedUpdates: 0,
+        senders: new Set(),
         resolve,
         reject,
         cancel: this.scheduler.schedule(() => {
@@ -117,21 +123,25 @@ export class StoredDocs {
     if (pending === undefined) {
       return;
     }
-    const add = (envelope: string, seq: number): void => {
+    const add = (envelope: string, seq: number, logged: boolean): void => {
       const bytes = fromBase64Url(envelope);
-      const payload = bytes === null ? null : this.client.openStored(bytes, body.docId);
-      if (payload === null) {
+      const opened = bytes === null ? null : this.client.openStored(bytes, body.docId);
+      if (opened === null) {
         pending.unreadable += 1;
       } else {
-        pending.updates.push(payload);
+        pending.updates.push(opened.payload);
+        if (logged) {
+          pending.loggedUpdates += 1;
+          pending.senders.add(opened.from);
+        }
       }
       pending.coversSeq = Math.max(pending.coversSeq, seq);
     };
     if (body.snapshot !== null) {
-      add(body.snapshot, body.snapshotSeq);
+      add(body.snapshot, body.snapshotSeq, false);
     }
     for (const update of body.updates) {
-      add(update.envelope, update.seq);
+      add(update.envelope, update.seq, true);
     }
     if (!body.done) {
       return;
@@ -143,20 +153,17 @@ export class StoredDocs {
       updates: pending.updates,
       coversSeq: Math.max(pending.coversSeq, body.snapshotSeq),
       unreadable: pending.unreadable,
+      loggedUpdates: pending.loggedUpdates,
+      senders: [...pending.senders],
     });
   }
 
   private remove(docId: string, pending: PendingRead): void {
-    const queue = this.reads.get(docId);
-    if (queue === undefined) {
-      return;
-    }
-    const index = queue.indexOf(pending);
-    if (index >= 0) {
-      queue.splice(index, 1);
-    }
+    const queue = (this.reads.get(docId) ?? []).filter((candidate) => candidate !== pending);
     if (queue.length === 0) {
       this.reads.delete(docId);
+    } else {
+      this.reads.set(docId, queue);
     }
   }
 }
@@ -281,9 +288,7 @@ export class Compactor {
           void this.compact(docId);
         }
       }
-      if (this.enabled) {
-        this.tick();
-      }
+      this.tick();
     }, this.options.intervalMs ?? COMPACT_INTERVAL_MS);
   }
 }

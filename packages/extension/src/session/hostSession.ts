@@ -1,4 +1,12 @@
-import { Emitter, writeRoomMeta, type RoomMeta } from '@coedit/core';
+import {
+  Compactor,
+  Emitter,
+  readManifest,
+  readRoomMeta,
+  StoredDocs,
+  writeRoomMeta,
+  type RoomMeta,
+} from '@coedit/core';
 import {
   encodeRoomKey,
   generateRoomKey,
@@ -11,7 +19,14 @@ import * as vscode from 'vscode';
 import * as Y from 'yjs';
 import { SharedTexts } from '../files/sharedTexts.js';
 import { canonicalRoot } from '../host/canonicalRoot.js';
-import { HostFiles, type HostScope } from '../host/hostFiles.js';
+import { HostFiles, type DocTracker, type HostScope } from '../host/hostFiles.js';
+import { forgetKeptRoom, saveKeptRoom, type KeptRoom } from '../host/keptRooms.js';
+import {
+  mergeOnReturn,
+  summarizeReturn,
+  type LeftFile,
+  type MergedFile,
+} from '../host/returnMerge.js';
 import { roomKeySecret } from '../identity/deviceKeys.js';
 import { SessionPresence } from '../presence/sessionPresence.js';
 import { formatInviteLink } from './inviteLink.js';
@@ -20,10 +35,67 @@ import { sessionEndReason } from './closeReasons.js';
 import { ConnectionStatus } from './connectionStatus.js';
 import type { Session, SessionEnd, SessionEnvironment, StopReason } from './session.js';
 
+export const CHECKPOINT_DELAY_MS = 2_000;
+
+export class KeptRoomGoneError extends Error {
+  constructor() {
+    super('The CoEdit server no longer has this room.');
+    this.name = 'KeptRoomGoneError';
+  }
+}
+
 export interface ShareRequest {
   readonly scope: HostScope;
   readonly focus?: vscode.Uri;
 }
+
+interface Holder {
+  session: HostSession | null;
+  closed: boolean;
+}
+
+interface HostRoom {
+  readonly roomId: string;
+  readonly hostToken: string;
+  readonly inviteToken: string;
+  readonly key: Uint8Array;
+  readonly roomDoc: Y.Doc;
+  readonly connection: RoomConnection;
+  readonly stored: StoredDocs;
+  readonly scope: HostScope;
+  readonly keepAlive: boolean;
+  readonly preloaded?: ReadonlyMap<string, Y.Doc>;
+  readonly focus?: vscode.Uri;
+}
+
+interface HostParts {
+  readonly files: HostFiles;
+  readonly texts: SharedTexts;
+  readonly presence: SessionPresence;
+  readonly compactor: Compactor;
+}
+
+interface KeptMerge {
+  readonly files: MergedFile[];
+  readonly updates: number;
+  readonly senders: ReadonlySet<string>;
+}
+
+const decoder = new TextDecoder();
+const encoder = new TextEncoder();
+
+const KEEPING_REASONS: ReadonlySet<SessionEnd['reason']> = new Set([
+  'window_closed',
+  'stepped_away',
+  'connection_lost',
+  'host_left',
+]);
+
+const DELETING_REASONS: ReadonlySet<SessionEnd['reason']> = new Set([
+  'ended_by_user',
+  'window_closed',
+  'stepped_away',
+]);
 
 function scopeKindOf(scope: HostScope): RoomMeta['scopeKind'] {
   if (scope.onlyFiles === undefined) {
@@ -36,34 +108,132 @@ function autoSaveEnabled(): boolean {
   return vscode.workspace.getConfiguration('coedit').get<boolean>('autoSaveSharedFiles', true);
 }
 
+function keepAliveByDefault(): boolean {
+  return vscode.workspace.getConfiguration('coedit').get<boolean>('keepAliveDefault', false);
+}
+
+function scopeOf(kept: KeptRoom): HostScope {
+  const root = vscode.Uri.parse(kept.root);
+  return kept.onlyFiles === null ? { root } : { root, onlyFiles: new Set(kept.onlyFiles) };
+}
+
+function uriIn(root: vscode.Uri, path: string): vscode.Uri {
+  return vscode.Uri.joinPath(root, ...path.split('/'));
+}
+
+function openDocument(uri: vscode.Uri): vscode.TextDocument | null {
+  const key = uri.toString();
+  return (
+    vscode.workspace.textDocuments.find(
+      (candidate) => candidate.uri.toString() === key && !candidate.isClosed,
+    ) ?? null
+  );
+}
+
+async function readLocal(uri: vscode.Uri): Promise<string | null> {
+  const document = openDocument(uri);
+  if (document?.isDirty === true) {
+    return document.getText();
+  }
+  return vscode.workspace.fs.readFile(uri).then(
+    (bytes) => decoder.decode(bytes),
+    () => null,
+  );
+}
+
+async function mergeKeptFiles(
+  stored: StoredDocs,
+  roomDoc: Y.Doc,
+  scope: HostScope,
+  left: ReadonlyMap<string, LeftFile>,
+): Promise<KeptMerge> {
+  const files: MergedFile[] = [];
+  const senders = new Set<string>();
+  let updates = 0;
+  for (const [fileId, entry] of readManifest(roomDoc)) {
+    if (entry.kind !== 'text' || entry.protected) {
+      continue;
+    }
+    const state = await stored.read(fileId);
+    const disk = state.available ? await readLocal(uriIn(scope.root, entry.path)) : null;
+    if (disk === null) {
+      continue;
+    }
+    updates += state.loggedUpdates;
+    for (const sender of state.senders) {
+      senders.add(sender);
+    }
+    files.push(
+      mergeOnReturn({
+        fileId,
+        path: entry.path,
+        left: left.get(fileId) ?? null,
+        stored: state,
+        disk,
+      }),
+    );
+  }
+  return { files, updates, senders };
+}
+
+async function writeMerged(root: vscode.Uri, files: readonly MergedFile[]): Promise<void> {
+  for (const file of files) {
+    const uri = uriIn(root, file.path);
+    const document = openDocument(uri);
+    if (document !== null) {
+      const edit = new vscode.WorkspaceEdit();
+      edit.replace(
+        uri,
+        new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)),
+        file.merged,
+      );
+      if (!(await vscode.workspace.applyEdit(edit))) {
+        throw new Error(`Could not update ${file.path}. Close it and resume again.`);
+      }
+      if (await document.save()) {
+        continue;
+      }
+    }
+    await vscode.workspace.fs.writeFile(uri, encoder.encode(file.merged));
+  }
+}
+
 export class HostSession implements Session {
   readonly role = 'host';
   readonly onEnded = new Emitter<SessionEnd>();
+  readonly onKeepAliveChanged = new Emitter<boolean>();
   readonly status = new ConnectionStatus();
+  readonly files: HostFiles;
+  readonly texts: SharedTexts;
+  readonly presence: SessionPresence;
+  private readonly compactor: Compactor;
   private readonly stopFollowing: () => void;
+  private keepAliveOn = false;
+  private checkpointTimer: ReturnType<typeof setTimeout> | null = null;
+  private settling: Promise<void> = Promise.resolve();
   private ended = false;
 
   private constructor(
-    readonly roomId: string,
+    private readonly room: HostRoom,
+    parts: HostParts,
     readonly inviteLink: string,
-    readonly scope: HostScope,
-    readonly files: HostFiles,
-    readonly texts: SharedTexts,
-    private readonly connection: RoomConnection,
-    readonly presence: SessionPresence,
     private readonly environment: SessionEnvironment,
   ) {
-    this.stopFollowing = this.status.follow(connection.client);
+    this.files = parts.files;
+    this.texts = parts.texts;
+    this.presence = parts.presence;
+    this.compactor = parts.compactor;
+    this.stopFollowing = this.status.follow(room.connection.client);
   }
 
   static async start(request: ShareRequest, environment: SessionEnvironment): Promise<HostSession> {
     await initCrypto();
-    const room = await environment.api.createRoom(environment.token);
-    const { roomId } = room;
+    const created = await environment.api.createRoom(environment.token);
+    const { roomId } = created;
     const key = generateRoomKey();
     environment.log.protect(encodeRoomKey(key));
-    environment.log.protect(room.hostToken);
-    environment.log.protect(room.invite.inviteToken);
+    environment.log.protect(created.hostToken);
+    environment.log.protect(created.invite.inviteToken);
     const roomDoc = new Y.Doc({ guid: roomId });
     writeRoomMeta(roomDoc, {
       protocolVersion: PROTOCOL_VERSION,
@@ -72,29 +242,167 @@ export class HostSession implements Session {
       keepAlive: false,
       scopeKind: scopeKindOf(request.scope),
     });
-
-    let session: HostSession | null = null;
+    const holder: Holder = { session: null, closed: false };
     let connection: RoomConnection;
     try {
-      connection = await openRoomConnection(environment, {
-        roomId,
-        key,
-        credential: { kind: 'host', hostToken: room.hostToken },
-        onClose: (info) => {
-          session?.finish({ reason: sessionEndReason(info.code) });
-        },
-      });
+      connection = await HostSession.connect(environment, roomId, key, created.hostToken, holder);
     } catch (error) {
       await environment.api.deleteRoom(environment.token, roomId).catch(() => undefined);
       throw error;
     }
+    const stored = new StoredDocs(connection.client);
+    let session: HostSession;
+    try {
+      session = await HostSession.assemble(
+        {
+          roomId,
+          hostToken: created.hostToken,
+          inviteToken: created.invite.inviteToken,
+          key,
+          roomDoc,
+          connection,
+          stored,
+          scope: request.scope,
+          keepAlive: false,
+          ...(request.focus === undefined ? {} : { focus: request.focus }),
+        },
+        environment,
+        holder,
+      );
+    } catch (error) {
+      await environment.api.deleteRoom(environment.token, roomId).catch(() => undefined);
+      throw error;
+    }
+    if (keepAliveByDefault()) {
+      void session.setKeepAlive(true).catch((error: unknown) => {
+        environment.log.warn(
+          `Could not keep room ${roomId} alive: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        void vscode.window.showWarningMessage(
+          'This CoEdit server cannot keep rooms alive, so the room ends when you leave.',
+        );
+      });
+    }
+    return session;
+  }
+
+  static async resume(
+    kept: KeptRoom,
+    environment: SessionEnvironment,
+  ): Promise<HostSession | null> {
+    await initCrypto();
+    environment.log.protect(encodeRoomKey(kept.key));
+    environment.log.protect(kept.hostToken);
+    environment.log.protect(kept.inviteToken);
+    const holder: Holder = { session: null, closed: false };
+    const connection = await HostSession.connect(
+      environment,
+      kept.roomId,
+      kept.key,
+      kept.hostToken,
+      holder,
+    );
+    const stored = new StoredDocs(connection.client);
+    try {
+      const roomDoc = new Y.Doc({ guid: kept.roomId });
+      const roomState = await stored.load(kept.roomId, roomDoc);
+      if (!roomState.available || readRoomMeta(roomDoc) === null) {
+        throw new KeptRoomGoneError();
+      }
+      const scope = scopeOf(kept);
+      const merge = await mergeKeptFiles(
+        stored,
+        roomDoc,
+        scope,
+        await environment.leaveStore.read(kept.roomId),
+      );
+      const changed = merge.files.filter(
+        (file) => file.change === 'guests' || file.change === 'both',
+      );
+      if (changed.length > 0) {
+        const people = [...merge.senders]
+          .filter((userId) => userId !== environment.userId)
+          .map((userId) => connection.client.profileOf(userId)?.name ?? 'a guest');
+        const approved = await environment.approvals.reviewReturn({
+          root: scope.root,
+          summary: summarizeReturn(merge.files, merge.updates),
+          people: [...new Set(people)],
+          files: changed,
+        });
+        if (!approved || holder.closed) {
+          stored.dispose();
+          connection.close();
+          return null;
+        }
+        await writeMerged(scope.root, changed);
+      }
+      return await HostSession.assemble(
+        {
+          roomId: kept.roomId,
+          hostToken: kept.hostToken,
+          inviteToken: kept.inviteToken,
+          key: kept.key,
+          roomDoc,
+          connection,
+          stored,
+          scope,
+          keepAlive: true,
+          preloaded: new Map(merge.files.map((file) => [file.fileId, file.doc])),
+        },
+        environment,
+        holder,
+      );
+    } catch (error) {
+      stored.dispose();
+      connection.close();
+      throw error;
+    }
+  }
+
+  private static async connect(
+    environment: SessionEnvironment,
+    roomId: string,
+    key: Uint8Array,
+    hostToken: string,
+    holder: Holder,
+  ): Promise<RoomConnection> {
+    return openRoomConnection(environment, {
+      roomId,
+      key,
+      credential: { kind: 'host', hostToken },
+      onClose: (info) => {
+        holder.closed = true;
+        holder.session?.finish({ reason: sessionEndReason(info.code) });
+      },
+    });
+  }
+
+  private static async assemble(
+    room: HostRoom,
+    environment: SessionEnvironment,
+    holder: Holder,
+  ): Promise<HostSession> {
+    const { connection, roomId, roomDoc } = room;
     const texts = new SharedTexts(environment.bindings);
+    const compactor = new Compactor(room.stored);
+    compactor.track(roomId, roomDoc);
+    const tracker: DocTracker = {
+      added: (fileId, doc) => {
+        compactor.track(fileId, doc);
+        if (compactor.isEnabled) {
+          void compactor.compact(fileId);
+        }
+      },
+      removed: (fileId) => {
+        compactor.untrack(fileId);
+      },
+    };
     let files: HostFiles;
     try {
       connection.registry.register(roomId, roomDoc);
       files = await HostFiles.start({
-        scope: request.scope,
-        rootAliases: [await canonicalRoot(request.scope.root)],
+        scope: room.scope,
+        rootAliases: [await canonicalRoot(room.scope.root)],
         roomId,
         roomDoc,
         connection,
@@ -102,17 +410,26 @@ export class HostSession implements Session {
         log: environment.log,
         autoSave: autoSaveEnabled(),
         confirmRuleChange: (path) => environment.approvals.confirmRuleChange(path),
+        docs: tracker,
+        onSaved: () => {
+          holder.session?.scheduleCheckpoint();
+        },
+        ...(room.preloaded === undefined ? {} : { preloaded: room.preloaded }),
       });
-      if (request.focus !== undefined) {
-        await texts.request(request.focus);
+      if (room.preloaded !== undefined) {
+        await files.openAll(room.preloaded.keys());
+      }
+      if (room.focus !== undefined) {
+        await texts.request(room.focus);
       }
     } catch (error) {
+      compactor.dispose();
+      room.stored.dispose();
       texts.dispose();
       connection.close();
-      await environment.api.deleteRoom(environment.token, roomId).catch(() => undefined);
       throw error;
     }
-    await environment.secrets.store(roomKeySecret(roomId), encodeRoomKey(key));
+    await environment.secrets.store(roomKeySecret(roomId), encodeRoomKey(room.key));
     const presence = new SessionPresence({
       connection,
       roomId,
@@ -121,46 +438,134 @@ export class HostSession implements Session {
       displayName: environment.displayName,
       texts,
     });
-    const created = new HostSession(
-      roomId,
+    const session = new HostSession(
+      room,
+      { files, texts, presence, compactor },
       formatInviteLink({
         serverUrl: environment.serverUrl,
         roomId,
-        inviteToken: room.invite.inviteToken,
-        key,
+        inviteToken: room.inviteToken,
+        key: room.key,
       }),
-      request.scope,
-      files,
-      texts,
-      connection,
-      presence,
       environment,
     );
-    session = created;
+    holder.session = session;
     connection.client.onJoinRequest.on((joinRequest) => {
-      void created.answer(joinRequest.userId, environment.approvals.ask(joinRequest));
+      void session.answer(joinRequest.userId, environment.approvals.ask(joinRequest));
     });
     connection.client.onJoinCancelled.on((userId) => {
       environment.approvals.cancel(userId);
     });
+    if (room.keepAlive) {
+      await session.applyKeepAlive(true);
+    }
     environment.log.info(`Hosting room ${roomId}`);
-    return created;
+    return session;
+  }
+
+  get roomId(): string {
+    return this.room.roomId;
+  }
+
+  get scope(): HostScope {
+    return this.room.scope;
+  }
+
+  get keepAlive(): boolean {
+    return this.keepAliveOn;
+  }
+
+  get settled(): Promise<void> {
+    return this.settling;
   }
 
   roleOf(userId: string): Role | null {
-    return this.connection.client.roleOf(userId);
+    return this.room.connection.client.roleOf(userId);
   }
 
   setRole(userId: string, role: GuestRole): void {
-    this.connection.client.sendControl('role-set', { userId, role });
+    this.room.connection.client.sendControl('role-set', { userId, role });
   }
 
   remove(userId: string): void {
-    this.connection.client.sendControl('remove', { userId });
+    this.room.connection.client.sendControl('remove', { userId });
+  }
+
+  async setKeepAlive(keepAlive: boolean): Promise<void> {
+    if (this.ended || keepAlive === this.keepAliveOn) {
+      return;
+    }
+    const { environment } = this;
+    const accepted = await environment.api.setKeepAlive(environment.token, this.roomId, keepAlive);
+    if (this.isActive()) {
+      await this.applyKeepAlive(accepted);
+    }
+  }
+
+  private isActive(): boolean {
+    return !this.ended;
   }
 
   end(reason: StopReason = 'ended_by_user'): void {
     this.finish({ reason });
+  }
+
+  private async applyKeepAlive(keepAlive: boolean): Promise<void> {
+    this.keepAliveOn = keepAlive;
+    const { roomDoc } = this.room;
+    const meta = readRoomMeta(roomDoc);
+    if (meta !== null && meta.keepAlive !== keepAlive) {
+      writeRoomMeta(roomDoc, { ...meta, keepAlive });
+    }
+    this.compactor.setEnabled(keepAlive);
+    this.onKeepAliveChanged.emit(keepAlive);
+    if (keepAlive) {
+      await this.compactor.compactAll();
+      await this.rememberRoom();
+      await this.checkpoint();
+    } else {
+      await this.forgetRoom();
+    }
+  }
+
+  private scheduleCheckpoint(): void {
+    if (!this.keepAliveOn || this.ended) {
+      return;
+    }
+    if (this.checkpointTimer !== null) {
+      clearTimeout(this.checkpointTimer);
+    }
+    this.checkpointTimer = setTimeout(() => {
+      this.checkpointTimer = null;
+      void this.checkpoint().catch(() => {
+        this.environment.log.warn('Could not save the kept room state.');
+      });
+    }, CHECKPOINT_DELAY_MS);
+  }
+
+  private async checkpoint(): Promise<void> {
+    if (this.keepAliveOn && !this.ended) {
+      await this.environment.leaveStore.write(this.roomId, this.files.leaveState());
+    }
+  }
+
+  private async rememberRoom(): Promise<void> {
+    const { room, environment } = this;
+    await saveKeptRoom(environment.secrets, {
+      serverUrl: environment.serverUrl,
+      roomId: room.roomId,
+      hostToken: room.hostToken,
+      inviteToken: room.inviteToken,
+      key: room.key,
+      root: room.scope.root.toString(),
+      onlyFiles: room.scope.onlyFiles === undefined ? null : [...room.scope.onlyFiles],
+      savedAt: Date.now(),
+    });
+  }
+
+  private async forgetRoom(): Promise<void> {
+    await forgetKeptRoom(this.environment.secrets, this.roomId);
+    await this.environment.leaveStore.clear(this.roomId);
   }
 
   private async answer(
@@ -169,7 +574,7 @@ export class HostSession implements Session {
   ): Promise<void> {
     const answer = await decision;
     if (answer !== null && !this.ended) {
-      this.connection.client.sendControl('join-decision', { userId, ...answer });
+      this.room.connection.client.sendControl('join-decision', { userId, ...answer });
     }
   }
 
@@ -177,20 +582,38 @@ export class HostSession implements Session {
     if (this.ended) {
       return;
     }
+    const keep = this.keepAliveOn && KEEPING_REASONS.has(end.reason);
+    const left = keep ? this.files.leaveState() : [];
     this.ended = true;
-    const { environment } = this;
+    const { environment, roomId } = this;
+    if (this.checkpointTimer !== null) {
+      clearTimeout(this.checkpointTimer);
+      this.checkpointTimer = null;
+    }
     this.stopFollowing();
     this.status.dispose();
+    this.compactor.dispose();
+    this.room.stored.dispose();
     this.presence.dispose();
     this.files.dispose();
     this.texts.dispose();
-    this.connection.close();
-    if (end.reason === 'ended_by_user' || end.reason === 'window_closed') {
-      void environment.api.deleteRoom(environment.token, this.roomId).catch(() => undefined);
+    this.room.connection.close();
+    const tasks: Promise<unknown>[] = [];
+    if (keep) {
+      tasks.push(environment.leaveStore.write(roomId, left), this.rememberRoom());
+    } else {
+      tasks.push(
+        this.forgetRoom(),
+        Promise.resolve(environment.secrets.delete(roomKeySecret(roomId))),
+      );
+      if (DELETING_REASONS.has(end.reason)) {
+        tasks.push(environment.api.deleteRoom(environment.token, roomId));
+      }
     }
-    void environment.secrets.delete(roomKeySecret(this.roomId));
-    environment.log.info(`Stopped hosting room ${this.roomId}: ${end.reason}`);
+    this.settling = Promise.allSettled(tasks).then(() => undefined);
+    environment.log.info(`Stopped hosting room ${roomId}: ${end.reason}`);
     this.onEnded.emit(end);
     this.onEnded.clear();
+    this.onKeepAliveChanged.clear();
   }
 }

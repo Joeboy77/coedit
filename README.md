@@ -25,6 +25,8 @@ Settings are environment variables: `PORT`, `PUBLIC_URL`, `MAX_PARTICIPANTS`, `M
 
 Keep-alive rooms store encrypted state. When `DATABASE_URL` is set to a `postgres://` or `postgresql://` URL, such as a Neon connection string, the relay uses Postgres. Otherwise it uses the SQLite file at `DB_PATH`, built into Node 22. Set `DATABASE_URL` in your platform's secret settings, never in a committed file. The relay only ever stores ciphertext.
 
+To keep a room running while you are away, run `CoEdit: Keep This Room Alive (On/Off)` while hosting, or set `coedit.keepAliveDefault`. Guests keep editing the files they already have open or that the server stored. When you come back, CoEdit offers to resume, shows what changed with per-file diffs, and writes to your disk only after you approve. `CoEdit: End Session` then asks whether to leave the room running or end it and delete what the server stored.
+
 ## Development
 
 Requires Node 22 and pnpm 9.

@@ -65,17 +65,17 @@
       },
       {
         "command": "coedit.shareFolder",
-        "title": "Share Folder…",
+        "title": "Share Folder\u2026",
         "category": "CoEdit"
       },
       {
         "command": "coedit.openSharedFile",
-        "title": "Open Shared File…",
+        "title": "Open Shared File\u2026",
         "category": "CoEdit"
       },
       {
         "command": "coedit.join",
-        "title": "Join Session from Invite Link…",
+        "title": "Join Session from Invite Link\u2026",
         "category": "CoEdit"
       },
       {
@@ -95,7 +95,7 @@
       },
       {
         "command": "coedit.jumpToParticipant",
-        "title": "Jump to Participant…",
+        "title": "Jump to Participant\u2026",
         "category": "CoEdit"
       },
       {
@@ -120,17 +120,27 @@
       },
       {
         "command": "coedit.editProfile",
-        "title": "Edit Profile…",
+        "title": "Edit Profile\u2026",
         "category": "CoEdit"
       },
       {
         "command": "coedit.linkGitHub",
-        "title": "Link GitHub Account (Optional)…",
+        "title": "Link GitHub Account (Optional)\u2026",
         "category": "CoEdit"
       },
       {
         "command": "coedit.unlinkGitHub",
         "title": "Unlink GitHub Account",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.toggleKeepAlive",
+        "title": "Keep This Room Alive (On/Off)",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.resumeKeptRoom",
+        "title": "Resume a Kept Room",
         "category": "CoEdit"
       }
     ],
@@ -183,6 +193,14 @@
         {
           "command": "coedit.removeParticipant",
           "when": "false"
+        },
+        {
+          "command": "coedit.toggleKeepAlive",
+          "when": "coedit.isHost"
+        },
+        {
+          "command": "coedit.resumeKeptRoom",
+          "when": "!coedit.inSession"
         }
       ],
       "explorer/context": [
@@ -260,6 +278,11 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "When you join a session, add the shared files to the Explorer as a workspace folder. VS Code may reload the window to do this, and CoEdit rejoins the session afterwards."
+        },
+        "coedit.keepAliveDefault": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Start new rooms with keep-alive on. A kept room stays open when you leave: guests keep editing, the server stores their encrypted changes, and you review them before anything reaches your disk."
         }
       }
     },

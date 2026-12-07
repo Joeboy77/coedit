@@ -104,6 +104,11 @@ export interface CloseInfo {
   readonly reason: string;
 }
 
+export interface StoredPayload {
+  readonly payload: Uint8Array;
+  readonly from: string;
+}
+
 export class RoomClientError extends Error {
   constructor(
     message: string,
@@ -230,7 +235,7 @@ export class RoomClient {
     });
   }
 
-  openStored(bytes: Uint8Array, docId: string): Uint8Array | null {
+  openStored(bytes: Uint8Array, docId: string): StoredPayload | null {
     const decoded = decodeEnvelope(bytes);
     if (
       !decoded.ok ||
@@ -240,11 +245,12 @@ export class RoomClient {
     ) {
       return null;
     }
-    return openEnvelope(
+    const payload = openEnvelope(
       this.options.key,
       decoded.envelope,
       this.options.maxPayloadBytes ?? MAX_PAYLOAD_BYTES,
     );
+    return payload === null ? null : { payload, from: decoded.envelope.from };
   }
 
   sendControl<T extends Exclude<ClientControlType, 'hello'>>(type: T, body: ControlBody<T>): void {

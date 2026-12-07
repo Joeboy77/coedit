@@ -1,4 +1,5 @@
 import { filePendingStore } from './guest/pendingFiles.js';
+import { fileLeaveStore } from './host/leaveFiles.js';
 import { initCrypto } from '@coedit/protocol';
 import * as vscode from 'vscode';
 import { DocumentBindings } from './binding/documentBindings.js';
@@ -13,6 +14,8 @@ import { connectWebSocket } from './net/webSocketConnector.js';
 import { SessionManager } from './session/sessionManager.js';
 import { NotificationApprovals } from './ui/approvals.js';
 import { registerCommands } from './ui/commands.js';
+import { offerKeptRoom } from './ui/keptRoomFlow.js';
+import { MergePreviews } from './ui/returnReview.js';
 import { inviteFromUri, joinWithInvite, revealSharedFiles } from './ui/joinFlow.js';
 import { registerSidebar } from './ui/sidebar.js';
 import { SessionStatusBar } from './ui/statusBar.js';
@@ -31,6 +34,14 @@ function clientVersionOf(context: vscode.ExtensionContext): string {
   return typeof manifest.version === 'string' ? manifest.version : '0.0.0';
 }
 
+let activeSessions: SessionManager | null = null;
+
+export async function deactivate(): Promise<void> {
+  const sessions = activeSessions;
+  activeSessions = null;
+  await sessions?.shutdown();
+}
+
 export async function activate(context: vscode.ExtensionContext): Promise<CoEditApi> {
   await initCrypto();
   const channel = vscode.window.createOutputChannel(OUTPUT_CHANNEL_NAME, { log: true });
@@ -39,7 +50,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
   const bindings = new DocumentBindings(log);
   const profiles = new ProfileStore(context.globalState);
   const github = new GitHubLink(context.globalState);
-  const notifications = new NotificationApprovals();
+  const previews = new MergePreviews();
+  const notifications = new NotificationApprovals(previews);
   let approvals: ApprovalPrompt = notifications;
   const sessions = new SessionManager({
     clientVersion: clientVersionOf(context),
@@ -51,18 +63,22 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     githubToken: () => github.token(),
     secrets: context.secrets,
     pendingStore: filePendingStore(context.globalStorageUri),
+    leaveStore: fileLeaveStore(context.globalStorageUri),
     approvals: {
       ask: (request) => approvals.ask(request),
       cancel: (userId) => {
         approvals.cancel(userId);
       },
       confirmRuleChange: (path) => approvals.confirmRuleChange(path),
+      reviewReturn: (review) => approvals.reviewReturn(review),
     },
     log,
   });
+  activeSessions = sessions;
   const statusBar = new SessionStatusBar(sessions);
   context.subscriptions.push(
     channel,
+    previews,
     vscode.workspace.registerFileSystemProvider(COEDIT_SCHEME, fileSystem, {
       isCaseSensitive: true,
     }),
@@ -92,7 +108,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     async (session) => {
       if (session !== null) {
         await revealSharedFiles(session);
+        return;
       }
+      await offerKeptRoom(sessions).catch((error: unknown) => {
+        const message = log.clean(error instanceof Error ? error.message : String(error));
+        log.warn(`Could not resume the kept room: ${message}`);
+        void vscode.window.showErrorMessage(`CoEdit could not resume the kept room: ${message}`);
+      });
     },
     (error: unknown) => {
       const message = log.clean(error instanceof Error ? error.message : String(error));

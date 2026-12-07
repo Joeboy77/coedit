@@ -1,3 +1,4 @@
+import type * as vscode from 'vscode';
 import type { ConnectRelaySocket, Emitter, JoinRequest, RelayApi } from '@coedit/core';
 import type { GuestRole, Role } from '@coedit/protocol';
 import type { DocumentBindings } from '../binding/documentBindings.js';
@@ -6,14 +7,25 @@ import type { RedactingLog } from '../log/redactingLog.js';
 import type { SessionPresence } from '../presence/sessionPresence.js';
 import type { SharedTexts } from '../files/sharedTexts.js';
 import type { PendingStore } from '../guest/offlineEdits.js';
+import type { LeaveStore } from '../host/leaveFiles.js';
+import type { MergedFile, ReturnSummary } from '../host/returnMerge.js';
 import type { ConnectionStatus } from './connectionStatus.js';
 
 export type SessionRole = 'host' | 'guest';
 
 export type SessionEndReason =
-  'ended_by_user' | 'window_closed' | 'host_left' | 'connection_lost' | 'removed' | 'room_ended';
+  | 'ended_by_user'
+  | 'window_closed'
+  | 'stepped_away'
+  | 'host_left'
+  | 'connection_lost'
+  | 'removed'
+  | 'room_ended';
 
-export type StopReason = Extract<SessionEndReason, 'ended_by_user' | 'window_closed'>;
+export type StopReason = Extract<
+  SessionEndReason,
+  'ended_by_user' | 'window_closed' | 'stepped_away'
+>;
 
 export interface SessionEnd {
   readonly reason: SessionEndReason;
@@ -39,6 +51,14 @@ export interface ApprovalPrompt {
   ask(request: JoinRequest): Promise<JoinDecision | null>;
   cancel(userId: string): void;
   confirmRuleChange(path: string): Promise<boolean>;
+  reviewReturn(review: ReturnReview): Promise<boolean>;
+}
+
+export interface ReturnReview {
+  readonly root: vscode.Uri;
+  readonly summary: ReturnSummary;
+  readonly people: readonly string[];
+  readonly files: readonly MergedFile[];
 }
 
 export interface SessionEnvironment {
@@ -52,6 +72,7 @@ export interface SessionEnvironment {
   readonly connect: ConnectRelaySocket;
   readonly refreshToken: () => Promise<string>;
   readonly pendingStore: PendingStore;
+  readonly leaveStore: LeaveStore;
   readonly bindings: DocumentBindings;
   readonly secrets: SecretStore;
   readonly approvals: ApprovalPrompt;

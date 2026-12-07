@@ -1,6 +1,4 @@
 import type { KeepAliveStore } from './keepAliveStore.js';
-import { openPostgresStore } from './postgresStore.js';
-import { openSqliteStore } from './sqliteStore.js';
 
 export interface StoreLocation {
   readonly databaseUrl?: string;
@@ -9,7 +7,9 @@ export interface StoreLocation {
 
 export async function openKeepAliveStore(location: StoreLocation): Promise<KeepAliveStore> {
   if (location.databaseUrl !== undefined) {
+    const { openPostgresStore } = await import('./postgresStore.js');
     return openPostgresStore(location.databaseUrl);
   }
+  const { openSqliteStore } = await import('./sqliteStore.js');
   return openSqliteStore(location.dbPath);
 }

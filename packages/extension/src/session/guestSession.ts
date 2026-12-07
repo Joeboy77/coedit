@@ -1,4 +1,12 @@
-import { Emitter, readRoomMeta, RoomClientError, type RoomMeta } from '@coedit/core';
+import {
+  Compactor,
+  Emitter,
+  readRoomMeta,
+  ROOM_MAPS,
+  RoomClientError,
+  StoredDocs,
+  type RoomMeta,
+} from '@coedit/core';
 import { canEdit, encodeRoomKey, initCrypto, type Role } from '@coedit/protocol';
 import * as vscode from 'vscode';
 import * as Y from 'yjs';
@@ -24,6 +32,16 @@ export class JoinError extends Error {
   }
 }
 
+interface KeptParts {
+  readonly roomDoc: Y.Doc;
+  readonly stored: StoredDocs;
+  readonly compactor: Compactor;
+}
+
+function isKept(roomDoc: Y.Doc): boolean {
+  return readRoomMeta(roomDoc)?.keepAlive === true;
+}
+
 export interface JoinCallbacks {
   readonly onWaitingForHost?: () => void;
 }
@@ -34,6 +52,7 @@ export class GuestSession implements Session {
   readonly onRoleChanged = new Emitter<Role>();
   readonly status = new ConnectionStatus();
   private readonly stopFollowing: () => void;
+  private readonly stopWatchingMeta: () => void;
   private ended = false;
 
   private constructor(
@@ -46,8 +65,17 @@ export class GuestSession implements Session {
     readonly presence: SessionPresence,
     private readonly environment: SessionEnvironment,
     private readonly offline: OfflineEdits,
+    private readonly kept: KeptParts,
   ) {
     this.stopFollowing = this.status.follow(connection.client);
+    const metaMap = kept.roomDoc.getMap<unknown>(ROOM_MAPS.meta);
+    const onMeta = (): void => {
+      this.refreshLink();
+    };
+    metaMap.observe(onMeta);
+    this.stopWatchingMeta = () => {
+      metaMap.unobserve(onMeta);
+    };
     const client = connection.client;
     const refresh = (): void => {
       this.refreshLink();
@@ -97,14 +125,21 @@ export class GuestSession implements Session {
     }
     const texts = new SharedTexts(environment.bindings);
     const offline = new OfflineEdits(environment.pendingStore, invite.roomId);
+    const stored = new StoredDocs(connection.client);
+    const compactor = new Compactor(stored);
     let files: GuestFiles | null = null;
     let mount: Mount | null = null;
     try {
       await environment.secrets.store(roomKeySecret(invite.roomId), encodeRoomKey(invite.key));
       const roomDoc = new Y.Doc({ guid: invite.roomId });
       connection.registry.register(invite.roomId, roomDoc);
+      const synced = connection.registry.whenSynced(invite.roomId);
+      const keptRoom = stored.load(invite.roomId, roomDoc).then(
+        async (state) => (state.available && isKept(roomDoc) ? undefined : synced),
+        async () => synced,
+      );
       await withTimeout(
-        connection.registry.whenSynced(invite.roomId),
+        Promise.race([synced, keptRoom]),
         HOST_ANSWER_TIMEOUT_MS,
         'The host of this session is not online.',
       );
@@ -120,6 +155,19 @@ export class GuestSession implements Session {
         texts,
         offline,
         uriOf: (path) => CoEditFileSystemProvider.uriFor(invite.roomId, path),
+        keptRoom: {
+          stored,
+          isKept: () => isKept(roomDoc),
+          isHostPresent: () => connection.client.participants.has(meta.hostUserId),
+        },
+        docs: {
+          added: (fileId, doc) => {
+            compactor.track(fileId, doc);
+          },
+          removed: (fileId) => {
+            compactor.untrack(fileId);
+          },
+        },
       });
       const ownRole = connection.client.role ?? 'viewer';
       mount = fileSystem.mount(invite.roomId, files, !canEdit(ownRole));
@@ -141,13 +189,17 @@ export class GuestSession implements Session {
         presence,
         environment,
         offline,
+        { roomDoc, stored, compactor },
       );
       session = created;
+      created.refreshLink();
       environment.log.info(`Joined room ${invite.roomId} as ${ownRole}`);
       return created;
     } catch (error) {
       mount?.dispose();
       files?.dispose();
+      compactor.dispose();
+      stored.dispose();
       offline.dispose();
       texts.dispose();
       connection.close();
@@ -182,6 +234,10 @@ export class GuestSession implements Session {
     return this.status.isHostAway;
   }
 
+  get isKeptRoom(): boolean {
+    return isKept(this.kept.roomDoc);
+  }
+
   roleOf(userId: string): Role | null {
     return this.connection.client.roleOf(userId);
   }
@@ -199,13 +255,21 @@ export class GuestSession implements Session {
     const wasAway = this.status.isHostAway;
     this.status.setHostAway(away);
     const role = client.role ?? 'viewer';
-    this.mount.setReadOnly(away || !canEdit(role));
+    const kept = this.isKeptRoom;
+    this.mount.setReadOnly((away && !kept) || !canEdit(role));
+    this.kept.compactor.setEnabled(kept && canEdit(role));
     if (away && !wasAway) {
       void vscode.window.showWarningMessage(
-        `${this.hostName} lost their connection. Files are read-only until they come back.`,
+        kept
+          ? `${this.hostName} is away. Keep editing: your changes are saved encrypted on the server until they come back. Creating, renaming and deleting files waits for them.`
+          : `${this.hostName} lost their connection. Files are read-only until they come back.`,
       );
     } else if (!away && wasAway) {
-      void vscode.window.showInformationMessage(`${this.hostName} is back. You can edit again.`);
+      void vscode.window.showInformationMessage(
+        kept
+          ? `${this.hostName} is back and is reviewing the changes made while they were away.`
+          : `${this.hostName} is back. You can edit again.`,
+      );
     }
   }
 
@@ -215,6 +279,9 @@ export class GuestSession implements Session {
     }
     this.ended = true;
     this.stopFollowing();
+    this.stopWatchingMeta();
+    this.kept.compactor.dispose();
+    this.kept.stored.dispose();
     this.status.dispose();
     this.presence.dispose();
     this.offline.dispose();

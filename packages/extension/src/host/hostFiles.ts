@@ -27,6 +27,7 @@ import { replaceText } from '../binding/replaceText.js';
 import type { SharedTexts } from '../files/sharedTexts.js';
 import type { Logger } from '../log/redactingLog.js';
 import type { RoomConnection } from '../session/roomConnection.js';
+import type { LeftFile } from './returnMerge.js';
 import { isSamePath, pathBelow } from './rootPaths.js';
 import {
   directoryEntry,
@@ -61,6 +62,14 @@ export interface HostFilesOptions {
   readonly autoSave: boolean;
   readonly autoSaveDelayMs?: number;
   readonly rootAliases?: readonly vscode.Uri[];
+  readonly preloaded?: ReadonlyMap<string, Y.Doc>;
+  readonly docs?: DocTracker;
+  readonly onSaved?: () => void;
+}
+
+export interface DocTracker {
+  added(fileId: string, doc: Y.Doc): void;
+  removed(fileId: string): void;
 }
 
 interface LoadedFile {
@@ -70,6 +79,7 @@ interface LoadedFile {
   readonly text: Y.Text;
   readonly stopObserving: () => void;
   saveTimer: ReturnType<typeof setTimeout> | null;
+  disk: string;
 }
 
 export function isRuleFile(path: string): boolean {
@@ -202,6 +212,21 @@ export class HostFiles implements vscode.Disposable {
     return loading;
   }
 
+  async openAll(fileIds: Iterable<string>): Promise<void> {
+    await Promise.all([...fileIds].map((fileId) => this.open(fileId)));
+  }
+
+  leaveState(): LeftFile[] {
+    const files: LeftFile[] = [];
+    for (const [fileId, file] of this.loaded) {
+      const path = this.entryOf(fileId)?.path;
+      if (path !== undefined) {
+        files.push({ fileId, path, state: Y.encodeStateAsUpdate(file.doc), disk: file.disk });
+      }
+    }
+    return files;
+  }
+
   async save(fileId: string): Promise<void> {
     const file = this.loaded.get(fileId);
     if (file === undefined) {
@@ -217,10 +242,19 @@ export class HostFiles implements vscode.Disposable {
     );
     if (document !== undefined) {
       await this.options.texts.whenIdle(file.uri);
-      await document.save();
+      if (await document.save()) {
+        this.savedDisk(file, document.getText());
+      }
       return;
     }
-    await vscode.workspace.fs.writeFile(file.uri, encoder.encode(file.text.toJSON()));
+    const content = file.text.toJSON();
+    await vscode.workspace.fs.writeFile(file.uri, encoder.encode(content));
+    this.savedDisk(file, content);
+  }
+
+  private savedDisk(file: LoadedFile, content: string): void {
+    file.disk = content;
+    this.options.onSaved?.();
   }
 
   async rescan(): Promise<void> {
@@ -483,9 +517,14 @@ export class HostFiles implements vscode.Disposable {
     if (this.disposed || this.loaded.has(fileId)) {
       return;
     }
-    const doc = new Y.Doc({ guid: fileId });
+    const preloaded = this.options.preloaded?.get(fileId);
+    const doc = preloaded ?? new Y.Doc({ guid: fileId });
     const text = doc.getText('content');
-    text.insert(0, content);
+    if (preloaded === undefined) {
+      text.insert(0, content);
+    } else {
+      replaceText(text, content, LOCAL_ORIGIN);
+    }
     const observer = (_event: Y.YTextEvent, transaction: Y.Transaction): void => {
       if (transaction.origin === REMOTE_ORIGIN) {
         const current = this.entryOf(fileId)?.path;
@@ -503,6 +542,7 @@ export class HostFiles implements vscode.Disposable {
       doc,
       text,
       saveTimer: null,
+      disk: content,
       stopObserving: () => {
         text.unobserve(observer);
       },
@@ -510,6 +550,7 @@ export class HostFiles implements vscode.Disposable {
     this.loaded.set(fileId, file);
     this.options.connection.registry.register(fileId, doc);
     this.options.texts.add(fileId, uri, text);
+    this.options.docs?.added(fileId, doc);
   }
 
   private scheduleSave(fileId: string): void {
@@ -540,6 +581,7 @@ export class HostFiles implements vscode.Disposable {
     this.options.texts.remove(fileId);
     this.options.connection.registry.unregister(fileId);
     this.loaded.delete(fileId);
+    this.options.docs?.removed(fileId);
   }
 
   private reconcile(entries: ReadonlyMap<string, ManifestEntry>): void {
@@ -802,19 +844,23 @@ export class HostFiles implements vscode.Disposable {
     if (file === undefined) {
       return;
     }
-    const key = file.uri.toString();
-    const open = vscode.workspace.textDocuments.some(
-      (document) => document.uri.toString() === key && !document.isClosed,
-    );
-    if (open) {
-      return;
-    }
     const bytes = await vscode.workspace.fs.readFile(file.uri).then(
       (value) => value,
       () => null,
     );
-    if (bytes !== null && this.isActive()) {
-      replaceText(file.text, decoder.decode(bytes), LOCAL_ORIGIN);
+    if (bytes === null || !this.isActive()) {
+      return;
+    }
+    const content = decoder.decode(bytes);
+    const key = file.uri.toString();
+    const open = vscode.workspace.textDocuments.some(
+      (document) => document.uri.toString() === key && !document.isClosed,
+    );
+    if (!open) {
+      replaceText(file.text, content, LOCAL_ORIGIN);
+    }
+    if (file.disk !== content) {
+      this.savedDisk(file, content);
     }
   }
 }

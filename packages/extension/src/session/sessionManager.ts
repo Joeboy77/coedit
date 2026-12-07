@@ -8,6 +8,9 @@ import type { RedactingLog } from '../log/redactingLog.js';
 import { relayUrl } from '../net/webSocketConnector.js';
 import type { RelaySessions } from '../net/relaySessions.js';
 import type { PendingStore } from '../guest/offlineEdits.js';
+import { forgetKeptRoom, loadKeptRooms, type KeptRoom } from '../host/keptRooms.js';
+import type { LeaveStore } from '../host/leaveFiles.js';
+import { roomKeySecret } from '../identity/deviceKeys.js';
 import { clearRestore, loadRestore, saveRestore } from '../guest/restore.js';
 import {
   addRoomFolder,
@@ -19,7 +22,13 @@ import {
 import { GuestSession, type JoinCallbacks } from './guestSession.js';
 import { HostSession, type ShareRequest } from './hostSession.js';
 import type { Invite } from './inviteLink.js';
-import type { ApprovalPrompt, Session, SessionEnd, SessionEnvironment } from './session.js';
+import type {
+  ApprovalPrompt,
+  Session,
+  SessionEnd,
+  SessionEnvironment,
+  StopReason,
+} from './session.js';
 
 export const CONTEXT_KEYS = {
   inSession: 'coedit.inSession',
@@ -36,6 +45,7 @@ export interface SessionManagerOptions {
   readonly githubToken: () => Promise<string | undefined>;
   readonly secrets: SecretStore;
   readonly pendingStore: PendingStore;
+  readonly leaveStore: LeaveStore;
   readonly approvals: ApprovalPrompt;
   readonly log: RedactingLog;
 }
@@ -43,11 +53,19 @@ export interface SessionManagerOptions {
 const endMessages: Record<SessionEnd['reason'], string | null> = {
   ended_by_user: null,
   window_closed: null,
+  stepped_away: null,
   host_left: 'The host did not come back, so the CoEdit session ended.',
   connection_lost: 'The connection to the CoEdit relay was lost.',
   removed: 'The host removed you from the CoEdit session.',
   room_ended: 'The CoEdit session has ended.',
 };
+
+class ResumeCancelled extends Error {
+  constructor() {
+    super('The host cancelled resuming the room.');
+    this.name = 'ResumeCancelled';
+  }
+}
 
 export class SessionManager implements vscode.Disposable {
   readonly onDidChange = new Emitter<Session | null>();
@@ -99,8 +117,51 @@ export class SessionManager implements vscode.Disposable {
     }
   }
 
-  end(): void {
-    this.session?.end('ended_by_user');
+  async resumeHost(kept: KeptRoom): Promise<HostSession | null> {
+    let resumed: HostSession | null = null;
+    try {
+      await this.begin(async () => {
+        resumed = await HostSession.resume(kept, await this.environment(kept.serverUrl));
+        if (resumed === null) {
+          throw new ResumeCancelled();
+        }
+        return resumed;
+      });
+    } catch (error) {
+      if (error instanceof ResumeCancelled) {
+        return null;
+      }
+      throw error;
+    }
+    return resumed;
+  }
+
+  async keptRooms(): Promise<KeptRoom[]> {
+    return loadKeptRooms(this.options.secrets, Date.now());
+  }
+
+  async endKeptRoom(kept: KeptRoom): Promise<void> {
+    const environment = await this.environment(kept.serverUrl);
+    await environment.api.deleteRoom(environment.token, kept.roomId).catch(() => undefined);
+    await this.forgetKept(kept.roomId);
+  }
+
+  async forgetKept(roomId: string): Promise<void> {
+    await forgetKeptRoom(this.options.secrets, roomId);
+    await this.options.leaveStore.clear(roomId);
+    await this.options.secrets.delete(roomKeySecret(roomId));
+  }
+
+  end(reason: StopReason = 'ended_by_user'): void {
+    this.session?.end(reason);
+  }
+
+  async shutdown(): Promise<void> {
+    const session = this.session;
+    session?.end('window_closed');
+    if (session instanceof HostSession) {
+      await session.settled;
+    }
   }
 
   dispose(): void {
@@ -147,6 +208,7 @@ export class SessionManager implements vscode.Disposable {
     return {
       refreshToken,
       pendingStore: this.options.pendingStore,
+      leaveStore: this.options.leaveStore,
       serverUrl,
       relayUrl: url,
       userId: session.userId,

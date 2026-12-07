@@ -27,6 +27,7 @@ export const FS_MESSAGES = {
   invalidPath: 'This name cannot be used in a shared folder.',
   tooLarge: 'This file is too large to share.',
   unavailable: 'The host did not answer. Try again in a moment.',
+  hostAway: 'The host is away. This needs their computer, so try again when they are back.',
 } as const;
 
 export interface Mount {
@@ -82,6 +83,8 @@ function failure(error: unknown, uri: vscode.Uri): vscode.FileSystemError {
       return vscode.FileSystemError.NoPermissions(FS_MESSAGES.tooLarge);
     case 'timeout':
       return vscode.FileSystemError.Unavailable(FS_MESSAGES.unavailable);
+    case 'host_away':
+      return vscode.FileSystemError.Unavailable(FS_MESSAGES.hostAway);
     case 'failed':
       return vscode.FileSystemError.Unavailable(uri);
   }

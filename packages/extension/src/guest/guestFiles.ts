@@ -12,6 +12,7 @@ import {
   type FsOperation,
   type ManifestEntry,
   type ReceivedMessage,
+  type StoredDocs,
   type Unsubscribe,
 } from '@coedit/core';
 import { randomId } from '@coedit/protocol';
@@ -19,6 +20,7 @@ import type * as vscode from 'vscode';
 import * as Y from 'yjs';
 import type { SharedTexts } from '../files/sharedTexts.js';
 import { isRoomUri } from '../fs/coeditFileSystemProvider.js';
+import type { DocTracker } from '../host/hostFiles.js';
 import type { RoomConnection } from '../session/roomConnection.js';
 import { withTimeout } from '../session/timeout.js';
 import type { OfflineEdits } from './offlineEdits.js';
@@ -44,10 +46,18 @@ export interface GuestFilesOptions {
   readonly uriOf: (path: string) => vscode.Uri;
   readonly requestTimeoutMs?: number;
   readonly offline?: OfflineEdits;
+  readonly keptRoom?: KeptRoomAccess;
+  readonly docs?: DocTracker;
+}
+
+export interface KeptRoomAccess {
+  readonly stored: Pick<StoredDocs, 'load'>;
+  isKept(): boolean;
+  isHostPresent(): boolean;
 }
 
 export class GuestFileError extends Error {
-  constructor(readonly code: FileError | 'timeout') {
+  constructor(readonly code: FileError | 'timeout' | 'host_away') {
     super(code);
     this.name = 'GuestFileError';
   }
@@ -77,6 +87,7 @@ export class GuestFiles {
   private byPath = new Map<string, SharedEntry>();
   private readonly docs = new Map<string, Y.Doc>();
   private readonly opening = new Map<string, Promise<Y.Text>>();
+  private readonly fromStore = new Set<string>();
   private readonly requests = new Map<string, PendingRequest>();
   private readonly unsubscribes: Unsubscribe[] = [];
   private disposed = false;
@@ -145,7 +156,10 @@ export class GuestFiles {
 
   async openText(fileId: string): Promise<Y.Text> {
     const loaded = this.loadedText(fileId);
-    if (loaded !== null && this.options.connection.registry.isSynced(fileId)) {
+    if (
+      loaded !== null &&
+      (this.options.connection.registry.isSynced(fileId) || this.fromStore.has(fileId))
+    ) {
       return loaded;
     }
     const pending = this.opening.get(fileId);
@@ -160,6 +174,7 @@ export class GuestFiles {
   }
 
   async readBlob(fileId: string): Promise<Uint8Array> {
+    this.requireHost();
     const requestId = randomId();
     this.send('blob-read', { requestId, fileId });
     const result = await this.await(requestId, 'blob-data');
@@ -170,6 +185,7 @@ export class GuestFiles {
   }
 
   async apply(operation: FsOperation): Promise<void> {
+    this.requireHost();
     const requestId = randomId();
     this.send('fs-op', { requestId, operation });
     const result = await this.await(requestId, 'fs-result');
@@ -201,6 +217,29 @@ export class GuestFiles {
     this.onDidChangePaths.clear();
   }
 
+  private hostAway(): boolean {
+    const kept = this.options.keptRoom;
+    return kept !== undefined && kept.isKept() && !kept.isHostPresent();
+  }
+
+  private requireHost(): void {
+    if (this.hostAway()) {
+      throw new GuestFileError('host_away');
+    }
+  }
+
+  private async loadStored(fileId: string, doc: Y.Doc): Promise<boolean> {
+    const kept = this.options.keptRoom;
+    if (!kept?.isKept()) {
+      return false;
+    }
+    const state = await kept.stored.load(fileId, doc);
+    if (state.available) {
+      this.fromStore.add(fileId);
+    }
+    return state.available;
+  }
+
   private byId(fileId: string): SharedEntry | null {
     for (const shared of this.byPath.values()) {
       if (shared.fileId === fileId) {
@@ -226,13 +265,22 @@ export class GuestFiles {
       await this.options.offline?.restore(fileId, doc);
       registry.register(fileId, doc);
       this.options.offline?.track(fileId, doc);
+      this.options.docs?.added(fileId, doc);
     }
-    this.send('doc-open', { fileId });
-    await withTimeout(
-      registry.whenSynced(fileId),
-      this.options.requestTimeoutMs ?? GUEST_REQUEST_TIMEOUT_MS,
-      'The host did not send this file.',
-    );
+    if (this.hostAway()) {
+      const available = await this.loadStored(fileId, doc).catch(() => false);
+      if (!available) {
+        throw new GuestFileError('host_away');
+      }
+    } else {
+      this.send('doc-open', { fileId });
+      void this.loadStored(fileId, doc).catch(() => false);
+      await withTimeout(
+        registry.whenSynced(fileId),
+        this.options.requestTimeoutMs ?? GUEST_REQUEST_TIMEOUT_MS,
+        'The host did not send this file.',
+      );
+    }
     const text = doc.getText('content');
     const current = this.byId(fileId);
     if (this.disposed || current === null) {
@@ -245,6 +293,8 @@ export class GuestFiles {
   }
 
   private forget(fileId: string): void {
+    this.fromStore.delete(fileId);
+    this.options.docs?.removed(fileId);
     this.options.offline?.untrack(fileId);
     this.options.texts.remove(fileId);
     if (this.docs.delete(fileId)) {

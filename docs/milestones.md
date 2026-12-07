@@ -180,3 +180,35 @@
 
 - Round-trip times are shown only to their owner.
 - A guest who reloads during an outage gets their pending edits back only if the session is restored. If the session has ended, the stored edits are deleted.
+
+## M6. Keep-alive rooms (2026-12-07)
+
+**What works**
+
+- The host can keep a room alive with `CoEdit: Keep This Room Alive (On/Off)` or the `coedit.keepAliveDefault` setting. The relay then stores the encrypted edits it already routes, in Postgres when `DATABASE_URL` is set and in SQLite otherwise. It cannot read them.
+- When the host leaves a kept room, guests keep editing. Files they have open stay editable, and files the server stored open from the store. Creating, renaming or deleting files waits for the host, with a clear message. New guests wait for the host too.
+- When the host opens the folder again, CoEdit offers to resume. It rebuilds every file from the stored history, adds anything the host changed on disk in the meantime, and shows a summary such as "Kofi and Ama made 37 changes in 5 files while you were away", with per-file diffs. Nothing reaches the disk until the host applies it. Cancel leaves the room running and the disk untouched.
+- Ending a kept room deletes everything the server stored. Rooms nobody touches for 30 days are deleted automatically. Each room is capped at 256 MB, and clients compact the history as they go.
+
+**How to see it**
+
+1. Run `pnpm build`, then `pnpm --filter @coedit/server dev` with `DB_PATH` set, or with `DATABASE_URL` pointing at Postgres.
+2. Share a folder from one Extension Development Host, run `CoEdit: Keep This Room Alive (On/Off)`, and join from a second window.
+3. In the host window run `CoEdit: End Session` and choose Leave It Running. Keep typing in the guest window.
+4. Change one of the shared files on the host's disk, for example with `git pull`.
+5. Reopen the folder in the host window and choose Resume Hosting. Review the changes, apply them, and check that the guest's edits and your own are both on disk.
+
+**Evidence**
+
+| Check | Result |
+|---|---|
+| Unit, property and fuzz tests | 613 passing. They cover both storage backends, compaction ordering, quotas, retention, restarts, chunked reads, the stored-document client, the Yjs return merge, kept-room records and the review text |
+| Keep-alive storage on Postgres | The storage contract passes against Postgres 16 in CI and locally |
+| Headless keep-alive | Two guests make 3,600 edits over a simulated hour with compaction while the host is away. The host rebuilds from the store and every copy matches, with no duplicated text |
+| Integration tests in VS Code 1.149 | 25 passing. A guest keeps editing while the VS Code host is away. The host changes the same file on disk, resumes, approves, and both sets of changes are on disk and with the guest. Cancelling changes nothing. A VS Code guest edits and opens stored files while the host is away. No stored envelope decrypts to protected content |
+
+**Known limits**
+
+- Guests cannot create, rename or delete files while the host is away, because only the host's computer has the disk.
+- A file the host never opened during the session has no stored copy, so guests cannot open it while the host is away.
+- If the host's editor holds unsaved text from before they left, that text counts as the host's version during the merge.

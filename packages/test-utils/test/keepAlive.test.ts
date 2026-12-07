@@ -20,14 +20,16 @@ interface KeptRoom {
   readonly guest: HeadlessClient;
 }
 
-async function startKeptRoom(initialText: string): Promise<KeptRoom> {
+async function startKeptRoom(
+  initialText: string,
+  guests = 1,
+): Promise<KeptRoom & { readonly guests: HeadlessClient[] }> {
   await initCrypto();
   const scheduler = new ManualScheduler();
   const network = new InMemoryNetwork({ scheduler, keepAlive: true });
   const random = seededRandom(7);
   const key = generateRoomKey();
   const hostIdentity = network.signIn('Host');
-  const guestIdentity = network.signIn('Guest');
   const created = network.createRoom(hostIdentity);
   const host = await HeadlessClient.join(network, {
     roomId: created.roomId,
@@ -39,16 +41,34 @@ async function startKeptRoom(initialText: string): Promise<KeptRoom> {
     random,
   });
   host.addDoc(DOC).getText('content').insert(0, initialText);
-  const guest = await HeadlessClient.join(network, {
-    roomId: created.roomId,
-    identity: guestIdentity,
-    credential: { kind: 'invite', inviteToken: created.invite.inviteToken },
-    key,
+  const joined: HeadlessClient[] = [];
+  for (let index = 0; index < guests; index += 1) {
+    const guest = await HeadlessClient.join(network, {
+      roomId: created.roomId,
+      identity: network.signIn(`Guest ${String(index)}`),
+      credential: { kind: 'invite', inviteToken: created.invite.inviteToken },
+      key,
+      scheduler,
+      random,
+    });
+    guest.addDoc(DOC);
+    joined.push(guest);
+  }
+  const [guest] = joined;
+  if (guest === undefined) {
+    throw new Error('A kept room needs a guest.');
+  }
+  const room = {
+    network,
     scheduler,
     random,
-  });
-  guest.addDoc(DOC);
-  const room = { network, scheduler, random, key, created, hostIdentity, host, guest };
+    key,
+    created,
+    hostIdentity,
+    host,
+    guest,
+    guests: joined,
+  };
   await pump(room);
   return room;
 }
@@ -134,6 +154,43 @@ describe('keep-alive rooms', () => {
 
     expect(host.text(DOC)).toBe('xyzabcdef');
     expect(room.guest.text(DOC)).toBe('xyzabcdef');
+  });
+
+  it('converges after an hour of guest editing with compaction while the host is away', async () => {
+    const room = await startKeptRoom('start\n', 2);
+    await room.network.keepRoomAlive(room.created.roomId);
+    room.host.close();
+    await pump(room);
+    const minutes = 60;
+    const editsPerMinute = 30;
+    for (let minute = 0; minute < minutes; minute += 1) {
+      for (let edit = 0; edit < editsPerMinute; edit += 1) {
+        for (const [index, guest] of room.guests.entries()) {
+          const length = guest.text(DOC).length;
+          const at = Math.floor(room.random() * (length + 1));
+          const remove = room.random() < 0.2 ? Math.min(3, length - at) : 0;
+          guest.edit(DOC, at, remove, `${String(index)}${String(minute)}.`);
+        }
+      }
+      await pump(room, room.guests);
+      if (minute % 10 === 9) {
+        const [guest] = room.guests;
+        const doc = guest?.docs.get(DOC);
+        if (guest === undefined || doc === undefined) {
+          throw new Error('The guest has no document.');
+        }
+        expect(await settled(room, guest.stored.compact(DOC, doc))).toBe(true);
+      }
+    }
+    const texts = room.guests.map((guest) => guest.text(DOC));
+    expect(new Set(texts).size).toBe(1);
+
+    const { host } = await rejoinHost(room);
+    await pump(room, [host, ...room.guests]);
+    expect(host.text(DOC)).toBe(texts[0]);
+    for (const guest of room.guests) {
+      expect(guest.text(DOC)).toBe(texts[0]);
+    }
   });
 
   it('reports nothing stored for a room that was never kept', async () => {
