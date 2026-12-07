@@ -327,10 +327,10 @@ Gate
 **PRD:** RN-1 to RN-4, PM-2, SC-7, SC-8.
 
 Tasks
-- [ ] Run definitions from package.json scripts, tasks, launch configurations and settings. Host-only editing.
-- [ ] Separate run permission, host confirmation, and the plain-language warning.
-- [ ] Spawn on the host and stream output to a read-only Pseudoterminal for guests.
-- [ ] Redactor with chunk-boundary handling.
+- [x] Run definitions from package.json scripts, tasks, launch configurations and settings. Host-only editing.
+- [x] Separate run permission, host confirmation, and the plain-language warning.
+- [x] Spawn on the host and stream output to a read-only Pseudoterminal for guests.
+- [x] Redactor with chunk-boundary handling.
 
 Tests
 - Redactor with secrets split across chunks and across streams.
@@ -431,7 +431,7 @@ Gate
 | M5 Resilience | Complete on 2026-12-07 | v0.1.0 |
 | M6 Keep-alive rooms | Complete on 2026-12-07. Store messages added to protocol v1 with owner approval | |
 | M7 Git co-author credit | Complete on 2026-12-07. Room document `users` map added to protocol v1 with owner approval | |
-| M8 Run commands and masking | Not started | |
+| M8 Run commands and masking | Complete on 2026-12-07. Run messages added to protocol v1 and run permission enforced by the host, both with owner approval | |
 | M9 Per-user undo | Not started | |
 | M10 Follow, comments, scope, expiry | Not started | v0.5.0 |
 | M11 History replay | Not started | |

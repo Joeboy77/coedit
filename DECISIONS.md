@@ -352,3 +352,44 @@ Each entry records the date, the decision, the reason and the alternatives consi
 
 - **Decision:** When HEAD moves to a commit whose parents include the previous HEAD, CoEdit clears the files that were staged and the files that commit changed. Checkouts, resets and rebases clear nothing.
 - **Reason:** A checkout keeps uncommitted work, and its credit has to stay with it.
+
+## 2026-12-07. Run messages are part of protocol v1 (owner)
+
+- **Decision:** `run-start`, `run-stop`, `run-output` and `run-state` are encrypted v1 messages. Guests send only a command id. The commands themselves, who may run them and their state live in the room document's `run` and `runners` maps.
+- **Reason:** The owner chose to add them to v1 rather than wait for v2, since M8 needs them and no client is released yet.
+
+## 2026-12-07. Run permission is enforced by the host (owner)
+
+- **Decision:** The host keeps who may run commands in memory and mirrors it to the `runners` map for display. Permission is off by default, separate from the editor role, and granted only after a plain warning that someone who can edit and run code could print secrets. The first run of each command by each guest needs the host's answer: Allow, Always Allow This Session, or Deny. Grants last for the session.
+- **Reason:** The owner chose host enforcement over a relay-side flag. The relay cannot read the commands and should not decide what runs on the host's computer.
+- **Alternatives:** A `canRun` flag in `join-decision` and `role-set`, as the build spec sketches.
+
+## 2026-12-07. Masks name the secret
+
+- **Decision:** A masked value reads `••••[KEY_NAME]`, using the variable name from a dotenv file, the key from a JSON file, or the file name for keys and bare tokens. Matches of `coedit.redactPatterns` read `••••`. Values shorter than six characters are not masked, matching the log redactor.
+- **Reason:** Build spec 8.5. The name tells people which setting leaked without showing it.
+
+## 2026-12-07. Secrets come from protected secret files and the host's environment
+
+- **Decision:** Before each run, the host reads protected dotenv files, key files, credential-like JSON files and `.npmrc`, `.pypirc`, `.netrc`, `.yarnrc.yml` and `.dockercfg`, plus any protected file up to 256 KiB that holds a PEM block. It adds the host's own environment value for every name a dotenv file defines. The URL-encoded form of each value is masked too. Bare tokens count only when they are at least 16 characters and mix letters and digits, so URLs are not masked.
+- **Reason:** A dotenv file often holds a placeholder that the real environment overrides, and apps print URLs with encoded secrets in them.
+
+## 2026-12-07. A pause shows output except what could still become a secret
+
+- **Decision:** Each stream holds back the last (longest secret − 1) characters until more output arrives. When a stream has been quiet for 50 ms, everything is shown except a trailing fragment that is the start of a longer secret, which waits for more output or the end of the run. With `coedit.redactPatterns` set, a stream also holds a partial line until the line ends or the stream goes quiet, so a pattern split over a pause can still slip through. A run's output is capped at 512 KiB per second, with a notice when some is skipped.
+- **Reason:** Holding everything until the next chunk would hide prompts and the last line of a dev server, and flushing everything on a pause leaked the first half of a secret printed in two writes. A property test checks that any split and any pauses give exactly the one-shot mask.
+
+## 2026-12-07. Commands come from the shared folder only
+
+- **Decision:** Package scripts run with the package manager named by the lockfile. Shell and process tasks and node launch configurations are read only when the shared folder is a workspace folder, so `${workspaceFolder}` means the shared folder. A definition that needs another variable, or a working directory outside the shared folder, is left out. Settings come first, then scripts, tasks and launch configurations, up to 200.
+- **Reason:** Build spec 8.5. Guests cannot be offered something the host would resolve differently.
+
+## 2026-12-07. Everyone sees the masked output, the host included
+
+- **Decision:** The host's own terminal shows the same masked output as guests.
+- **Reason:** The host can check exactly what guests see, and the real values are already on the host's computer.
+
+## 2026-12-07. The kept room list is overwritten, never deleted
+
+- **Decision:** Forgetting the last kept room stores an empty list instead of deleting the secret, and forgetting checks that the room is gone.
+- **Reason:** On macOS and Windows CI, a deleted list sometimes came back on a later read. Ubuntu, whose test secret storage is in memory, never failed.

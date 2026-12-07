@@ -241,3 +241,33 @@
 
 - Other participants can read the credit emails in a room.
 - A guest who joined, edited and left before the host restarted VS Code is still credited, because the record keeps their name and email. If they change their email later, the old one is used until they edit again.
+
+## M8. Run commands and masking (2026-12-07)
+
+**What works**
+
+- The host offers its `package.json` scripts, shell and process tasks, node launch configurations and `coedit.runCommands` to the room. They update when those change. Only the host defines them.
+- Guests run nothing until the host allows it, from the participant's menu or `CoEdit: Allow Running Commands`. A warning says plainly that someone who can edit and run code could print secrets. The first time each guest runs each command, the host answers Allow, Always Allow This Session or Deny.
+- `CoEdit: Run Shared Command…` runs on the host's computer, in the shared folder, with the host's environment. Everyone sees the output live in a read-only terminal named after the command. Ctrl+C in it, or `CoEdit: Stop Shared Command…`, stops the whole process tree.
+- Secret values from protected files, and the host's environment values they name, appear as `••••[NAME]`, even when printed in pieces or URL-encoded.
+
+**How to see it**
+
+1. Share a folder with a `.env` holding `API_KEY=sk_live_example1234` and a `start` script that prints `process.env.API_KEY` or reads `.env`.
+2. Join from a second window as an editor. The host allows them to run commands from the participant's menu.
+3. In the guest window, run `CoEdit: Run Shared Command…` and pick the start script. The host answers Allow.
+4. Both windows show the output, with the key as `••••[API_KEY]`.
+
+**Evidence**
+
+| Check | Result |
+|---|---|
+| Unit, property and fuzz tests | 682 passing. Property tests show that any split of the output into chunks, with any pauses, gives exactly the one-shot mask and never shows a secret, and that interleaved streams stay independent. Other tests cover command parsing, schemas that refuse command strings, host confirmation, revoking while a prompt is open, forged run maps, and real processes printing secrets in pieces |
+| Integration tests in VS Code 1.149 | 27 passing. A guest without permission is refused without the host being asked. Once allowed, the guest runs `npm start`, the app reads the host's `.env`, and the secret arrives masked as `••••[API_KEY]`, plain and URL-encoded |
+
+**Known limits**
+
+- Masking is not a security boundary. Code can transform a secret before printing it.
+- Guests who join during a run see output from that point on.
+- Guest terminals are read-only, apart from Ctrl+C. Interactive shared terminals are P2.
+- Processes are stopped when the session ends. If VS Code itself crashes, processes it started may keep running.
