@@ -21,7 +21,9 @@ pnpm build
 PUBLIC_URL=https://relay.example.com node packages/server/dist/main.cjs
 ```
 
-Settings are environment variables: `PORT`, `PUBLIC_URL`, `MAX_PARTICIPANTS`, `MAX_MESSAGE_BYTES`, `MAX_ROOMS`, `HOST_GRACE_SECONDS`, `TRUST_PROXY`, `SERVER_SECRET` and `EXTENSION_ID`. The wire protocol is in `docs/protocol-v1.md`.
+Settings are environment variables: `PORT`, `PUBLIC_URL`, `MAX_PARTICIPANTS`, `MAX_MESSAGE_BYTES`, `MAX_ROOMS`, `HOST_GRACE_SECONDS`, `TRUST_PROXY`, `SERVER_SECRET`, `EXTENSION_ID`, `DATABASE_URL`, `DB_PATH`, `ROOM_RETENTION_DAYS` and `KEEP_ALIVE_MAX_ROOM_MB`. `packages/server/.env.example` lists them with placeholder values. The wire protocol is in `docs/protocol-v1.md`.
+
+Keep-alive rooms store encrypted state. When `DATABASE_URL` is set to a `postgres://` or `postgresql://` URL, such as a Neon connection string, the relay uses Postgres. Otherwise it uses the SQLite file at `DB_PATH`, built into Node 22. Set `DATABASE_URL` in your platform's secret settings, never in a committed file. The relay only ever stores ciphertext.
 
 ## Development
 

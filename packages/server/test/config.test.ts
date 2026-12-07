@@ -8,6 +8,7 @@ describe('loadConfig', () => {
       host: '0.0.0.0',
       publicUrl: 'http://localhost:8080',
       dbPath: './data/coedit.sqlite',
+      keepAliveMaxRoomBytes: 268_435_456,
       maxParticipants: 25,
       maxMessageBytes: 4_194_304,
       roomRetentionDays: 30,
@@ -75,7 +76,28 @@ describe('loadConfig', () => {
     ['a short server secret', { SERVER_SECRET: 'short' }],
     ['an extension id without a publisher', { EXTENSION_ID: 'coedit' }],
     ['a proxy flag that is not a boolean', { TRUST_PROXY: 'yes' }],
+    ['a database url that is not postgres', { DATABASE_URL: 'mysql://user:pw@host/db' }],
   ])('rejects %s', (_label, env) => {
     expect(() => loadConfig(env)).toThrow(ConfigError);
+  });
+
+  it('reads a Postgres database url and the keep-alive room limit', () => {
+    const config = loadConfig({
+      DATABASE_URL: 'postgresql://user:pw@db.example.com/coedit?sslmode=require',
+      KEEP_ALIVE_MAX_ROOM_MB: '64',
+    });
+    expect(config.databaseUrl).toBe('postgresql://user:pw@db.example.com/coedit?sslmode=require');
+    expect(config.keepAliveMaxRoomBytes).toBe(67_108_864);
+  });
+
+  it('never echoes a rejected database url', () => {
+    try {
+      loadConfig({ DATABASE_URL: 'mysql://user:hunter2@host/db' });
+      expect.unreachable();
+    } catch (error) {
+      expect(error).toBeInstanceOf(ConfigError);
+      expect(String((error as ConfigError).issues)).not.toContain('hunter2');
+      expect((error as ConfigError).message).not.toContain('hunter2');
+    }
   });
 });

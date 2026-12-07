@@ -8,6 +8,11 @@ const configSchema = z.object({
   HOST: z.string().min(1).default('0.0.0.0'),
   PUBLIC_URL: z.url({ protocol: /^https?$/ }).default('http://localhost:8080'),
   DB_PATH: z.string().min(1).default('./data/coedit.sqlite'),
+  DATABASE_URL: z
+    .string()
+    .regex(/^postgres(ql)?:\/\/\S+$/)
+    .optional(),
+  KEEP_ALIVE_MAX_ROOM_MB: positiveInt.default(256),
   MAX_PARTICIPANTS: positiveInt.default(25),
   MAX_MESSAGE_BYTES: positiveInt.default(4_194_304),
   ROOM_RETENTION_DAYS: positiveInt.default(30),
@@ -30,6 +35,8 @@ export interface ServerConfig {
   readonly host: string;
   readonly publicUrl: string;
   readonly dbPath: string;
+  readonly databaseUrl?: string;
+  readonly keepAliveMaxRoomBytes: number;
   readonly maxParticipants: number;
   readonly maxMessageBytes: number;
   readonly roomRetentionDays: number;
@@ -64,6 +71,8 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): S
     host: values.HOST,
     publicUrl: values.PUBLIC_URL,
     dbPath: values.DB_PATH,
+    keepAliveMaxRoomBytes: values.KEEP_ALIVE_MAX_ROOM_MB * 1_048_576,
+    ...(values.DATABASE_URL === undefined ? {} : { databaseUrl: values.DATABASE_URL }),
     maxParticipants: values.MAX_PARTICIPANTS,
     maxMessageBytes: values.MAX_MESSAGE_BYTES,
     roomRetentionDays: values.ROOM_RETENTION_DAYS,

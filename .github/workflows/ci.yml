@@ -44,6 +44,35 @@ jobs:
         if: runner.os != 'Linux'
         run: pnpm test:extension
 
+  postgres:
+    name: Keep-alive storage on Postgres
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: coedit
+          POSTGRES_PASSWORD: coedit
+          POSTGRES_DB: coedit
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U coedit"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm vitest run --project server packages/server/test/keepAliveStore.test.ts
+        env:
+          COEDIT_TEST_DATABASE_URL: postgresql://coedit:coedit@127.0.0.1:5432/coedit
+
   docker:
     name: Relay Docker image
     runs-on: ubuntu-latest

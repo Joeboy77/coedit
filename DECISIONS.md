@@ -292,3 +292,9 @@ Each entry records the date, the decision, the reason and the alternatives consi
 
 - **Decision:** The binding sends nothing when a document change leaves the document equal to the shared text. That covers a change while idle, and a change during a remote apply that VS Code then refused.
 - **Reason:** VS Code can reload a `coedit:` document from the file system provider while a remote edit is in flight. The reload already contains the remote text, VS Code rejects the edit as stale, and the binding used to send the difference back as if the user had typed it. Every participant then saw the remote line twice.
+
+## 2026-12-07. Keep-alive storage on Postgres or SQLite (owner)
+
+- **Decision:** The relay stores keep-alive data through one `KeepAliveStore` interface with two backends. When `DATABASE_URL` is set, it uses Postgres through `pg`, which is pure JavaScript; the owner's deployment uses Neon. Otherwise it uses `node:sqlite` at `DB_PATH`. Each room is one row with its membership state as JSON, plus `doc_snapshots` and `doc_updates` tables that hold only ciphertext. A snapshot covers every update up to its sequence number. Saving it deletes those updates, and an older snapshot never replaces a newer one. Postgres table names take a validated prefix, so tests run in throwaway tables and drop them afterwards.
+- **Reason:** The owner chose Neon for production. SQLite keeps self-hosting and the test suite free of any database account, and neither backend needs a native module.
+- **Alternatives:** `better-sqlite3`, which is native. Separate `members` and `invites` tables, which would add joins for data that is always read and written as a whole.
