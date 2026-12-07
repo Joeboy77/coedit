@@ -49,6 +49,9 @@ export {
   fromBase64,
   isFileMessageType,
   MAX_BLOB_BYTES,
+  MAX_RUN_CHUNK_LENGTH,
+  RUN_STATES,
+  type RunState,
   toBase64,
   type FileError,
   type FileMessageType,
@@ -65,6 +68,26 @@ export {
 } from './files/protection.js';
 export { isWithin, MAX_PATH_LENGTH, normaliseSharedPath, parentOf } from './files/sharedPath.js';
 export { LOCAL_ORIGIN, REMOTE_ORIGIN } from './origins.js';
+export {
+  readRunCommands,
+  readRunners,
+  RUN_SOURCES,
+  runCommandSchema,
+  writeRunCommands,
+  writeRunners,
+  type RunCommand,
+  type RunSource,
+} from './run/runRoom.js';
+export {
+  MASK,
+  MAX_SECRET_LENGTH,
+  MAX_HELD_LENGTH,
+  MAX_SECRETS,
+  MIN_MASKED_LENGTH,
+  SecretMasker,
+  secretValues,
+  StreamRedactor,
+} from './run/secretMasker.js';
 export { assignColors, PARTICIPANT_COLORS, preferredColorIndex } from './presence/colors.js';
 export {
   Presence,

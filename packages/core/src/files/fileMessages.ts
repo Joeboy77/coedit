@@ -34,6 +34,21 @@ const fsOperationSchema = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('delete'), path: pathSchema }),
 ]);
 
+export const MAX_RUN_CHUNK_LENGTH = 32_768;
+export const RUN_STATES = [
+  'running',
+  'exited',
+  'failed',
+  'stopped',
+  'denied',
+  'unavailable',
+] as const;
+
+export type RunState = (typeof RUN_STATES)[number];
+
+const commandIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+const runIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,32}$/);
+
 export const filePayloadSchemas = {
   'doc-open': z.strictObject({ fileId: idSchema }),
   'blob-read': z.strictObject({ requestId: requestIdSchema, fileId: idSchema }),
@@ -55,6 +70,23 @@ export const filePayloadSchemas = {
       error: z.enum(FILE_ERRORS),
     }),
   ]),
+  'run-start': z.strictObject({ requestId: requestIdSchema, commandId: commandIdSchema }),
+  'run-stop': z.strictObject({ commandId: commandIdSchema }),
+  'run-output': z.strictObject({
+    commandId: commandIdSchema,
+    runId: runIdSchema,
+    seq: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+    stream: z.enum(['stdout', 'stderr']),
+    chunk: z.string().max(MAX_RUN_CHUNK_LENGTH),
+  }),
+  'run-state': z.strictObject({
+    commandId: commandIdSchema,
+    runId: runIdSchema.nullable(),
+    requestId: requestIdSchema.nullable(),
+    state: z.enum(RUN_STATES),
+    exitCode: z.number().int().nullable(),
+    startedBy: idSchema.nullable(),
+  }),
 } as const;
 
 export type FileMessageType = keyof typeof filePayloadSchemas;

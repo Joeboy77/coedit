@@ -132,6 +132,10 @@ export class DocRegistry {
       case 'save':
       case 'fs-op':
       case 'fs-result':
+      case 'run-start':
+      case 'run-stop':
+      case 'run-output':
+      case 'run-state':
         return;
     }
   }

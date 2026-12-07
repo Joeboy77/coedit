@@ -27,6 +27,10 @@ export const ENCRYPTED_TYPES = [
   'save',
   'fs-op',
   'fs-result',
+  'run-start',
+  'run-stop',
+  'run-output',
+  'run-state',
 ] as const;
 export const WRITE_TYPES = ['sync-step2', 'doc-update', 'save', 'fs-op'] as const;
 export const STORED_TYPES = ['sync-step2', 'doc-update'] as const;

@@ -177,6 +177,10 @@ async function fakeHost(
       case 'awareness':
       case 'blob-data':
       case 'fs-result':
+      case 'run-start':
+      case 'run-stop':
+      case 'run-output':
+      case 'run-state':
         return;
     }
   });
