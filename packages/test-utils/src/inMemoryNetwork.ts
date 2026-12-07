@@ -1,7 +1,25 @@
+import { randomBytes } from 'node:crypto';
 import type { ConnectRelaySocket, RelaySocket } from '@coedit/core';
+import {
+  generateDeviceKeyPair,
+  signChallenge,
+  toBase64Url,
+  type DeviceKeyPair,
+} from '@coedit/protocol';
+import { AuthService, TokenSigner } from '@coedit/server/auth';
 import { createLogger } from '@coedit/server/logger';
+import { RateLimiter } from '@coedit/server/rateLimiter';
+import { RoomDirectory, type CreatedRoom } from '@coedit/server/roomDirectory';
 import { RoomRouter, type Connection } from '@coedit/server/roomRouter';
 import { pickIndex, type Random } from './random.js';
+
+export const MEMORY_AUDIENCE = 'https://memory.invalid';
+
+export interface Identity {
+  readonly userId: string;
+  readonly token: string;
+  readonly keys: DeviceKeyPair;
+}
 
 export interface NetworkLink {
   readonly id: number;
@@ -21,6 +39,8 @@ export interface InMemoryNetworkOptions {
 
 export class InMemoryNetwork {
   readonly router: RoomRouter;
+  readonly auth = new AuthService(new TokenSigner(randomBytes(32)), MEMORY_AUDIENCE);
+  readonly directory = new RoomDirectory({ maxRooms: 1_000, idleRoomMs: 3_600_000 });
   readonly frames: Uint8Array[] = [];
   private readonly links: InternalLink[] = [];
   private nextId = 0;
@@ -29,7 +49,34 @@ export class InMemoryNetwork {
     this.router = new RoomRouter(
       { maxParticipants: options.maxParticipants ?? 25 },
       createLogger(() => undefined),
+      {
+        identify: (token) => this.auth.identify(token),
+        directory: this.directory,
+        joinLimiter: new RateLimiter({ capacity: 1_000_000, refillPerMinute: 1_000_000 }),
+      },
     );
+  }
+
+  signIn(name: string, keys: DeviceKeyPair = generateDeviceKeyPair()): Identity {
+    const { challenge } = this.auth.issueChallenge();
+    const session = this.auth.authenticate({
+      publicKey: toBase64Url(keys.publicKey),
+      challenge,
+      signature: toBase64Url(signChallenge(keys.secretKey, MEMORY_AUDIENCE, challenge)),
+      name,
+    });
+    if (typeof session === 'string') {
+      throw new Error(`Sign in failed: ${session}`);
+    }
+    return { userId: session.userId, token: session.token, keys };
+  }
+
+  createRoom(host: Identity): CreatedRoom {
+    const room = this.directory.create(host.userId);
+    if (room === null) {
+      throw new Error('The in-memory relay is full.');
+    }
+    return room;
   }
 
   get latestLink(): NetworkLink | undefined {

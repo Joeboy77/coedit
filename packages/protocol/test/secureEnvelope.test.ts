@@ -82,11 +82,14 @@ describe('secure envelopes', () => {
         roomId: 'room',
         from: SERVER_ID,
         seq: 0,
-        body: { participants: ['alice'] },
+        body: { role: 'editor', participants: [{ userId: 'alice', role: 'host' }] },
       }),
     );
 
     expect(envelope.nonce).toHaveLength(0);
-    expect(decodeControlBody('welcome', envelope.body)).toEqual({ participants: ['alice'] });
+    expect(decodeControlBody('welcome', envelope.body)).toEqual({
+      role: 'editor',
+      participants: [{ userId: 'alice', role: 'host' }],
+    });
   });
 });

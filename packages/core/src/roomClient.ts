@@ -1,16 +1,24 @@
 import {
+  canEdit,
+  CLOSE_CODES,
   decodeControlBody,
   decodeEnvelope,
   encodeControlEnvelope,
   isEncryptedType,
   isServerControlType,
+  isWriteType,
   MAX_PAYLOAD_BYTES,
   openEnvelope,
   PROTOCOL_VERSION,
   sealEnvelope,
   SERVER_ID,
+  type ClientControlType,
+  type ControlBody,
+  type Credential,
   type EncryptedType,
   type Envelope,
+  type Profile,
+  type Role,
   type ServerControlType,
 } from '@coedit/protocol';
 import { Emitter } from './emitter.js';
@@ -25,6 +33,8 @@ export interface RoomClientOptions {
   readonly userId: string;
   readonly key: Uint8Array;
   readonly clientVersion: string;
+  readonly token: string;
+  readonly credential: Credential;
   readonly connect: ConnectRelaySocket;
   readonly scheduler?: Scheduler;
   readonly welcomeTimeoutMs?: number;
@@ -38,6 +48,16 @@ export interface ReceivedMessage {
   readonly from: string;
   readonly directed: boolean;
   readonly payload: Uint8Array;
+}
+
+export interface JoinRequest {
+  readonly userId: string;
+  readonly profile: Profile;
+}
+
+export interface RoleChange {
+  readonly userId: string;
+  readonly role: Role;
 }
 
 export interface CloseInfo {
@@ -62,14 +82,20 @@ export class RoomClient {
   readonly onParticipantJoined = new Emitter<string>();
   readonly onParticipantLeft = new Emitter<string>();
   readonly onClose = new Emitter<CloseInfo>();
+  readonly onPending = new Emitter<number>();
+  readonly onJoinRequest = new Emitter<JoinRequest>();
+  readonly onJoinCancelled = new Emitter<string>();
+  readonly onRoleChanged = new Emitter<RoleChange>();
 
-  private readonly members = new Set<string>();
+  private readonly members = new Map<string, Role>();
+  private ownRole: Role | null = null;
   private readonly lastSeqFrom = new Map<string, number>();
   private socket: RelaySocket | null = null;
   private state: ClientState = 'connecting';
   private seq = 0;
   private droppedCount = 0;
   private welcomed: (() => void) | null = null;
+  private extendWelcome: ((delayMs: number) => void) | null = null;
   private failed: ((error: RoomClientError) => void) | null = null;
 
   private started = false;
@@ -85,7 +111,15 @@ export class RoomClient {
   }
 
   get participants(): ReadonlySet<string> {
-    return this.members;
+    return new Set(this.members.keys());
+  }
+
+  get role(): Role | null {
+    return this.ownRole;
+  }
+
+  roleOf(userId: string): Role | null {
+    return userId === this.options.userId ? this.ownRole : (this.members.get(userId) ?? null);
   }
 
   get dropped(): number {
@@ -118,6 +152,22 @@ export class RoomClient {
     );
   }
 
+  sendControl<T extends Exclude<ClientControlType, 'hello'>>(type: T, body: ControlBody<T>): void {
+    if (this.state !== 'open' || this.socket === null) {
+      return;
+    }
+    this.seq += 1;
+    this.socket.send(
+      encodeControlEnvelope({
+        type,
+        roomId: this.options.roomId,
+        from: this.options.userId,
+        seq: this.seq,
+        body,
+      }),
+    );
+  }
+
   close(): void {
     if (this.state === 'closed') {
       return;
@@ -133,10 +183,16 @@ export class RoomClient {
     this.started = true;
     const scheduler = this.options.scheduler ?? timerScheduler;
     return new Promise<void>((resolve, reject) => {
-      const cancelTimeout = scheduler.schedule(() => {
+      const welcomeTimeoutMs = this.options.welcomeTimeoutMs ?? WELCOME_TIMEOUT_MS;
+      const timeOut = (): void => {
         this.socket?.close();
-        this.finish({ code: 4408, reason: 'welcome_timeout' });
-      }, this.options.welcomeTimeoutMs ?? WELCOME_TIMEOUT_MS);
+        this.finish({ code: CLOSE_CODES.helloTimeout, reason: 'welcome_timeout' });
+      };
+      let cancelTimeout = scheduler.schedule(timeOut, welcomeTimeoutMs);
+      this.extendWelcome = (delayMs) => {
+        cancelTimeout();
+        cancelTimeout = scheduler.schedule(timeOut, delayMs + welcomeTimeoutMs);
+      };
       this.welcomed = () => {
         cancelTimeout();
         resolve();
@@ -166,7 +222,12 @@ export class RoomClient {
         roomId: this.options.roomId,
         from: this.options.userId,
         seq: 0,
-        body: { protocolVersion: PROTOCOL_VERSION, clientVersion: this.options.clientVersion },
+        body: {
+          protocolVersion: PROTOCOL_VERSION,
+          clientVersion: this.options.clientVersion,
+          token: this.options.token,
+          credential: this.options.credential,
+        },
       }),
     );
   }
@@ -202,11 +263,12 @@ export class RoomClient {
           this.drop();
           return;
         }
-        for (const userId of body.participants) {
-          if (userId !== this.options.userId) {
-            this.members.add(userId);
+        for (const participant of body.participants) {
+          if (participant.userId !== this.options.userId) {
+            this.members.set(participant.userId, participant.role);
           }
         }
+        this.ownRole = body.role;
         this.state = 'open';
         this.welcomed?.();
         return;
@@ -217,9 +279,54 @@ export class RoomClient {
           this.drop();
           return;
         }
-        this.members.add(body.userId);
+        this.members.set(body.userId, body.role);
         this.lastSeqFrom.delete(body.userId);
         this.onParticipantJoined.emit(body.userId);
+        return;
+      }
+      case 'join-pending': {
+        const body = decodeControlBody('join-pending', envelope.body);
+        if (body === null || this.state !== 'connecting') {
+          this.drop();
+          return;
+        }
+        this.extendWelcome?.(body.timeoutMs);
+        this.onPending.emit(body.timeoutMs);
+        return;
+      }
+      case 'join-request': {
+        const body = decodeControlBody('join-request', envelope.body);
+        if (body === null || this.ownRole !== 'host') {
+          this.drop();
+          return;
+        }
+        this.onJoinRequest.emit(body);
+        return;
+      }
+      case 'join-cancelled': {
+        const body = decodeControlBody('join-cancelled', envelope.body);
+        if (body === null || this.ownRole !== 'host') {
+          this.drop();
+          return;
+        }
+        this.onJoinCancelled.emit(body.userId);
+        return;
+      }
+      case 'role-changed': {
+        const body = decodeControlBody('role-changed', envelope.body);
+        if (body === null || this.state !== 'open') {
+          this.drop();
+          return;
+        }
+        if (body.userId === this.options.userId) {
+          this.ownRole = body.role;
+        } else if (this.members.has(body.userId)) {
+          this.members.set(body.userId, body.role);
+        } else {
+          this.drop();
+          return;
+        }
+        this.onRoleChanged.emit(body);
         return;
       }
       case 'participant-left': {
@@ -238,8 +345,10 @@ export class RoomClient {
   private receiveEncrypted(envelope: Envelope, type: EncryptedType): void {
     const { from, docId, to, seq } = envelope;
     const lastSeq = this.lastSeqFrom.get(from) ?? 0;
+    const senderRole = this.members.get(from);
     if (
-      !this.members.has(from) ||
+      senderRole === undefined ||
+      (isWriteType(type) && !canEdit(senderRole)) ||
       docId === undefined ||
       (to !== undefined && to !== this.options.userId) ||
       seq <= lastSeq

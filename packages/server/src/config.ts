@@ -12,6 +12,16 @@ const configSchema = z.object({
   MAX_MESSAGE_BYTES: positiveInt.default(1_048_576),
   ROOM_RETENTION_DAYS: positiveInt.default(30),
   HOST_GRACE_SECONDS: positiveInt.default(300),
+  MAX_ROOMS: positiveInt.default(10_000),
+  TRUST_PROXY: z.enum(['true', 'false']).default('false'),
+  EXTENSION_ID: z
+    .string()
+    .regex(/^[a-z0-9-]+\.[a-z0-9-]+$/)
+    .default('coedit.coedit'),
+  SERVER_SECRET: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{43,}$/)
+    .optional(),
 });
 
 export interface ServerConfig {
@@ -23,6 +33,10 @@ export interface ServerConfig {
   readonly maxMessageBytes: number;
   readonly roomRetentionDays: number;
   readonly hostGraceSeconds: number;
+  readonly maxRooms: number;
+  readonly trustProxy: boolean;
+  readonly extensionId: string;
+  readonly serverSecret?: Uint8Array;
 }
 
 export class ConfigError extends Error {
@@ -52,5 +66,11 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): S
     maxMessageBytes: values.MAX_MESSAGE_BYTES,
     roomRetentionDays: values.ROOM_RETENTION_DAYS,
     hostGraceSeconds: values.HOST_GRACE_SECONDS,
+    maxRooms: values.MAX_ROOMS,
+    trustProxy: values.TRUST_PROXY === 'true',
+    extensionId: values.EXTENSION_ID,
+    ...(values.SERVER_SECRET === undefined
+      ? {}
+      : { serverSecret: Buffer.from(values.SERVER_SECRET, 'base64url') }),
   };
 }

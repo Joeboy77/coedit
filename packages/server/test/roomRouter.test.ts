@@ -1,95 +1,348 @@
 import {
+  CLOSE_CODES,
   decodeControlBody,
   decodeEnvelope,
   encodeControlEnvelope,
   encodeEnvelope,
   SERVER_ID,
+  type ControlBody,
   type Envelope,
+  type ServerControlType,
 } from '@coedit/protocol';
 import { describe, expect, it } from 'vitest';
-import { createLogger } from '../src/logger.js';
-import { CLOSE_CODES, RoomRouter, type Connection, type Peer } from '../src/relay/roomRouter.js';
-import { dataFrame, helloFrame, SECRET_MARKER } from './support/frames.js';
+import { controlFrame, dataFrame, helloFrame, SECRET_MARKER } from './support/frames.js';
+import { FakePeer, routerFixture, type Client } from './support/routerFixture.js';
 
-class FakePeer implements Peer {
-  readonly received: Uint8Array[] = [];
-  closed: { code: number; reason: string } | null = null;
-
-  send(bytes: Uint8Array): void {
-    this.received.push(bytes);
-  }
-
-  close(code: number, reason: string): void {
-    this.closed = { code, reason };
-  }
-
-  envelopes(): Envelope[] {
-    return this.received.map((bytes) => {
-      const result = decodeEnvelope(bytes);
-      if (!result.ok) {
-        throw new Error(result.reason);
-      }
-      return result.envelope;
-    });
-  }
-
-  clear(): void {
-    this.received.length = 0;
-  }
+function bodyOf<T extends ServerControlType>(
+  envelopes: readonly Envelope[],
+  type: T,
+): ControlBody<T> | null {
+  const envelope = envelopes.find((candidate) => candidate.type === type);
+  return envelope === undefined ? null : decodeControlBody(type, envelope.body);
 }
 
-function setup(maxParticipants = 25) {
-  const logLines: string[] = [];
-  const router = new RoomRouter(
-    { maxParticipants },
-    createLogger((line) => logLines.push(line)),
-  );
-  const join = (roomId: string, userId: string): { peer: FakePeer; connection: Connection } => {
-    const peer = new FakePeer();
-    const connection = router.connect(peer);
-    connection.receive(helloFrame(roomId, userId));
-    return { peer, connection };
+async function hostedRoom() {
+  const fixture = await routerFixture();
+  const { room, client: host } = fixture.host();
+  const approve = (name: string, role: 'editor' | 'viewer' = 'editor'): Client => {
+    const guest = fixture.invite(room, fixture.user(name));
+    host.connection.receive(
+      controlFrame(room.roomId, host.user.userId, 'join-decision', {
+        userId: guest.user.userId,
+        accept: true,
+        role,
+      }),
+    );
+    return guest;
   };
-  return { router, join, logLines };
+  return { ...fixture, room, host, approve };
 }
 
-describe('RoomRouter joining', () => {
-  it('welcomes a participant with the current member list', () => {
-    const { join } = setup();
-    join('room', 'alice');
-    const { peer } = join('room', 'bob');
+describe('RoomRouter host admission', () => {
+  it('welcomes the host with its room token', async () => {
+    const { host } = await hostedRoom();
 
-    const [welcome] = peer.envelopes();
-    expect(welcome?.type).toBe('welcome');
-    expect(welcome?.from).toBe(SERVER_ID);
-    expect(welcome?.to).toBe('bob');
-    expect(decodeControlBody('welcome', welcome?.body ?? new Uint8Array())).toEqual({
-      participants: ['alice', 'bob'],
+    expect(host.connection.joined).toBe(true);
+    expect(bodyOf(host.peer.envelopes(), 'welcome')).toEqual({
+      role: 'host',
+      participants: [{ userId: host.user.userId, role: 'host' }],
     });
   });
 
-  it('tells existing members who joined', () => {
-    const { join } = setup();
-    const alice = join('room', 'alice');
-    alice.peer.clear();
-    join('room', 'bob');
+  it('refuses a wrong host token', async () => {
+    const { room, user, connect } = await hostedRoom();
+    const intruder = connect(room.roomId, user('Mallory'), { kind: 'host', hostToken: 'guess' });
 
-    const [notice] = alice.peer.envelopes();
-    expect(notice?.type).toBe('participant-joined');
-    expect(decodeControlBody('participant-joined', notice?.body ?? new Uint8Array())).toEqual({
-      userId: 'bob',
+    expect(intruder.peer.closed?.code).toBe(CLOSE_CODES.unauthorized);
+  });
+
+  it('refuses the real host token presented by another user', async () => {
+    const { room, user, connect } = await hostedRoom();
+    const intruder = connect(room.roomId, user('Mallory'), {
+      kind: 'host',
+      hostToken: room.hostToken,
+    });
+
+    expect(intruder.peer.closed?.code).toBe(CLOSE_CODES.unauthorized);
+  });
+
+  it('refuses unknown rooms', async () => {
+    const { user, connect } = await hostedRoom();
+    const lost = connect('no-such-room', user('Lost'), { kind: 'invite', inviteToken: 'x' });
+
+    expect(lost.peer.closed?.code).toBe(CLOSE_CODES.roomNotFound);
+  });
+});
+
+describe('RoomRouter authentication', () => {
+  it.each([
+    ['a forged token', (token: string) => `${token}x`],
+    ['an empty signature', (token: string) => `${token.split('.')[0] ?? ''}.`],
+    ['garbage', () => 'not-a-token'],
+  ])('refuses %s', async (_label, mangle) => {
+    const { room, user, router } = await hostedRoom();
+    const guest = user('Guest');
+    const peer = new FakePeer();
+    router.connect(peer).receive(
+      helloFrame({
+        roomId: room.roomId,
+        userId: guest.userId,
+        token: mangle(guest.token),
+        credential: { kind: 'invite', inviteToken: room.invite.inviteToken },
+      }),
+    );
+
+    expect(peer.closed?.code).toBe(CLOSE_CODES.unauthorized);
+  });
+
+  it('refuses a valid token used under another user id', async () => {
+    const { room, user, router, host } = await hostedRoom();
+    const guest = user('Guest');
+    const peer = new FakePeer();
+    router.connect(peer).receive(
+      helloFrame({
+        roomId: room.roomId,
+        userId: host.user.userId,
+        token: guest.token,
+        credential: { kind: 'invite', inviteToken: room.invite.inviteToken },
+      }),
+    );
+
+    expect(peer.closed?.code).toBe(CLOSE_CODES.unauthorized);
+  });
+});
+
+describe('RoomRouter guest approval', () => {
+  it('holds a guest until the host decides and shows the host who is asking', async () => {
+    const { room, host, invite, user } = await hostedRoom();
+    host.peer.clear();
+    const guest = invite(room, user('Ada'));
+
+    expect(guest.connection.joined).toBe(false);
+    expect(guest.peer.types()).toEqual(['join-pending']);
+    expect(bodyOf(host.peer.envelopes(), 'join-request')).toEqual({
+      userId: guest.user.userId,
+      profile: { name: 'Ada', avatarUrl: null, verified: false },
     });
   });
 
-  it('keeps rooms separate', () => {
-    const { join, router } = setup();
-    join('room-a', 'alice');
-    join('room-b', 'bob');
+  it('never forwards frames from a guest who is waiting', async () => {
+    const { room, host, invite, user, router } = await hostedRoom();
+    const guest = invite(room, user('Ada'));
+    host.peer.clear();
+    guest.connection.receive(
+      dataFrame({ roomId: room.roomId, from: guest.user.userId, docId: 'd' }),
+    );
 
-    expect(router.participantsOf('room-a')).toEqual(['alice']);
-    expect(router.participantsOf('room-b')).toEqual(['bob']);
+    expect(host.peer.received).toEqual([]);
+    expect(router.stats.dropped).toBe(1);
   });
 
+  it('admits an approved guest with the chosen role', async () => {
+    const { host, approve } = await hostedRoom();
+    host.peer.clear();
+    const guest = approve('Ada', 'viewer');
+
+    expect(guest.connection.joined).toBe(true);
+    expect(bodyOf(guest.peer.envelopes(), 'welcome')).toEqual({
+      role: 'viewer',
+      participants: [
+        { userId: host.user.userId, role: 'host' },
+        { userId: guest.user.userId, role: 'viewer' },
+      ],
+    });
+    expect(bodyOf(host.peer.envelopes(), 'participant-joined')).toEqual({
+      userId: guest.user.userId,
+      role: 'viewer',
+    });
+  });
+
+  it('closes a declined guest', async () => {
+    const { room, host, invite, user } = await hostedRoom();
+    const guest = invite(room, user('Ada'));
+    host.connection.receive(
+      controlFrame(room.roomId, host.user.userId, 'join-decision', {
+        userId: guest.user.userId,
+        accept: false,
+        role: 'editor',
+      }),
+    );
+
+    expect(guest.peer.closed?.code).toBe(CLOSE_CODES.declined);
+    expect(guest.connection.joined).toBe(false);
+  });
+
+  it('lets an approved guest reconnect without asking again', async () => {
+    const { room, approve, invite } = await hostedRoom();
+    const first = approve('Ada', 'viewer');
+    first.connection.disconnect();
+    const again = invite(room, first.user);
+
+    expect(again.connection.joined).toBe(true);
+    expect(bodyOf(again.peer.envelopes(), 'welcome')?.role).toBe('viewer');
+  });
+
+  it('never lets a guest approve anyone', async () => {
+    const { room, approve, invite, user, host } = await hostedRoom();
+    const editor = approve('Ed');
+    const waiting = invite(room, user('Ada'));
+    editor.connection.receive(
+      controlFrame(room.roomId, editor.user.userId, 'join-decision', {
+        userId: waiting.user.userId,
+        accept: true,
+        role: 'editor',
+      }),
+    );
+
+    expect(waiting.connection.joined).toBe(false);
+    expect(host.connection.joined).toBe(true);
+  });
+
+  it('times out a request the host never answers and tells the host', async () => {
+    const { room, host, invite, user, fireTimers } = await hostedRoom();
+    const guest = invite(room, user('Ada'));
+    host.peer.clear();
+    fireTimers();
+
+    expect(guest.peer.closed?.code).toBe(CLOSE_CODES.approvalTimeout);
+    expect(bodyOf(host.peer.envelopes(), 'join-cancelled')).toEqual({ userId: guest.user.userId });
+  });
+
+  it('tells the host when a waiting guest gives up', async () => {
+    const { room, host, invite, user, router } = await hostedRoom();
+    const guest = invite(room, user('Ada'));
+    host.peer.clear();
+    guest.connection.disconnect();
+
+    expect(host.peer.types()).toEqual(['join-cancelled']);
+    expect(router.pendingOf(room.roomId)).toEqual([]);
+  });
+
+  it('refuses guests while the host is offline, and closes waiting guests when the host leaves', async () => {
+    const { room, host, invite, user } = await hostedRoom();
+    const waiting = invite(room, user('Ada'));
+    host.connection.disconnect();
+    const late = invite(room, user('Bea'));
+
+    expect(waiting.peer.closed?.code).toBe(CLOSE_CODES.hostOffline);
+    expect(late.peer.closed?.code).toBe(CLOSE_CODES.hostOffline);
+  });
+
+  it.each([
+    ['an unknown invite', 'nope'],
+    ['an empty-looking invite', '-'],
+  ])('refuses %s', async (_label, inviteToken) => {
+    const { room, user, connect } = await hostedRoom();
+    const guest = connect(room.roomId, user('Ada'), { kind: 'invite', inviteToken });
+
+    expect(guest.peer.closed?.code).toBe(CLOSE_CODES.unauthorized);
+  });
+
+  it('refuses a revoked invite', async () => {
+    const { room, directory, invite, user } = await hostedRoom();
+    directory.revokeInvite(room.roomId, room.invite.inviteId);
+
+    expect(invite(room, user('Ada')).peer.closed?.code).toBe(CLOSE_CODES.unauthorized);
+  });
+
+  it('rate limits join requests per device and per address', async () => {
+    const fixture = await routerFixture({ joinsPerMinute: 2 });
+    const { room } = fixture.host();
+    const ada = fixture.user('Ada');
+    const first = fixture.invite(room, ada, '10.0.0.9');
+    first.connection.disconnect();
+    const second = fixture.invite(room, ada, '10.0.0.9');
+    second.connection.disconnect();
+
+    expect(fixture.invite(room, ada, '10.0.0.10').peer.closed?.code).toBe(CLOSE_CODES.rateLimited);
+    expect(fixture.invite(room, fixture.user('Bea'), '10.0.0.9').peer.closed?.code).toBe(
+      CLOSE_CODES.rateLimited,
+    );
+  });
+});
+
+describe('RoomRouter roles', () => {
+  it('drops edits and sync answers from viewers but forwards their requests and presence', async () => {
+    const { room, host, approve, router } = await hostedRoom();
+    const viewer = approve('Vi', 'viewer');
+    host.peer.clear();
+    const from = viewer.user.userId;
+    for (const type of ['doc-update', 'sync-step2', 'sync-step1', 'awareness'] as const) {
+      viewer.connection.receive(dataFrame({ roomId: room.roomId, from, docId: 'd', type }));
+    }
+
+    expect(host.peer.types()).toEqual(['sync-step1', 'awareness']);
+    expect(router.stats.dropped).toBe(2);
+  });
+
+  it('lets the host promote a viewer and tells everyone', async () => {
+    const { room, host, approve } = await hostedRoom();
+    const viewer = approve('Vi', 'viewer');
+    const editor = approve('Ed');
+    host.peer.clear();
+    editor.peer.clear();
+    host.connection.receive(
+      controlFrame(room.roomId, host.user.userId, 'role-set', {
+        userId: viewer.user.userId,
+        role: 'editor',
+      }),
+    );
+    viewer.connection.receive(
+      dataFrame({ roomId: room.roomId, from: viewer.user.userId, docId: 'd' }),
+    );
+
+    const change = { userId: viewer.user.userId, role: 'editor' };
+    expect(bodyOf(editor.peer.envelopes(), 'role-changed')).toEqual(change);
+    expect(bodyOf(viewer.peer.envelopes(), 'role-changed')).toEqual(change);
+    expect(host.peer.types()).toEqual(['role-changed', 'doc-update']);
+  });
+
+  it('ignores role changes from guests and for the host', async () => {
+    const { room, host, approve, router } = await hostedRoom();
+    const editor = approve('Ed');
+    editor.connection.receive(
+      controlFrame(room.roomId, editor.user.userId, 'role-set', {
+        userId: editor.user.userId,
+        role: 'editor',
+      }),
+    );
+    host.connection.receive(
+      controlFrame(room.roomId, host.user.userId, 'role-set', {
+        userId: host.user.userId,
+        role: 'viewer',
+      }),
+    );
+
+    expect(router.stats.dropped).toBe(2);
+  });
+
+  it('removes a participant and refuses them afterwards', async () => {
+    const { room, host, approve, invite } = await hostedRoom();
+    const guest = approve('Ada');
+    host.peer.clear();
+    host.connection.receive(
+      controlFrame(room.roomId, host.user.userId, 'remove', { userId: guest.user.userId }),
+    );
+
+    expect(guest.peer.closed?.code).toBe(CLOSE_CODES.removed);
+    expect(host.peer.types()).toEqual(['participant-left']);
+    expect(invite(room, guest.user).peer.closed?.code).toBe(CLOSE_CODES.removed);
+  });
+
+  it('ends a room by closing everyone', async () => {
+    const { room, host, approve, invite, user, router } = await hostedRoom();
+    const guest = approve('Ada');
+    const waiting = invite(room, user('Bea'));
+    router.endRoom(room.roomId);
+
+    for (const client of [host, guest, waiting]) {
+      expect(client.peer.closed?.code).toBe(CLOSE_CODES.roomEnded);
+    }
+    expect(router.participantsOf(room.roomId)).toEqual([]);
+  });
+});
+
+describe('RoomRouter hello validation', () => {
   it.each([
     ['garbage bytes', new Uint8Array([1, 2, 3])],
     ['a data frame instead of hello', dataFrame({ roomId: 'room', from: 'alice', docId: 'd' })],
@@ -100,11 +353,16 @@ describe('RoomRouter joining', () => {
         roomId: 'room',
         from: SERVER_ID,
         seq: 0,
-        body: { protocolVersion: 1, clientVersion: 'x' },
+        body: {
+          protocolVersion: 1,
+          clientVersion: 'x',
+          token: 't',
+          credential: { kind: 'invite', inviteToken: 'i' },
+        },
       }),
     ],
-  ])('closes the connection on %s', (_label, frame) => {
-    const { router } = setup();
+  ])('closes the connection on %s', async (_label, frame) => {
+    const { router } = await routerFixture();
     const peer = new FakePeer();
     const connection = router.connect(peer);
     connection.receive(frame);
@@ -113,11 +371,17 @@ describe('RoomRouter joining', () => {
     expect(connection.joined).toBe(false);
   });
 
-  it('closes the connection on a hello with an invalid body', () => {
-    const { router } = setup();
+  it('closes the connection on a hello with an invalid body', async () => {
+    const { router, room, host } = await hostedRoom();
     const peer = new FakePeer();
-    const frame = helloFrame('room', 'alice');
-    const decoded = decodeEnvelope(frame);
+    const decoded = decodeEnvelope(
+      helloFrame({
+        roomId: room.roomId,
+        userId: host.user.userId,
+        token: host.user.token,
+        credential: { kind: 'host', hostToken: room.hostToken },
+      }),
+    );
     if (!decoded.ok) {
       throw new Error('fixture');
     }
@@ -128,46 +392,53 @@ describe('RoomRouter joining', () => {
     expect(peer.closed?.code).toBe(CLOSE_CODES.invalidHello);
   });
 
-  it('refuses a client speaking another protocol version', () => {
-    const { router } = setup();
+  it('refuses a client speaking another protocol version', async () => {
+    const { router, room, user } = await hostedRoom();
+    const guest = user('Ada');
     const peer = new FakePeer();
-    router.connect(peer).receive(helloFrame('room', 'alice', 99));
+    router.connect(peer).receive(
+      helloFrame({
+        roomId: room.roomId,
+        userId: guest.userId,
+        token: guest.token,
+        credential: { kind: 'invite', inviteToken: room.invite.inviteToken },
+        protocolVersion: 99,
+      }),
+    );
 
     expect(peer.closed?.code).toBe(CLOSE_CODES.unsupportedProtocol);
   });
 
-  it('refuses a second connection for the same user', () => {
-    const { join } = setup();
-    join('room', 'alice');
-    const second = join('room', 'alice');
+  it('refuses a second connection for the same user', async () => {
+    const { room, host, connect } = await hostedRoom();
+    const second = connect(room.roomId, host.user, { kind: 'host', hostToken: room.hostToken });
 
     expect(second.peer.closed?.code).toBe(CLOSE_CODES.duplicateUser);
   });
 
-  it('refuses joins beyond the participant limit', () => {
-    const { join } = setup(2);
-    join('room', 'a');
-    join('room', 'b');
+  it('refuses joins beyond the participant limit, counting waiting guests', async () => {
+    const fixture = await routerFixture({ maxParticipants: 2 });
+    const { room } = fixture.host();
+    fixture.invite(room, fixture.user('Ada'));
 
-    expect(join('room', 'c').peer.closed?.code).toBe(CLOSE_CODES.roomFull);
+    expect(fixture.invite(room, fixture.user('Bea')).peer.closed?.code).toBe(CLOSE_CODES.roomFull);
   });
 });
 
 describe('RoomRouter routing', () => {
-  function threeMembers() {
-    const context = setup();
-    const alice = context.join('room', 'alice');
-    const bob = context.join('room', 'bob');
-    const carol = context.join('room', 'carol');
-    for (const member of [alice, bob, carol]) {
+  async function threeMembers() {
+    const context = await hostedRoom();
+    const bob = context.approve('Bob');
+    const carol = context.approve('Carol');
+    for (const member of [context.host, bob, carol]) {
       member.peer.clear();
     }
-    return { ...context, alice, bob, carol };
+    return { ...context, alice: context.host, bob, carol };
   }
 
-  it('broadcasts a frame unchanged to everyone except the sender', () => {
-    const { alice, bob, carol, router } = threeMembers();
-    const frame = dataFrame({ roomId: 'room', from: 'alice', docId: 'file' });
+  it('broadcasts a frame unchanged to everyone except the sender', async () => {
+    const { alice, bob, carol, router, room } = await threeMembers();
+    const frame = dataFrame({ roomId: room.roomId, from: alice.user.userId, docId: 'file' });
     alice.connection.receive(frame);
 
     expect(alice.peer.received).toEqual([]);
@@ -176,23 +447,33 @@ describe('RoomRouter routing', () => {
     expect(router.stats.forwarded).toBe(2);
   });
 
-  it('delivers a directed frame only to its recipient', () => {
-    const { alice, bob, carol } = threeMembers();
-    alice.connection.receive(dataFrame({ roomId: 'room', from: 'alice', to: 'carol', docId: 'f' }));
+  it('delivers a directed frame only to its recipient', async () => {
+    const { alice, bob, carol, room } = await threeMembers();
+    alice.connection.receive(
+      dataFrame({
+        roomId: room.roomId,
+        from: alice.user.userId,
+        to: carol.user.userId,
+        docId: 'f',
+      }),
+    );
 
     expect(bob.peer.received).toEqual([]);
     expect(carol.peer.received).toHaveLength(1);
   });
 
   it.each([
-    ['a spoofed sender', { roomId: 'room', from: 'bob', docId: 'f' }],
-    ['another room', { roomId: 'other', from: 'alice', docId: 'f' }],
-    ['a missing doc id', { roomId: 'room', from: 'alice' }],
-    ['a missing nonce', { roomId: 'room', from: 'alice', docId: 'f', nonceBytes: 0 }],
-    ['an unknown recipient', { roomId: 'room', from: 'alice', docId: 'f', to: 'zed' }],
-    ['the sender as recipient', { roomId: 'room', from: 'alice', docId: 'f', to: 'alice' }],
-  ])('drops a frame with %s', (_label, fields) => {
-    const { alice, bob, carol, router } = threeMembers();
+    ['a spoofed sender', { from: 'bob' }],
+    ['another room', { roomId: 'other' }],
+    ['a missing doc id', { docId: undefined }],
+    ['a missing nonce', { nonceBytes: 0 }],
+    ['an unknown recipient', { to: 'zed' }],
+  ])('drops a frame with %s', async (_label, change) => {
+    const { alice, bob, carol, router, room } = await threeMembers();
+    const base = { roomId: room.roomId, from: alice.user.userId, docId: 'f' };
+    const fields = Object.fromEntries(
+      Object.entries({ ...base, ...change }).filter(([, value]) => value !== undefined),
+    ) as unknown as Parameters<typeof dataFrame>[0];
     alice.connection.receive(dataFrame(fields));
 
     expect(bob.peer.received).toEqual([]);
@@ -200,16 +481,37 @@ describe('RoomRouter routing', () => {
     expect(router.stats.dropped).toBe(1);
   });
 
-  it('drops control frames sent by clients after joining', () => {
-    const { alice, bob, router } = threeMembers();
-    alice.connection.receive(helloFrame('room', 'alice'));
+  it('drops a frame addressed to the sender', async () => {
+    const { alice, router, room } = await threeMembers();
+    alice.connection.receive(
+      dataFrame({
+        roomId: room.roomId,
+        from: alice.user.userId,
+        to: alice.user.userId,
+        docId: 'f',
+      }),
+    );
+
+    expect(router.stats.dropped).toBe(1);
+  });
+
+  it('drops hellos and server control frames sent after joining', async () => {
+    const { alice, bob, router, room } = await threeMembers();
+    alice.connection.receive(
+      helloFrame({
+        roomId: room.roomId,
+        userId: alice.user.userId,
+        token: alice.user.token,
+        credential: { kind: 'host', hostToken: room.hostToken },
+      }),
+    );
     alice.connection.receive(
       encodeControlEnvelope({
         type: 'participant-left',
-        roomId: 'room',
-        from: 'alice',
+        roomId: room.roomId,
+        from: alice.user.userId,
         seq: 1,
-        body: { userId: 'bob' },
+        body: { userId: bob.user.userId },
       }),
     );
 
@@ -217,61 +519,63 @@ describe('RoomRouter routing', () => {
     expect(router.stats.dropped).toBe(2);
   });
 
-  it('drops undecodable frames without closing the connection', () => {
-    const { alice, router } = threeMembers();
+  it('drops undecodable frames without closing the connection', async () => {
+    const { alice, router } = await threeMembers();
     alice.connection.receive(new Uint8Array([9, 9, 9]));
 
     expect(alice.peer.closed).toBeNull();
     expect(router.stats.dropped).toBe(1);
   });
 
-  it('never writes frame contents to the log', () => {
-    const { alice, logLines } = threeMembers();
-    alice.connection.receive(dataFrame({ roomId: 'room', from: 'alice', docId: 'file' }));
+  it('never writes frame contents or tokens to the log', async () => {
+    const { alice, logLines, room } = await threeMembers();
+    alice.connection.receive(
+      dataFrame({ roomId: room.roomId, from: alice.user.userId, docId: 'f' }),
+    );
     alice.connection.disconnect();
+    const log = logLines.join('\n');
 
     expect(logLines.length).toBeGreaterThan(0);
-    expect(logLines.join('\n')).not.toContain(SECRET_MARKER);
+    expect(log).not.toContain(SECRET_MARKER);
+    expect(log).not.toContain(room.hostToken);
+    expect(log).not.toContain(room.invite.inviteToken);
+    expect(log).not.toContain(alice.user.token);
   });
 });
 
 describe('RoomRouter leaving', () => {
-  it('tells remaining members who left', () => {
-    const { join } = setup();
-    const alice = join('room', 'alice');
-    const bob = join('room', 'bob');
-    bob.peer.clear();
-    alice.connection.disconnect();
+  it('tells remaining members who left', async () => {
+    const { host, approve } = await hostedRoom();
+    const bob = approve('Bob');
+    host.peer.clear();
+    bob.connection.disconnect();
 
-    const [notice] = bob.peer.envelopes();
-    expect(notice?.type).toBe('participant-left');
-    expect(decodeControlBody('participant-left', notice?.body ?? new Uint8Array())).toEqual({
-      userId: 'alice',
-    });
+    expect(bodyOf(host.peer.envelopes(), 'participant-left')).toEqual({ userId: bob.user.userId });
   });
 
-  it('forgets a room once it is empty and lets the same user rejoin', () => {
-    const { join, router } = setup();
-    const alice = join('room', 'alice');
-    alice.connection.disconnect();
+  it('forgets an empty room and lets the host return', async () => {
+    const { host, room, connect, router } = await hostedRoom();
+    host.connection.disconnect();
 
-    expect(router.participantsOf('room')).toEqual([]);
-    expect(join('room', 'alice').connection.joined).toBe(true);
+    expect(router.participantsOf(room.roomId)).toEqual([]);
+    expect(
+      connect(room.roomId, host.user, { kind: 'host', hostToken: room.hostToken }).connection
+        .joined,
+    ).toBe(true);
   });
 
-  it('ignores frames after disconnecting', () => {
-    const { join } = setup();
-    const alice = join('room', 'alice');
-    const bob = join('room', 'bob');
-    bob.peer.clear();
-    alice.connection.disconnect();
-    alice.connection.receive(dataFrame({ roomId: 'room', from: 'alice', docId: 'f' }));
+  it('ignores frames after disconnecting', async () => {
+    const { host, approve, room } = await hostedRoom();
+    const bob = approve('Bob');
+    host.peer.clear();
+    bob.connection.disconnect();
+    bob.connection.receive(dataFrame({ roomId: room.roomId, from: bob.user.userId, docId: 'f' }));
 
-    expect(bob.peer.envelopes().map((envelope) => envelope.type)).toEqual(['participant-left']);
+    expect(host.peer.types()).toEqual(['participant-left']);
   });
 
-  it('does nothing when a connection closes before saying hello', () => {
-    const { router } = setup();
+  it('does nothing when a connection closes before saying hello', async () => {
+    const { router } = await routerFixture();
     const connection = router.connect(new FakePeer());
     connection.disconnect();
 

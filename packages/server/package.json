@@ -5,7 +5,10 @@
   "license": "MIT",
   "type": "module",
   "exports": {
+    "./auth": "./src/auth/index.ts",
     "./logger": "./src/logger.ts",
+    "./rateLimiter": "./src/rateLimiter.ts",
+    "./roomDirectory": "./src/rooms/roomDirectory.ts",
     "./roomRouter": "./src/relay/roomRouter.ts",
     "./relayServer": "./src/relayServer.ts"
   },

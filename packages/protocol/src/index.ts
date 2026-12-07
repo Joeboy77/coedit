@@ -1,10 +1,24 @@
 export { toBytes, type ReceivedData } from './bytes.js';
+export { CLOSE_CODES, type CloseReason } from './closeCodes.js';
 export { COMPRESSION_THRESHOLD_BYTES, pack, unpack } from './compression.js';
-export { decodeControlBody, encodeControlBody, type ControlBody } from './control.js';
 export {
+  credentialSchema,
+  decodeControlBody,
+  encodeControlBody,
+  MAX_TOKEN_LENGTH,
+  profileSchema,
+  type ControlBody,
+  type Credential,
+  type Profile,
+} from './control.js';
+export {
+  authAudience,
   decodeRoomKey,
+  DEVICE_PUBLIC_KEY_BYTES,
+  DEVICE_SECRET_KEY_BYTES,
   encodeRoomKey,
   fromBase64Url,
+  generateDeviceKeyPair,
   generateRoomKey,
   initCrypto,
   open,
@@ -12,7 +26,12 @@ export {
   randomId,
   ROOM_KEY_BYTES,
   seal,
+  SIGNATURE_BYTES,
+  signChallenge,
   toBase64Url,
+  userIdFromPublicKey,
+  verifyChallenge,
+  type DeviceKeyPair,
   type Sealed,
 } from './crypto.js';
 export {
@@ -29,10 +48,13 @@ export { idSchema, SERVER_ID, senderSchema } from './ids.js';
 export {
   CLIENT_CONTROL_TYPES,
   ENCRYPTED_TYPES,
+  isClientControlType,
   isEncryptedType,
   isServerControlType,
+  isWriteType,
   MESSAGE_TYPES,
   SERVER_CONTROL_TYPES,
+  WRITE_TYPES,
   type ClientControlType,
   type ControlType,
   type EncryptedType,
@@ -48,4 +70,5 @@ export {
   type EncryptedMessage,
   type SealOptions,
 } from './secureEnvelope.js';
+export { canEdit, guestRoleSchema, roleSchema, type GuestRole, type Role } from './roles.js';
 export { PROTOCOL_VERSION } from './version.js';

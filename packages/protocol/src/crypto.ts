@@ -94,3 +94,63 @@ export function open(
     return null;
   }
 }
+
+export const DEVICE_PUBLIC_KEY_BYTES = 32;
+export const DEVICE_SECRET_KEY_BYTES = 64;
+export const SIGNATURE_BYTES = 64;
+const USER_ID_HASH_BYTES = 12;
+const AUTH_CONTEXT = 'coedit-auth-v1\n';
+
+export interface DeviceKeyPair {
+  readonly publicKey: Uint8Array;
+  readonly secretKey: Uint8Array;
+}
+
+export function generateDeviceKeyPair(): DeviceKeyPair {
+  requireReady();
+  const pair = sodium.crypto_sign_keypair();
+  return { publicKey: pair.publicKey, secretKey: pair.privateKey };
+}
+
+export function userIdFromPublicKey(publicKey: Uint8Array): string {
+  requireReady();
+  return toBase64Url(sodium.crypto_generichash(USER_ID_HASH_BYTES, publicKey, null));
+}
+
+export function authAudience(serverUrl: string): string {
+  return new URL(serverUrl).origin;
+}
+
+function authMessage(audience: string, challenge: string): Uint8Array {
+  return new TextEncoder().encode(`${AUTH_CONTEXT}${audience}\n${challenge}`);
+}
+
+export function signChallenge(
+  secretKey: Uint8Array,
+  audience: string,
+  challenge: string,
+): Uint8Array {
+  requireReady();
+  return sodium.crypto_sign_detached(authMessage(audience, challenge), secretKey);
+}
+
+export function verifyChallenge(
+  publicKey: Uint8Array,
+  audience: string,
+  challenge: string,
+  signature: Uint8Array,
+): boolean {
+  requireReady();
+  if (publicKey.length !== DEVICE_PUBLIC_KEY_BYTES || signature.length !== SIGNATURE_BYTES) {
+    return false;
+  }
+  try {
+    return sodium.crypto_sign_verify_detached(
+      signature,
+      authMessage(audience, challenge),
+      publicKey,
+    );
+  } catch {
+    return false;
+  }
+}

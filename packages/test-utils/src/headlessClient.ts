@@ -1,12 +1,15 @@
 import { DocRegistry, LOCAL_ORIGIN, RoomClient, type Scheduler } from '@coedit/core';
+import type { Credential, GuestRole } from '@coedit/protocol';
 import * as Y from 'yjs';
-import type { InMemoryNetwork, NetworkLink } from './inMemoryNetwork.js';
+import type { Identity, InMemoryNetwork, NetworkLink } from './inMemoryNetwork.js';
 import { seededRandom, type Random } from './random.js';
 
 export interface HeadlessClientOptions {
   readonly roomId: string;
-  readonly userId: string;
+  readonly identity: Identity;
+  readonly credential: Credential;
   readonly key: Uint8Array;
+  readonly approveAs?: GuestRole;
   readonly scheduler: Scheduler;
   readonly random?: Random;
 }
@@ -36,7 +39,11 @@ export class HeadlessClient {
   }
 
   get userId(): string {
-    return this.options.userId;
+    return this.options.identity.userId;
+  }
+
+  get client(): RoomClient | null {
+    return this.connected?.client ?? null;
   }
 
   get isConnected(): boolean {
@@ -92,9 +99,11 @@ export class HeadlessClient {
     const client = new RoomClient({
       url: 'memory://relay',
       roomId: this.options.roomId,
-      userId: this.options.userId,
+      userId: this.options.identity.userId,
       key: this.options.key,
       clientVersion: 'headless',
+      token: this.options.identity.token,
+      credential: this.options.credential,
       connect: this.network.connect,
       scheduler: this.options.scheduler,
     });
@@ -109,6 +118,16 @@ export class HeadlessClient {
     client.onMessage.on((message) => {
       registry.handleMessage(message);
     });
+    const { approveAs } = this.options;
+    if (approveAs !== undefined) {
+      client.onJoinRequest.on((request) => {
+        client.sendControl('join-decision', {
+          userId: request.userId,
+          accept: true,
+          role: approveAs,
+        });
+      });
+    }
     const pending = client.connect();
     const link = this.network.latestLink;
     if (link === undefined) {

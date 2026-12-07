@@ -1,47 +1,10 @@
-import type { AddressInfo } from 'node:net';
-import { createServer, type Server } from 'node:http';
-import { decodeEnvelope, toBytes } from '@coedit/protocol';
+import { CLOSE_CODES, decodeEnvelope, toBytes } from '@coedit/protocol';
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket, { type RawData } from 'ws';
-import { createLogger } from '../src/logger.js';
-import { CLOSE_CODES, RoomRouter } from '../src/relay/roomRouter.js';
-import { attachRelay, RELAY_PATH, type AttachedRelay } from '../src/relay/webSocketRelay.js';
-import { dataFrame, helloFrame } from './support/frames.js';
+import { controlFrame, dataFrame, helloFrame } from './support/frames.js';
+import { startRelay, stopRelays } from './support/relayFixture.js';
 
-interface Running {
-  server: Server;
-  relay: AttachedRelay;
-  url: string;
-}
-
-const running: Running[] = [];
-
-async function start(
-  options = { maxMessageBytes: 4_096, helloTimeoutMs: 2_000 },
-): Promise<Running> {
-  const server = createServer();
-  const router = new RoomRouter(
-    { maxParticipants: 25 },
-    createLogger(() => undefined),
-  );
-  const relay = attachRelay(server, router, options);
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as AddressInfo;
-  const instance = { server, relay, url: `ws://127.0.0.1:${String(port)}` };
-  running.push(instance);
-  return instance;
-}
-
-afterEach(async () => {
-  for (const instance of running.splice(0)) {
-    await instance.relay.close();
-    await new Promise<void>((resolve) =>
-      instance.server.close(() => {
-        resolve();
-      }),
-    );
-  }
-});
+afterEach(stopRelays);
 
 class TestSocket {
   readonly messages: Uint8Array[] = [];
@@ -87,28 +50,85 @@ class TestSocket {
 }
 
 describe('WebSocket relay', () => {
-  it('admits clients and routes frames between them', async () => {
-    const { url } = await start();
-    const alice = await TestSocket.open(`${url}${RELAY_PATH}`);
-    alice.socket.send(helloFrame('room', 'alice'));
-    await alice.nextMessage();
-    const bob = await TestSocket.open(`${url}${RELAY_PATH}`);
-    bob.socket.send(helloFrame('room', 'bob'));
-    await bob.nextMessage();
-    await alice.nextMessage();
+  it('admits a host, holds a guest for approval and routes frames once approved', async () => {
+    const running = await startRelay();
+    const hostUser = running.user('Host');
+    const guestUser = running.user('Guest');
+    const room = running.relay.directory.create(hostUser.userId);
+    if (room === null) {
+      throw new Error('room');
+    }
+    const host = await TestSocket.open(running.wsUrl);
+    host.socket.send(
+      helloFrame({
+        roomId: room.roomId,
+        userId: hostUser.userId,
+        token: hostUser.token,
+        credential: { kind: 'host', hostToken: room.hostToken },
+      }),
+    );
+    expect(typeOf(await host.nextMessage())).toBe('welcome');
 
-    const frame = dataFrame({ roomId: 'room', from: 'alice', docId: 'file' });
-    alice.socket.send(frame);
+    const guest = await TestSocket.open(running.wsUrl);
+    guest.socket.send(
+      helloFrame({
+        roomId: room.roomId,
+        userId: guestUser.userId,
+        token: guestUser.token,
+        credential: { kind: 'invite', inviteToken: room.invite.inviteToken },
+      }),
+    );
+    expect(typeOf(await guest.nextMessage())).toBe('join-pending');
+    expect(typeOf(await host.nextMessage())).toBe('join-request');
 
-    expect(await bob.nextMessage()).toEqual(frame);
-    alice.socket.close();
-    const left = decodeEnvelope(await bob.nextMessage());
-    expect(left.ok && left.envelope.type).toBe('participant-left');
+    host.socket.send(
+      controlFrame(room.roomId, hostUser.userId, 'join-decision', {
+        userId: guestUser.userId,
+        accept: true,
+        role: 'editor',
+      }),
+    );
+    expect(typeOf(await guest.nextMessage())).toBe('welcome');
+    expect(typeOf(await host.nextMessage())).toBe('participant-joined');
+
+    const frame = dataFrame({ roomId: room.roomId, from: hostUser.userId, docId: 'file' });
+    host.socket.send(frame);
+    expect(await guest.nextMessage()).toEqual(frame);
+
+    host.socket.close();
+    expect(typeOf(await guest.nextMessage())).toBe('participant-left');
+    expect(running.logLines.some((line) => line.includes('participant_joined'))).toBe(true);
+  });
+
+  it('closes everyone when the host deletes the room', async () => {
+    const running = await startRelay();
+    const hostUser = running.user('Host');
+    const room = running.relay.directory.create(hostUser.userId);
+    if (room === null) {
+      throw new Error('room');
+    }
+    const host = await TestSocket.open(running.wsUrl);
+    host.socket.send(
+      helloFrame({
+        roomId: room.roomId,
+        userId: hostUser.userId,
+        token: hostUser.token,
+        credential: { kind: 'host', hostToken: room.hostToken },
+      }),
+    );
+    await host.nextMessage();
+    const response = await fetch(`${running.baseUrl}/v1/rooms/${room.roomId}`, {
+      method: 'DELETE',
+      headers: { authorization: `Bearer ${hostUser.token}` },
+    });
+
+    expect(response.status).toBe(204);
+    expect((await host.closed).code).toBe(CLOSE_CODES.roomEnded);
   });
 
   it('refuses upgrades on other paths', async () => {
-    const { url } = await start();
-    const socket = new WebSocket(`${url}/elsewhere`);
+    const running = await startRelay();
+    const socket = new WebSocket(running.wsUrl.replace('/v1/ws', '/elsewhere'));
 
     await expect(
       new Promise((_resolve, reject) => {
@@ -118,28 +138,42 @@ describe('WebSocket relay', () => {
   });
 
   it('closes connections that send text frames', async () => {
-    const { url } = await start();
-    const client = await TestSocket.open(`${url}${RELAY_PATH}`);
+    const running = await startRelay();
+    const client = await TestSocket.open(running.wsUrl);
     client.socket.send('hello');
 
     expect((await client.closed).code).toBe(1003);
   });
 
   it('closes connections that send oversized frames', async () => {
-    const { url } = await start();
-    const client = await TestSocket.open(`${url}${RELAY_PATH}`);
+    const running = await startRelay();
+    const client = await TestSocket.open(running.wsUrl);
     client.socket.send(new Uint8Array(10_000));
 
     expect((await client.closed).code).toBe(1009);
   });
 
   it('closes connections that never say hello', async () => {
-    const { url } = await start({ maxMessageBytes: 4_096, helloTimeoutMs: 50 });
-    const client = await TestSocket.open(`${url}${RELAY_PATH}`);
+    const running = await startRelay({}, { helloTimeoutMs: 50 });
+    const client = await TestSocket.open(running.wsUrl);
 
     expect(await client.closed).toEqual({
       code: CLOSE_CODES.helloTimeout,
-      reason: 'hello_timeout',
+      reason: 'helloTimeout',
     });
   });
+
+  it('closes everything when the server shuts down', async () => {
+    const running = await startRelay();
+    const client = await TestSocket.open(running.wsUrl);
+    await running.relay.close();
+
+    await client.closed;
+    expect(running.relay.http.listening).toBe(false);
+  });
 });
+
+function typeOf(bytes: Uint8Array): string | null {
+  const decoded = decodeEnvelope(bytes);
+  return decoded.ok ? decoded.envelope.type : null;
+}

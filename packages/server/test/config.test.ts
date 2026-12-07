@@ -12,6 +12,9 @@ describe('loadConfig', () => {
       maxMessageBytes: 1_048_576,
       roomRetentionDays: 30,
       hostGraceSeconds: 300,
+      maxRooms: 10_000,
+      trustProxy: false,
+      extensionId: 'coedit.coedit',
     });
   });
 
@@ -52,5 +55,26 @@ describe('loadConfig', () => {
       expect(issues.some((issue) => issue.startsWith('PUBLIC_URL'))).toBe(true);
       expect(issues.join(' ')).not.toContain(secretLookingValue);
     }
+  });
+
+  it('reads the proxy flag, extension id and server secret', () => {
+    const secret = 'a'.repeat(43);
+    const config = loadConfig({
+      TRUST_PROXY: 'true',
+      EXTENSION_ID: 'acme.coedit',
+      SERVER_SECRET: secret,
+    });
+
+    expect(config.trustProxy).toBe(true);
+    expect(config.extensionId).toBe('acme.coedit');
+    expect(config.serverSecret).toEqual(Buffer.from(secret, 'base64url'));
+  });
+
+  it.each([
+    ['a short server secret', { SERVER_SECRET: 'short' }],
+    ['an extension id without a publisher', { EXTENSION_ID: 'coedit' }],
+    ['a proxy flag that is not a boolean', { TRUST_PROXY: 'yes' }],
+  ])('rejects %s', (_label, env) => {
+    expect(() => loadConfig(env)).toThrow(ConfigError);
   });
 });

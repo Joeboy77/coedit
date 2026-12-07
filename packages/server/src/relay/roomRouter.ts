@@ -1,32 +1,52 @@
 import {
+  canEdit,
+  CLOSE_CODES,
   decodeControlBody,
   decodeEnvelope,
   encodeControlEnvelope,
+  isClientControlType,
   isEncryptedType,
+  isWriteType,
   NONCE_BYTES,
   PROTOCOL_VERSION,
   SERVER_ID,
+  type ClientControlType,
+  type CloseReason,
   type ControlBody,
   type Envelope,
+  type Profile,
+  type Role,
   type ServerControlType,
 } from '@coedit/protocol';
+import type { Identity } from '../auth/authService.js';
 import type { Logger } from '../logger.js';
+import type { RateLimiter } from '../rateLimiter.js';
+import type { RoomDirectory } from '../rooms/roomDirectory.js';
+
+export { CLOSE_CODES };
+
+export const APPROVAL_TIMEOUT_MS = 120_000;
+export const MAX_PENDING_PER_ROOM = 20;
 
 export interface Peer {
   send(bytes: Uint8Array): void;
   close(code: number, reason: string): void;
 }
 
-export const CLOSE_CODES = {
-  invalidHello: 4400,
-  roomFull: 4403,
-  helloTimeout: 4408,
-  duplicateUser: 4409,
-  unsupportedProtocol: 4426,
-} as const;
+export interface PeerInfo {
+  readonly address: string;
+}
 
 export interface RouterLimits {
   readonly maxParticipants: number;
+  readonly approvalTimeoutMs?: number;
+}
+
+export interface RouterDependencies {
+  readonly identify: (token: string) => Identity | null;
+  readonly directory: RoomDirectory;
+  readonly joinLimiter: RateLimiter;
+  readonly schedule?: (callback: () => void, delayMs: number) => () => void;
 }
 
 export interface RouterStats {
@@ -43,105 +63,326 @@ export interface Connection {
 interface Member {
   readonly userId: string;
   readonly peer: Peer;
+  role: Role;
+}
+
+interface PendingGuest {
+  readonly userId: string;
+  readonly peer: Peer;
+  readonly profile: Profile;
+  readonly cancelTimeout: () => void;
+  readonly admitted: (member: Member) => void;
+}
+
+interface LiveRoom {
+  readonly members: Map<string, Member>;
+  readonly pending: Map<string, PendingGuest>;
 }
 
 type ConnectionState =
   | { readonly kind: 'awaiting-hello' }
+  | { readonly kind: 'pending'; readonly roomId: string; readonly guest: PendingGuest }
   | { readonly kind: 'joined'; readonly roomId: string; readonly member: Member }
   | { readonly kind: 'closed' };
 
+const defaultSchedule = (callback: () => void, delayMs: number): (() => void) => {
+  const timer = setTimeout(callback, delayMs);
+  return () => {
+    clearTimeout(timer);
+  };
+};
+
+function closeWith(peer: Peer, reason: CloseReason): ConnectionState {
+  peer.close(CLOSE_CODES[reason], reason);
+  return { kind: 'closed' };
+}
+
 export class RoomRouter {
-  private readonly rooms = new Map<string, Map<string, Member>>();
+  private readonly rooms = new Map<string, LiveRoom>();
+  private readonly schedule: (callback: () => void, delayMs: number) => () => void;
   private droppedCount = 0;
   private forwardedCount = 0;
 
   constructor(
     private readonly limits: RouterLimits,
     private readonly logger: Logger,
-  ) {}
+    private readonly dependencies: RouterDependencies,
+  ) {
+    this.schedule = dependencies.schedule ?? defaultSchedule;
+  }
 
   get stats(): RouterStats {
     return { dropped: this.droppedCount, forwarded: this.forwardedCount };
   }
 
   participantsOf(roomId: string): string[] {
-    return [...(this.rooms.get(roomId)?.keys() ?? [])];
+    return [...(this.rooms.get(roomId)?.members.keys() ?? [])];
   }
 
-  connect(peer: Peer): Connection {
+  pendingOf(roomId: string): string[] {
+    return [...(this.rooms.get(roomId)?.pending.keys() ?? [])];
+  }
+
+  endRoom(roomId: string): void {
+    const room = this.rooms.get(roomId);
+    if (room === undefined) {
+      return;
+    }
+    for (const guest of [...room.pending.values()]) {
+      closeWith(guest.peer, 'roomEnded');
+    }
+    for (const member of [...room.members.values()]) {
+      closeWith(member.peer, 'roomEnded');
+    }
+  }
+
+  connect(peer: Peer, info: PeerInfo = { address: 'unknown' }): Connection {
     let state: ConnectionState = { kind: 'awaiting-hello' };
+    const admitted = (member: Member, roomId: string): void => {
+      state = { kind: 'joined', roomId, member };
+    };
     return {
       get joined() {
         return state.kind === 'joined';
       },
       receive: (bytes) => {
         if (state.kind === 'awaiting-hello') {
-          state = this.handleHello(peer, bytes);
+          state = this.handleHello(peer, info, bytes, admitted);
         } else if (state.kind === 'joined') {
-          this.route(state.roomId, state.member, bytes);
+          this.receiveFromMember(state.roomId, state.member, bytes);
+        } else if (state.kind === 'pending') {
+          this.droppedCount += 1;
         }
       },
       disconnect: () => {
         if (state.kind === 'joined') {
           this.leave(state.roomId, state.member);
+        } else if (state.kind === 'pending') {
+          this.cancelPending(state.roomId, state.guest);
         }
         state = { kind: 'closed' };
       },
     };
   }
 
-  private handleHello(peer: Peer, bytes: Uint8Array): ConnectionState {
+  private handleHello(
+    peer: Peer,
+    info: PeerInfo,
+    bytes: Uint8Array,
+    admitted: (member: Member, roomId: string) => void,
+  ): ConnectionState {
     const decoded = decodeEnvelope(bytes);
     if (!decoded.ok || decoded.envelope.type !== 'hello' || decoded.envelope.nonce.length !== 0) {
-      peer.close(CLOSE_CODES.invalidHello, 'invalid_hello');
-      return { kind: 'closed' };
+      return closeWith(peer, 'invalidHello');
     }
     const { roomId, from: userId } = decoded.envelope;
     const hello = decodeControlBody('hello', decoded.envelope.body);
     if (hello === null || userId === SERVER_ID) {
-      peer.close(CLOSE_CODES.invalidHello, 'invalid_hello');
-      return { kind: 'closed' };
+      return closeWith(peer, 'invalidHello');
     }
     if (hello.protocolVersion !== PROTOCOL_VERSION) {
-      peer.close(CLOSE_CODES.unsupportedProtocol, 'unsupported_protocol');
-      return { kind: 'closed' };
+      return closeWith(peer, 'unsupportedProtocol');
     }
-    const room = this.rooms.get(roomId) ?? new Map<string, Member>();
-    if (room.has(userId)) {
-      peer.close(CLOSE_CODES.duplicateUser, 'duplicate_user');
-      return { kind: 'closed' };
+    const identity = this.dependencies.identify(hello.token);
+    if (identity?.userId !== userId) {
+      return closeWith(peer, 'unauthorized');
     }
-    if (room.size >= this.limits.maxParticipants) {
-      peer.close(CLOSE_CODES.roomFull, 'room_full');
-      return { kind: 'closed' };
+    const { directory } = this.dependencies;
+    if (!directory.has(roomId)) {
+      return closeWith(peer, 'roomNotFound');
     }
-    const member: Member = { userId, peer };
-    room.set(userId, member);
-    this.rooms.set(roomId, room);
-    this.sendControl(member, roomId, 'welcome', { participants: [...room.keys()] });
-    for (const other of room.values()) {
-      if (other !== member) {
-        this.sendControl(other, roomId, 'participant-joined', { userId });
+    const room = this.rooms.get(roomId) ?? { members: new Map(), pending: new Map() };
+    if (room.members.has(userId) || room.pending.has(userId)) {
+      return closeWith(peer, 'duplicateUser');
+    }
+    if (room.members.size + room.pending.size >= this.limits.maxParticipants) {
+      return closeWith(peer, 'roomFull');
+    }
+    const { credential } = hello;
+    if (credential.kind === 'host') {
+      if (!directory.isHostToken(roomId, userId, credential.hostToken)) {
+        return closeWith(peer, 'unauthorized');
       }
+      this.rooms.set(roomId, room);
+      const member = this.admit(roomId, room, userId, 'host', peer);
+      return { kind: 'joined', roomId, member };
     }
-    this.logger.info('participant_joined', { roomId, participants: room.size });
-    return { kind: 'joined', roomId, member };
+    if (!directory.isValidInvite(roomId, credential.inviteToken)) {
+      return closeWith(peer, 'unauthorized');
+    }
+    if (directory.isBanned(roomId, userId)) {
+      return closeWith(peer, 'removed');
+    }
+    const knownRole = directory.roleOf(roomId, userId);
+    if (knownRole !== null && knownRole !== 'host') {
+      this.rooms.set(roomId, room);
+      const member = this.admit(roomId, room, userId, knownRole, peer);
+      return { kind: 'joined', roomId, member };
+    }
+    if (!this.dependencies.joinLimiter.takeAll([`user:${userId}`, `ip:${info.address}`])) {
+      return closeWith(peer, 'rateLimited');
+    }
+    const host = this.hostMember(roomId, room);
+    if (host === undefined) {
+      return closeWith(peer, 'hostOffline');
+    }
+    if (room.pending.size >= MAX_PENDING_PER_ROOM) {
+      return closeWith(peer, 'roomFull');
+    }
+    this.rooms.set(roomId, room);
+    const timeoutMs = this.limits.approvalTimeoutMs ?? APPROVAL_TIMEOUT_MS;
+    const guest: PendingGuest = {
+      userId,
+      peer,
+      profile: identity.profile,
+      cancelTimeout: this.schedule(() => {
+        if (room.pending.get(userId) === guest) {
+          closeWith(peer, 'approvalTimeout');
+        }
+      }, timeoutMs),
+      admitted: (member) => {
+        admitted(member, roomId);
+      },
+    };
+    room.pending.set(userId, guest);
+    this.sendControl(peer, userId, roomId, 'join-pending', { timeoutMs });
+    this.sendControl(host.peer, host.userId, roomId, 'join-request', {
+      userId,
+      profile: identity.profile,
+    });
+    this.logger.info('join_requested', { roomId, pending: room.pending.size });
+    return { kind: 'pending', roomId, guest };
   }
 
-  private route(roomId: string, sender: Member, bytes: Uint8Array): void {
+  private admit(roomId: string, room: LiveRoom, userId: string, role: Role, peer: Peer): Member {
+    const member: Member = { userId, peer, role };
+    room.members.set(userId, member);
+    this.dependencies.directory.connected(roomId);
+    this.sendControl(peer, userId, roomId, 'welcome', {
+      role,
+      participants: [...room.members.values()].map((other) => ({
+        userId: other.userId,
+        role: other.role,
+      })),
+    });
+    for (const other of room.members.values()) {
+      if (other !== member) {
+        this.sendControl(other.peer, other.userId, roomId, 'participant-joined', { userId, role });
+      }
+    }
+    this.logger.info('participant_joined', { roomId, participants: room.members.size, role });
+    return member;
+  }
+
+  private hostMember(roomId: string, room: LiveRoom): Member | undefined {
+    const hostUserId = this.dependencies.directory.hostOf(roomId);
+    return hostUserId === null ? undefined : room.members.get(hostUserId);
+  }
+
+  private receiveFromMember(roomId: string, sender: Member, bytes: Uint8Array): void {
     const decoded = decodeEnvelope(bytes);
-    if (!decoded.ok || !this.isRoutable(decoded.envelope, roomId, sender)) {
+    if (
+      !decoded.ok ||
+      decoded.envelope.roomId !== roomId ||
+      decoded.envelope.from !== sender.userId
+    ) {
       this.droppedCount += 1;
       return;
     }
+    const { envelope } = decoded;
+    if (isClientControlType(envelope.type)) {
+      this.receiveControl(roomId, sender, envelope, envelope.type);
+      return;
+    }
+    this.route(roomId, sender, envelope, bytes);
+  }
+
+  private receiveControl(
+    roomId: string,
+    sender: Member,
+    envelope: Envelope,
+    type: ClientControlType,
+  ): void {
     const room = this.rooms.get(roomId);
-    const { to } = decoded.envelope;
-    if (room === undefined) {
+    if (room === undefined || sender.role !== 'host' || envelope.nonce.length !== 0) {
       this.droppedCount += 1;
       return;
     }
+    switch (type) {
+      case 'join-decision': {
+        const body = decodeControlBody('join-decision', envelope.body);
+        const guest = body === null ? undefined : room.pending.get(body.userId);
+        if (body === null || guest === undefined) {
+          this.droppedCount += 1;
+          return;
+        }
+        room.pending.delete(guest.userId);
+        guest.cancelTimeout();
+        if (!body.accept) {
+          closeWith(guest.peer, 'declined');
+          this.logger.info('join_declined', { roomId });
+          return;
+        }
+        this.dependencies.directory.admit(roomId, guest.userId, body.role);
+        guest.admitted(this.admit(roomId, room, guest.userId, body.role, guest.peer));
+        return;
+      }
+      case 'role-set': {
+        const body = decodeControlBody('role-set', envelope.body);
+        const member = body === null ? undefined : room.members.get(body.userId);
+        if (
+          body === null ||
+          member === undefined ||
+          member.role === 'host' ||
+          !this.dependencies.directory.setRole(roomId, body.userId, body.role)
+        ) {
+          this.droppedCount += 1;
+          return;
+        }
+        member.role = body.role;
+        for (const other of room.members.values()) {
+          this.sendControl(other.peer, other.userId, roomId, 'role-changed', {
+            userId: body.userId,
+            role: body.role,
+          });
+        }
+        return;
+      }
+      case 'remove': {
+        const body = decodeControlBody('remove', envelope.body);
+        if (body === null || body.userId === sender.userId) {
+          this.droppedCount += 1;
+          return;
+        }
+        this.dependencies.directory.ban(roomId, body.userId);
+        const target = room.members.get(body.userId) ?? room.pending.get(body.userId);
+        if (target !== undefined) {
+          closeWith(target.peer, 'removed');
+        }
+        this.logger.info('participant_removed', { roomId });
+        return;
+      }
+      case 'hello':
+        this.droppedCount += 1;
+        return;
+    }
+  }
+
+  private route(roomId: string, sender: Member, envelope: Envelope, bytes: Uint8Array): void {
+    const room = this.rooms.get(roomId);
+    if (
+      room === undefined ||
+      !isEncryptedType(envelope.type) ||
+      envelope.docId === undefined ||
+      envelope.nonce.length !== NONCE_BYTES ||
+      (isWriteType(envelope.type) && !canEdit(sender.role))
+    ) {
+      this.droppedCount += 1;
+      return;
+    }
+    const { to } = envelope;
     if (to !== undefined) {
-      const recipient = room.get(to);
+      const recipient = room.members.get(to);
       if (recipient === undefined || recipient === sender) {
         this.droppedCount += 1;
         return;
@@ -150,7 +391,7 @@ export class RoomRouter {
       this.forwardedCount += 1;
       return;
     }
-    for (const member of room.values()) {
+    for (const member of room.members.values()) {
       if (member !== sender) {
         member.peer.send(bytes);
         this.forwardedCount += 1;
@@ -158,39 +399,54 @@ export class RoomRouter {
     }
   }
 
-  private isRoutable(envelope: Envelope, roomId: string, sender: Member): boolean {
-    return (
-      isEncryptedType(envelope.type) &&
-      envelope.roomId === roomId &&
-      envelope.from === sender.userId &&
-      envelope.docId !== undefined &&
-      envelope.nonce.length === NONCE_BYTES
-    );
+  private cancelPending(roomId: string, guest: PendingGuest): void {
+    const room = this.rooms.get(roomId);
+    if (room?.pending.get(guest.userId) !== guest) {
+      return;
+    }
+    room.pending.delete(guest.userId);
+    guest.cancelTimeout();
+    const host = this.hostMember(roomId, room);
+    if (host !== undefined) {
+      this.sendControl(host.peer, host.userId, roomId, 'join-cancelled', { userId: guest.userId });
+    }
+    this.forgetIfEmpty(roomId, room);
   }
 
   private leave(roomId: string, member: Member): void {
     const room = this.rooms.get(roomId);
-    if (room?.get(member.userId) !== member) {
+    if (room?.members.get(member.userId) !== member) {
       return;
     }
-    room.delete(member.userId);
-    if (room.size === 0) {
+    room.members.delete(member.userId);
+    this.dependencies.directory.disconnected(roomId);
+    for (const other of room.members.values()) {
+      this.sendControl(other.peer, other.userId, roomId, 'participant-left', {
+        userId: member.userId,
+      });
+    }
+    if (member.role === 'host') {
+      for (const guest of [...room.pending.values()]) {
+        closeWith(guest.peer, 'hostOffline');
+      }
+    }
+    this.forgetIfEmpty(roomId, room);
+    this.logger.info('participant_left', { roomId, participants: room.members.size });
+  }
+
+  private forgetIfEmpty(roomId: string, room: LiveRoom): void {
+    if (room.members.size === 0 && room.pending.size === 0 && this.rooms.get(roomId) === room) {
       this.rooms.delete(roomId);
     }
-    for (const other of room.values()) {
-      this.sendControl(other, roomId, 'participant-left', { userId: member.userId });
-    }
-    this.logger.info('participant_left', { roomId, participants: room.size });
   }
 
   private sendControl<T extends ServerControlType>(
-    member: Member,
+    peer: Peer,
+    userId: string,
     roomId: string,
     type: T,
     body: ControlBody<T>,
   ): void {
-    member.peer.send(
-      encodeControlEnvelope({ type, roomId, from: SERVER_ID, to: member.userId, seq: 0, body }),
-    );
+    peer.send(encodeControlEnvelope({ type, roomId, from: SERVER_ID, to: userId, seq: 0, body }));
   }
 }

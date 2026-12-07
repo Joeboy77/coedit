@@ -1,8 +1,9 @@
 import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
-import { toBytes } from '@coedit/protocol';
+import { CLOSE_CODES, toBytes } from '@coedit/protocol';
+import { remoteAddress } from '../httpServer.js';
 import { WebSocketServer, type RawData, type WebSocket } from 'ws';
-import { CLOSE_CODES, type RoomRouter } from './roomRouter.js';
+import type { RoomRouter } from './roomRouter.js';
 
 export const RELAY_PATH = '/v1/ws';
 
@@ -11,6 +12,7 @@ const UNSUPPORTED_DATA = 1003;
 export interface RelayOptions {
   readonly maxMessageBytes: number;
   readonly helloTimeoutMs: number;
+  readonly trustProxy: boolean;
 }
 
 export interface AttachedRelay {
@@ -34,22 +36,25 @@ export function attachRelay(
       return;
     }
     sockets.handleUpgrade(request, socket, head, (webSocket) => {
-      serve(webSocket);
+      serve(webSocket, remoteAddress(request, options.trustProxy));
     });
   };
 
-  const serve = (webSocket: WebSocket): void => {
-    const connection = router.connect({
-      send: (bytes) => {
-        webSocket.send(bytes);
+  const serve = (webSocket: WebSocket, address: string): void => {
+    const connection = router.connect(
+      {
+        send: (bytes) => {
+          webSocket.send(bytes);
+        },
+        close: (code, reason) => {
+          webSocket.close(code, reason);
+        },
       },
-      close: (code, reason) => {
-        webSocket.close(code, reason);
-      },
-    });
+      { address },
+    );
     const helloTimer = setTimeout(() => {
       if (!connection.joined) {
-        webSocket.close(CLOSE_CODES.helloTimeout, 'hello_timeout');
+        webSocket.close(CLOSE_CODES.helloTimeout, 'helloTimeout');
       }
     }, options.helloTimeoutMs);
     webSocket.on('message', (data: RawData, isBinary: boolean) => {

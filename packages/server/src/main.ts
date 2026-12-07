@@ -2,7 +2,7 @@ import { ConfigError, loadConfig } from './config.js';
 import { createLogger } from './logger.js';
 import { createRelayServer } from './relayServer.js';
 
-function main(): void {
+async function main(): Promise<void> {
   const logger = createLogger((line) => process.stdout.write(`${line}\n`));
 
   let config;
@@ -17,7 +17,7 @@ function main(): void {
     throw error;
   }
 
-  const relay = createRelayServer(config, logger);
+  const relay = await createRelayServer(config, logger);
   const server = relay.http;
   server.on('error', (error: NodeJS.ErrnoException) => {
     logger.error('server_failed', { code: error.code ?? 'unknown' });
@@ -45,4 +45,6 @@ function main(): void {
   process.once('SIGINT', shutdown);
 }
 
-main();
+main().catch(() => {
+  process.exitCode = 1;
+});

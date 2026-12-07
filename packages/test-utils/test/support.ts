@@ -23,11 +23,24 @@ export async function startRoom(
   const scheduler = new ManualScheduler();
   const random = seededRandom(seed);
   const key = generateRoomKey();
+  const identities = Array.from({ length: clientCount }, (_, index) =>
+    network.signIn(`User ${String(index)}`),
+  );
+  const [hostIdentity] = identities;
+  if (hostIdentity === undefined) {
+    throw new Error('A room needs at least one client.');
+  }
+  const created = network.createRoom(hostIdentity);
   const clients: HeadlessClient[] = [];
-  for (let index = 0; index < clientCount; index += 1) {
+  for (const [index, identity] of identities.entries()) {
     const client = await HeadlessClient.join(network, {
-      roomId: 'room',
-      userId: `user${String(index)}`,
+      roomId: created.roomId,
+      identity,
+      credential:
+        index === 0
+          ? { kind: 'host', hostToken: created.hostToken }
+          : { kind: 'invite', inviteToken: created.invite.inviteToken },
+      approveAs: 'editor',
       key,
       scheduler,
       random,

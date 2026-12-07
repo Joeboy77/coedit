@@ -1,17 +1,55 @@
 import { z } from 'zod';
 import { idSchema } from './ids.js';
+import { guestRoleSchema, roleSchema } from './roles.js';
 import type { ControlType } from './messageTypes.js';
+
+export const MAX_TOKEN_LENGTH = 2_048;
+
+const tokenSchema = z.string().min(1).max(MAX_TOKEN_LENGTH);
+const memberSchema = z.strictObject({ userId: idSchema, role: roleSchema });
+
+export const credentialSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('host'), hostToken: tokenSchema }),
+  z.strictObject({ kind: z.literal('invite'), inviteToken: tokenSchema }),
+]);
+
+export type Credential = z.infer<typeof credentialSchema>;
+
+export const profileSchema = z.strictObject({
+  name: z.string().trim().min(1).max(64),
+  avatarUrl: z
+    .url({ protocol: /^https$/ })
+    .max(512)
+    .nullable(),
+  verified: z.boolean(),
+});
+
+export type Profile = z.infer<typeof profileSchema>;
 
 const controlSchemas = {
   hello: z.strictObject({
     protocolVersion: z.number().int().positive(),
     clientVersion: z.string().min(1).max(64),
+    token: tokenSchema,
+    credential: credentialSchema,
   }),
+  'join-decision': z.strictObject({
+    userId: idSchema,
+    accept: z.boolean(),
+    role: guestRoleSchema,
+  }),
+  'role-set': z.strictObject({ userId: idSchema, role: guestRoleSchema }),
+  remove: z.strictObject({ userId: idSchema }),
   welcome: z.strictObject({
-    participants: z.array(idSchema).max(1_000),
+    role: roleSchema,
+    participants: z.array(memberSchema).max(1_000),
   }),
-  'participant-joined': z.strictObject({ userId: idSchema }),
+  'participant-joined': memberSchema,
   'participant-left': z.strictObject({ userId: idSchema }),
+  'join-pending': z.strictObject({ timeoutMs: z.number().int().positive() }),
+  'join-request': z.strictObject({ userId: idSchema, profile: profileSchema }),
+  'join-cancelled': z.strictObject({ userId: idSchema }),
+  'role-changed': memberSchema,
 } as const satisfies Record<ControlType, z.ZodType>;
 
 export type ControlBody<T extends ControlType> = z.infer<(typeof controlSchemas)[T]>;

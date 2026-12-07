@@ -48,4 +48,16 @@ export {
   type ManifestEntry,
   type RoomMeta,
 } from './roomDocument.js';
+export {
+  decodeDeviceKeyPair,
+  httpBaseUrl,
+  RelayApi,
+  RelayApiError,
+  type CreatedRoom,
+  type HttpFetch,
+  type HttpRequest,
+  type HttpResponse,
+  type RelayInvite,
+  type RelaySession,
+} from './relayApi.js';
 export { timerScheduler, type Cancel, type Scheduler } from './scheduler.js';
