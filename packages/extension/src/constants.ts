@@ -1,0 +1,11 @@
+export const PUBLISHER = 'coedit';
+export const EXTENSION_NAME = 'coedit';
+export const EXTENSION_ID = `${PUBLISHER}.${EXTENSION_NAME}`;
+export const OUTPUT_CHANNEL_NAME = 'CoEdit';
+export const VIEW_CONTAINER_ID = 'coedit';
+
+export const VIEW_IDS = {
+  participants: 'coedit.participants',
+  sharedFiles: 'coedit.sharedFiles',
+  session: 'coedit.session',
+} as const;

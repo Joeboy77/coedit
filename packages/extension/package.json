@@ -1,0 +1,74 @@
+{
+  "name": "coedit",
+  "displayName": "CoEdit",
+  "description": "Real-time collaborative editing for VS Code.",
+  "version": "0.0.0",
+  "private": true,
+  "publisher": "coedit",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "coedit",
+          "title": "CoEdit",
+          "icon": "media/coedit.svg"
+        }
+      ]
+    },
+    "views": {
+      "coedit": [
+        {
+          "id": "coedit.participants",
+          "name": "Participants"
+        },
+        {
+          "id": "coedit.sharedFiles",
+          "name": "Shared Files"
+        },
+        {
+          "id": "coedit.session",
+          "name": "Session"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "coedit.participants",
+        "contents": "You are not in a CoEdit session."
+      },
+      {
+        "view": "coedit.sharedFiles",
+        "contents": "Nothing is shared yet."
+      },
+      {
+        "view": "coedit.session",
+        "contents": "Session details appear here once you share or join."
+      }
+    ]
+  },
+  "scripts": {
+    "build": "esbuild src/extension.ts --bundle --platform=node --target=node20 --format=cjs --external:vscode --sourcemap --outfile=dist/extension.js",
+    "build:tests": "esbuild \"test/integration/*.test.ts\" --bundle --platform=node --target=node20 --format=cjs --external:vscode --external:mocha --sourcemap --outdir=out/test/integration",
+    "dev": "pnpm build --watch",
+    "test:integration": "pnpm build && pnpm build:tests && vscode-test",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/mocha": "^10.0.10",
+    "@types/node": "^22",
+    "@types/vscode": "~1.100.0",
+    "@vscode/test-cli": "^0.0.15",
+    "@vscode/test-electron": "^3.1.0",
+    "esbuild": "^0.28.2",
+    "typescript": "~6.0.3"
+  }
+}

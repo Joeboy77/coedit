@@ -1,0 +1,7 @@
+src/**
+test/**
+out/**
+.vscode-test/**
+.vscode-test.mjs
+tsconfig.json
+**/*.map

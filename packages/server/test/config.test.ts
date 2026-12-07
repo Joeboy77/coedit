@@ -1,0 +1,56 @@
+import { describe, expect, it } from 'vitest';
+import { ConfigError, loadConfig } from '../src/config.js';
+
+describe('loadConfig', () => {
+  it('applies the documented defaults when nothing is set', () => {
+    expect(loadConfig({})).toEqual({
+      port: 8080,
+      host: '0.0.0.0',
+      publicUrl: 'http://localhost:8080',
+      dbPath: './data/coedit.sqlite',
+      maxParticipants: 25,
+      maxMessageBytes: 1_048_576,
+      roomRetentionDays: 30,
+      hostGraceSeconds: 300,
+    });
+  });
+
+  it('reads numeric values from environment strings', () => {
+    const config = loadConfig({ PORT: '9000', MAX_PARTICIPANTS: '10', HOST_GRACE_SECONDS: '60' });
+
+    expect(config.port).toBe(9000);
+    expect(config.maxParticipants).toBe(10);
+    expect(config.hostGraceSeconds).toBe(60);
+  });
+
+  it('rejects a port that is not a number', () => {
+    expect(() => loadConfig({ PORT: 'eighty' })).toThrow(ConfigError);
+  });
+
+  it('rejects a port outside the valid range', () => {
+    expect(() => loadConfig({ PORT: '70000' })).toThrow(ConfigError);
+  });
+
+  it('rejects a public url that is not http or https', () => {
+    expect(() => loadConfig({ PUBLIC_URL: 'ftp://relay.example.com' })).toThrow(ConfigError);
+  });
+
+  it('rejects limits that are zero or negative', () => {
+    expect(() => loadConfig({ MAX_MESSAGE_BYTES: '0' })).toThrow(ConfigError);
+    expect(() => loadConfig({ ROOM_RETENTION_DAYS: '-1' })).toThrow(ConfigError);
+  });
+
+  it('names every invalid key without echoing its value', () => {
+    const secretLookingValue = 'not-a-url-but-maybe-sensitive';
+    try {
+      loadConfig({ PORT: 'x', PUBLIC_URL: secretLookingValue });
+      expect.unreachable();
+    } catch (error) {
+      expect(error).toBeInstanceOf(ConfigError);
+      const issues = (error as ConfigError).issues;
+      expect(issues.some((issue) => issue.startsWith('PORT'))).toBe(true);
+      expect(issues.some((issue) => issue.startsWith('PUBLIC_URL'))).toBe(true);
+      expect(issues.join(' ')).not.toContain(secretLookingValue);
+    }
+  });
+});
