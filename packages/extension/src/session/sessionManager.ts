@@ -4,10 +4,19 @@ import type { DocumentBindings } from '../binding/documentBindings.js';
 import type { CoEditFileSystemProvider } from '../fs/coeditFileSystemProvider.js';
 import type { SecretStore } from '../identity/deviceKeys.js';
 import type { Profile } from '../identity/profile.js';
+import type { RedactingLog } from '../log/redactingLog.js';
 import { relayUrl } from '../net/webSocketConnector.js';
 import type { RelaySessions } from '../net/relaySessions.js';
+import { clearRestore, loadRestore, saveRestore } from '../guest/restore.js';
+import {
+  addRoomFolder,
+  hasRoomFolder,
+  removeRoomFolder,
+  shouldAddRoomFolder,
+  staleRoomFolders,
+} from '../guest/workspaceFolder.js';
 import { GuestSession, type JoinCallbacks } from './guestSession.js';
-import { HostSession } from './hostSession.js';
+import { HostSession, type ShareRequest } from './hostSession.js';
 import type { Invite } from './inviteLink.js';
 import type { ApprovalPrompt, Session, SessionEnd, SessionEnvironment } from './session.js';
 
@@ -26,11 +35,12 @@ export interface SessionManagerOptions {
   readonly githubToken: () => Promise<string | undefined>;
   readonly secrets: SecretStore;
   readonly approvals: ApprovalPrompt;
-  readonly log: vscode.LogOutputChannel;
+  readonly log: RedactingLog;
 }
 
 const endMessages: Record<SessionEnd['reason'], string | null> = {
   ended_by_user: null,
+  window_closed: null,
   host_left: 'The host ended the CoEdit session.',
   connection_lost: 'The connection to the CoEdit relay was lost.',
   removed: 'The host removed you from the CoEdit session.',
@@ -48,12 +58,12 @@ export class SessionManager implements vscode.Disposable {
     return this.session;
   }
 
-  async host(document: vscode.TextDocument, serverUrl: string): Promise<HostSession> {
-    return this.begin(async () => HostSession.start(document, await this.environment(serverUrl)));
+  async host(request: ShareRequest, serverUrl: string): Promise<HostSession> {
+    return this.begin(async () => HostSession.start(request, await this.environment(serverUrl)));
   }
 
   async join(invite: Invite, callbacks: JoinCallbacks = {}): Promise<GuestSession> {
-    return this.begin(async () =>
+    const session = await this.begin(async () =>
       GuestSession.join(
         invite,
         await this.environment(invite.serverUrl),
@@ -61,14 +71,38 @@ export class SessionManager implements vscode.Disposable {
         callbacks,
       ),
     );
+    if (shouldAddRoomFolder()) {
+      await saveRestore(this.options.secrets, invite, Date.now());
+      addRoomFolder(invite.roomId, `CoEdit · ${session.hostName}`);
+    }
+    return session;
+  }
+
+  async restore(): Promise<GuestSession | null> {
+    const invite = await loadRestore(this.options.secrets, Date.now());
+    const restoring = invite !== null && hasRoomFolder(invite.roomId);
+    for (const roomId of staleRoomFolders(restoring ? invite.roomId : null)) {
+      removeRoomFolder(roomId);
+    }
+    if (!restoring) {
+      return null;
+    }
+    try {
+      return await this.join(invite);
+    } catch (error) {
+      this.options.log.warn(`Could not rejoin room ${invite.roomId} after a reload.`);
+      await clearRestore(this.options.secrets);
+      removeRoomFolder(invite.roomId);
+      throw error;
+    }
   }
 
   end(): void {
-    this.session?.end();
+    this.session?.end('ended_by_user');
   }
 
   dispose(): void {
-    this.end();
+    this.session?.end('window_closed');
     this.onDidChange.clear();
   }
 
@@ -97,6 +131,7 @@ export class SessionManager implements vscode.Disposable {
       profile.displayName,
       await this.options.githubToken(),
     );
+    this.options.log.protect(session.token);
     return {
       serverUrl,
       relayUrl: url,
@@ -119,6 +154,10 @@ export class SessionManager implements vscode.Disposable {
     this.onDidChange.emit(session);
     session.onEnded.on((end) => {
       this.session = null;
+      if (session instanceof GuestSession && end.reason !== 'window_closed') {
+        void clearRestore(this.options.secrets);
+        removeRoomFolder(session.roomId);
+      }
       void this.updateContext();
       this.onDidChange.emit(null);
       const message = endMessages[end.reason];

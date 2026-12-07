@@ -1,5 +1,7 @@
 export const COMMAND_IDS = {
   shareResource: 'coedit.shareResource',
+  shareFolder: 'coedit.shareFolder',
+  openSharedFile: 'coedit.openSharedFile',
   join: 'coedit.join',
   copyInviteLink: 'coedit.copyInviteLink',
   endSession: 'coedit.endSession',

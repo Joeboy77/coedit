@@ -9,7 +9,7 @@ const configSchema = z.object({
   PUBLIC_URL: z.url({ protocol: /^https?$/ }).default('http://localhost:8080'),
   DB_PATH: z.string().min(1).default('./data/coedit.sqlite'),
   MAX_PARTICIPANTS: positiveInt.default(25),
-  MAX_MESSAGE_BYTES: positiveInt.default(1_048_576),
+  MAX_MESSAGE_BYTES: positiveInt.default(4_194_304),
   ROOM_RETENTION_DAYS: positiveInt.default(30),
   HOST_GRACE_SECONDS: positiveInt.default(300),
   MAX_ROOMS: positiveInt.default(10_000),

@@ -28,4 +28,14 @@ export class NotificationApprovals implements ApprovalPrompt {
   cancel(userId: string): void {
     this.cancelled.add(userId);
   }
+
+  async confirmRuleChange(path: string): Promise<boolean> {
+    const apply = 'Apply New Rules';
+    const choice = await vscode.window.showWarningMessage(
+      `A participant changed ${path}, which decides which files are shared and protected. Apply the new rules?`,
+      { modal: true },
+      apply,
+    );
+    return choice === apply;
+  }
 }

@@ -9,17 +9,12 @@ import {
 import type { GitHubAccount } from '@coedit/protocol';
 import * as vscode from 'vscode';
 import type * as Y from 'yjs';
+import type { SharedTexts } from '../files/sharedTexts.js';
 import type { RoomConnection } from '../session/roomConnection.js';
 import { CursorDecorations } from './cursorDecorations.js';
 import { isTyping, type Person, type PersonRole } from './person.js';
 import { toRelativePosition } from './positions.js';
 import { nextLabelExpiry, remoteMarksFor } from './remoteMarks.js';
-
-export interface SharedText {
-  readonly fileId: string;
-  readonly uri: vscode.Uri;
-  readonly text: Y.Text;
-}
 
 export interface SessionPresenceOptions {
   readonly connection: RoomConnection;
@@ -27,7 +22,7 @@ export interface SessionPresenceOptions {
   readonly roomDoc: Y.Doc;
   readonly userId: string;
   readonly displayName: string;
-  readonly shared: SharedText;
+  readonly texts: SharedTexts;
 }
 
 function roleOrGuest(role: PersonRole | null): PersonRole {
@@ -45,7 +40,7 @@ export class SessionPresence implements vscode.Disposable {
   private disposed = false;
 
   constructor(private readonly options: SessionPresenceOptions) {
-    const { connection, roomId, userId, displayName, roomDoc, shared } = options;
+    const { connection, roomId, userId, displayName, roomDoc, texts } = options;
     this.presence = new Presence(
       roomDoc,
       userId,
@@ -80,16 +75,18 @@ export class SessionPresence implements vscode.Disposable {
         this.onChange.emit(undefined);
       }),
     );
-    const onTextChange = (_event: Y.YTextEvent, transaction: Y.Transaction): void => {
-      if (transaction.origin === LOCAL_ORIGIN) {
-        this.presence.update({ typingAt: Date.now() });
-      }
-      this.render();
-    };
-    shared.text.observe(onTextChange);
-    this.unsubscribes.push(() => {
-      shared.text.unobserve(onTextChange);
-    });
+    this.unsubscribes.push(
+      texts.onDidChangeText.on((change) => {
+        if (change.origin === LOCAL_ORIGIN) {
+          this.presence.update({ typingAt: Date.now() });
+        }
+        this.render();
+      }),
+      texts.onDidChangeSet.on(() => {
+        this.publishLocal();
+        this.render();
+      }),
+    );
     this.subscriptions.push(
       vscode.window.onDidChangeTextEditorSelection((event) => {
         if (event.textEditor === vscode.window.activeTextEditor) {
@@ -122,7 +119,7 @@ export class SessionPresence implements vscode.Disposable {
       role: this.roleOf(this.options.userId),
       github: this.githubOf(this.options.userId),
       isSelf: true,
-      inSharedFile: this.presence.localState?.fileId === this.options.shared.fileId,
+      filePath: this.pathOf(this.presence.localState?.fileId ?? null),
       typing: false,
     };
     const seen = new Set<string>([this.options.userId]);
@@ -141,7 +138,7 @@ export class SessionPresence implements vscode.Disposable {
         role: this.roleOf(participant.userId),
         github: this.githubOf(participant.userId),
         isSelf: false,
-        inSharedFile: participant.state.fileId === this.options.shared.fileId,
+        filePath: this.pathOf(participant.state.fileId),
         typing: isTyping(participant.state.typingAt, now),
       });
     }
@@ -149,11 +146,19 @@ export class SessionPresence implements vscode.Disposable {
   }
 
   async jumpTo(userId: string): Promise<boolean> {
-    const { shared } = this.options;
     const participants = this.presence.participants();
+    const target = participants.find((participant) => participant.userId === userId);
+    const fileId = target?.state.fileId ?? null;
+    if (target === undefined || fileId === null) {
+      return false;
+    }
+    const shared = await this.options.texts.ensure(fileId);
+    if (shared === null) {
+      return false;
+    }
     const marks = remoteMarksFor(
-      participants.filter((participant) => participant.userId === userId),
-      shared.fileId,
+      [target],
+      fileId,
       shared.text,
       this.colors(participants),
       Date.now(),
@@ -190,6 +195,10 @@ export class SessionPresence implements vscode.Disposable {
     this.onChange.clear();
   }
 
+  private pathOf(fileId: string | null): string | null {
+    return fileId === null ? null : this.options.texts.pathOf(fileId);
+  }
+
   private githubOf(userId: string): GitHubAccount | null {
     return this.options.connection.client.profileOf(userId)?.github ?? null;
   }
@@ -205,21 +214,18 @@ export class SessionPresence implements vscode.Disposable {
     ]);
   }
 
-  private sharedEditors(): vscode.TextEditor[] {
-    const key = this.options.shared.uri.toString();
-    return vscode.window.visibleTextEditors.filter(
-      (editor) => editor.document.uri.toString() === key,
-    );
-  }
-
   private publishLocal(): void {
     if (this.disposed) {
       return;
     }
     const editor = vscode.window.activeTextEditor;
-    const { shared } = this.options;
-    if (editor?.document.uri.toString() !== shared.uri.toString()) {
+    const { texts } = this.options;
+    const shared = editor === undefined ? null : texts.at(editor.document.uri);
+    if (editor === undefined || shared === null) {
       this.presence.update({ fileId: null, selections: [], visible: null });
+      if (editor !== undefined && texts.isShared(editor.document.uri)) {
+        void texts.request(editor.document.uri).catch(() => null);
+      }
       return;
     }
     const offset = (position: vscode.Position): number => editor.document.offsetAt(position);
@@ -244,18 +250,17 @@ export class SessionPresence implements vscode.Disposable {
     if (this.disposed) {
       return;
     }
-    const { shared } = this.options;
     const participants = this.presence.participants();
     const now = Date.now();
-    const marks = remoteMarksFor(
-      participants,
-      shared.fileId,
-      shared.text,
-      this.colors(participants),
-      now,
-    );
-    for (const editor of this.sharedEditors()) {
-      this.decorations.render(editor, marks);
+    const colors = this.colors(participants);
+    for (const editor of vscode.window.visibleTextEditors) {
+      const shared = this.options.texts.at(editor.document.uri);
+      this.decorations.render(
+        editor,
+        shared === null
+          ? []
+          : remoteMarksFor(participants, shared.fileId, shared.text, colors, now),
+      );
     }
     this.scheduleLabelExpiry(participants, now);
   }

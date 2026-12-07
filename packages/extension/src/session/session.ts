@@ -1,14 +1,17 @@
 import type { ConnectRelaySocket, Emitter, JoinRequest, RelayApi } from '@coedit/core';
 import type { GuestRole, Role } from '@coedit/protocol';
-import type * as vscode from 'vscode';
 import type { DocumentBindings } from '../binding/documentBindings.js';
 import type { SecretStore } from '../identity/deviceKeys.js';
+import type { RedactingLog } from '../log/redactingLog.js';
 import type { SessionPresence } from '../presence/sessionPresence.js';
+import type { SharedTexts } from '../files/sharedTexts.js';
 
 export type SessionRole = 'host' | 'guest';
 
 export type SessionEndReason =
-  'ended_by_user' | 'host_left' | 'connection_lost' | 'removed' | 'room_ended';
+  'ended_by_user' | 'window_closed' | 'host_left' | 'connection_lost' | 'removed' | 'room_ended';
+
+export type StopReason = Extract<SessionEndReason, 'ended_by_user' | 'window_closed'>;
 
 export interface SessionEnd {
   readonly reason: SessionEndReason;
@@ -19,8 +22,9 @@ export interface Session {
   readonly roomId: string;
   readonly onEnded: Emitter<SessionEnd>;
   readonly presence: SessionPresence;
+  readonly texts: SharedTexts;
   roleOf(userId: string): Role | null;
-  end(): void;
+  end(reason?: StopReason): void;
 }
 
 export interface JoinDecision {
@@ -31,6 +35,7 @@ export interface JoinDecision {
 export interface ApprovalPrompt {
   ask(request: JoinRequest): Promise<JoinDecision | null>;
   cancel(userId: string): void;
+  confirmRuleChange(path: string): Promise<boolean>;
 }
 
 export interface SessionEnvironment {
@@ -45,5 +50,5 @@ export interface SessionEnvironment {
   readonly bindings: DocumentBindings;
   readonly secrets: SecretStore;
   readonly approvals: ApprovalPrompt;
-  readonly log: vscode.LogOutputChannel;
+  readonly log: RedactingLog;
 }

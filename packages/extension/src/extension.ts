@@ -6,12 +6,13 @@ import { COEDIT_SCHEME, CoEditFileSystemProvider } from './fs/coeditFileSystemPr
 import { loadDeviceKeys } from './identity/deviceKeys.js';
 import { GitHubLink } from './identity/githubLink.js';
 import { ProfileStore } from './identity/profile.js';
+import { RedactingLog } from './log/redactingLog.js';
 import { nodeFetch, RelaySessions } from './net/relaySessions.js';
 import { connectWebSocket } from './net/webSocketConnector.js';
 import { SessionManager } from './session/sessionManager.js';
 import { NotificationApprovals } from './ui/approvals.js';
 import { registerCommands } from './ui/commands.js';
-import { inviteFromUri, joinWithInvite } from './ui/joinFlow.js';
+import { inviteFromUri, joinWithInvite, revealSharedFiles } from './ui/joinFlow.js';
 import { registerSidebar } from './ui/sidebar.js';
 import { SessionStatusBar } from './ui/statusBar.js';
 import type { ApprovalPrompt } from './session/session.js';
@@ -20,6 +21,7 @@ export interface CoEditApi {
   readonly sessions: SessionManager;
   readonly statusBar: SessionStatusBar;
   readonly profiles: ProfileStore;
+  readonly log: RedactingLog;
   setApprovals(prompt: ApprovalPrompt | null): void;
 }
 
@@ -30,7 +32,8 @@ function clientVersionOf(context: vscode.ExtensionContext): string {
 
 export async function activate(context: vscode.ExtensionContext): Promise<CoEditApi> {
   await initCrypto();
-  const log = vscode.window.createOutputChannel(OUTPUT_CHANNEL_NAME, { log: true });
+  const channel = vscode.window.createOutputChannel(OUTPUT_CHANNEL_NAME, { log: true });
+  const log = new RedactingLog(channel);
   const fileSystem = new CoEditFileSystemProvider();
   const bindings = new DocumentBindings(log);
   const profiles = new ProfileStore(context.globalState);
@@ -51,12 +54,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
       cancel: (userId) => {
         approvals.cancel(userId);
       },
+      confirmRuleChange: (path) => approvals.confirmRuleChange(path),
     },
     log,
   });
   const statusBar = new SessionStatusBar(sessions);
   context.subscriptions.push(
-    log,
+    channel,
     vscode.workspace.registerFileSystemProvider(COEDIT_SCHEME, fileSystem, {
       isCaseSensitive: true,
     }),
@@ -64,7 +68,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     sessions,
     statusBar,
     ...registerSidebar(sessions),
-    ...registerCommands(sessions, profiles, github),
+    ...registerCommands(sessions, profiles, github, log),
     vscode.window.registerUriHandler({
       handleUri: async (uri) => {
         const invite = inviteFromUri(uri);
@@ -75,18 +79,33 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
         try {
           await joinWithInvite(sessions, invite);
         } catch (error) {
-          void vscode.window.showErrorMessage(
-            error instanceof Error ? error.message : String(error),
-          );
+          const message = log.clean(error instanceof Error ? error.message : String(error));
+          log.warn(message);
+          void vscode.window.showErrorMessage(message);
         }
       },
     }),
+  );
+  void sessions.restore().then(
+    async (session) => {
+      if (session !== null) {
+        await revealSharedFiles(session);
+      }
+    },
+    (error: unknown) => {
+      const message = log.clean(error instanceof Error ? error.message : String(error));
+      log.warn(`Could not rejoin after a reload: ${message}`);
+      void vscode.window.showWarningMessage(
+        `CoEdit could not rejoin the session after the reload: ${message}`,
+      );
+    },
   );
   log.info('CoEdit activated');
   return {
     sessions,
     statusBar,
     profiles,
+    log,
     setApprovals: (prompt) => {
       approvals = prompt ?? notifications;
     },

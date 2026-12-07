@@ -1,16 +1,33 @@
+import { LOCAL_ORIGIN, toBase64 } from '@coedit/core';
 import * as vscode from 'vscode';
-import type * as Y from 'yjs';
+import { replaceText } from '../binding/replaceText.js';
+import {
+  GuestFileError,
+  type GuestFiles,
+  type PathChange,
+  type SharedEntry,
+} from '../guest/guestFiles.js';
+import { TimeoutError } from '../session/timeout.js';
 
 export const COEDIT_SCHEME = 'coedit';
 
-interface MountedFile {
-  readonly roomId: string;
-  readonly path: string;
-  readonly text: Y.Text;
-  readonly ctime: number;
-  mtime: number;
-  readOnly: boolean;
+export function roomAuthority(roomId: string): string {
+  return roomId.toLowerCase();
 }
+
+export function isRoomUri(uri: vscode.Uri, roomId: string): boolean {
+  return uri.scheme === COEDIT_SCHEME && uri.authority.toLowerCase() === roomAuthority(roomId);
+}
+
+export const FS_MESSAGES = {
+  protected: 'Protected by host',
+  viewer: 'You are viewing this session and cannot edit.',
+  readOnly: 'Binary and very large files are read-only in a CoEdit session.',
+  forbidden: 'The host did not allow this change.',
+  invalidPath: 'This name cannot be used in a shared folder.',
+  tooLarge: 'This file is too large to share.',
+  unavailable: 'The host did not answer. Try again in a moment.',
+} as const;
 
 export interface Mount {
   readonly uri: vscode.Uri;
@@ -18,11 +35,69 @@ export interface Mount {
   dispose(): void;
 }
 
+interface MountedRoom {
+  readonly files: GuestFiles;
+  readonly mountedAt: number;
+  readonly mtimes: Map<string, number>;
+  readonly stop: () => void;
+  readOnly: boolean;
+}
+
+interface Resolved {
+  readonly room: MountedRoom;
+  readonly path: string;
+}
+
 const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+const CHANGE_TYPES: Record<PathChange['kind'], vscode.FileChangeType> = {
+  created: vscode.FileChangeType.Created,
+  changed: vscode.FileChangeType.Changed,
+  deleted: vscode.FileChangeType.Deleted,
+};
+
+function failure(error: unknown, uri: vscode.Uri): vscode.FileSystemError {
+  if (error instanceof vscode.FileSystemError) {
+    return error;
+  }
+  if (error instanceof TimeoutError) {
+    return vscode.FileSystemError.Unavailable(FS_MESSAGES.unavailable);
+  }
+  if (!(error instanceof GuestFileError)) {
+    return vscode.FileSystemError.Unavailable(uri);
+  }
+  switch (error.code) {
+    case 'not_found':
+      return vscode.FileSystemError.FileNotFound(uri);
+    case 'exists':
+      return vscode.FileSystemError.FileExists(uri);
+    case 'protected':
+      return vscode.FileSystemError.NoPermissions(FS_MESSAGES.protected);
+    case 'forbidden':
+      return vscode.FileSystemError.NoPermissions(FS_MESSAGES.forbidden);
+    case 'invalid_path':
+      return vscode.FileSystemError.NoPermissions(FS_MESSAGES.invalidPath);
+    case 'too_large':
+      return vscode.FileSystemError.NoPermissions(FS_MESSAGES.tooLarge);
+    case 'timeout':
+      return vscode.FileSystemError.Unavailable(FS_MESSAGES.unavailable);
+    case 'failed':
+      return vscode.FileSystemError.Unavailable(uri);
+  }
+}
+
+async function guarded<T>(uri: vscode.Uri, action: () => Promise<T>): Promise<T> {
+  try {
+    return await action();
+  } catch (error) {
+    throw failure(error, uri);
+  }
+}
 
 export class CoEditFileSystemProvider implements vscode.FileSystemProvider {
   private readonly changes = new vscode.EventEmitter<vscode.FileChangeEvent[]>();
-  private readonly files = new Map<string, MountedFile>();
+  private readonly rooms = new Map<string, MountedRoom>();
 
   readonly onDidChangeFile = this.changes.event;
 
@@ -30,22 +105,38 @@ export class CoEditFileSystemProvider implements vscode.FileSystemProvider {
     return vscode.Uri.from({ scheme: COEDIT_SCHEME, authority: roomId, path: `/${path}` });
   }
 
-  mount(roomId: string, path: string, text: Y.Text, readOnly = false): Mount {
-    const uri = CoEditFileSystemProvider.uriFor(roomId, path);
-    const now = Date.now();
-    const file: MountedFile = { roomId, path, text, ctime: now, mtime: now, readOnly };
-    this.files.set(uri.toString(), file);
+  mount(roomId: string, files: GuestFiles, readOnly: boolean): Mount {
+    const room: MountedRoom = {
+      files,
+      readOnly,
+      mountedAt: Date.now(),
+      mtimes: new Map(),
+      stop: files.onDidChangePaths.on((paths) => {
+        this.announce(roomId, room, paths);
+      }),
+    };
+    const authority = roomAuthority(roomId);
+    this.rooms.get(authority)?.stop();
+    this.rooms.set(authority, room);
+    const uri = CoEditFileSystemProvider.uriFor(roomId, '');
     return {
       uri,
       setReadOnly: (value) => {
-        if (file.readOnly !== value) {
-          file.readOnly = value;
-          file.mtime = Math.max(Date.now(), file.mtime + 1);
-          this.changes.fire([{ type: vscode.FileChangeType.Changed, uri }]);
+        if (room.readOnly !== value) {
+          room.readOnly = value;
+          this.announce(
+            roomId,
+            room,
+            files.entries().map(({ entry }) => ({ path: entry.path, kind: 'changed' })),
+          );
         }
       },
       dispose: () => {
-        this.files.delete(uri.toString());
+        if (this.rooms.get(authority) === room) {
+          room.stop();
+          this.rooms.delete(authority);
+          this.changes.fire([{ type: vscode.FileChangeType.Deleted, uri }]);
+        }
       },
     };
   }
@@ -55,69 +146,181 @@ export class CoEditFileSystemProvider implements vscode.FileSystemProvider {
   }
 
   stat(uri: vscode.Uri): vscode.FileStat {
-    const file = this.files.get(uri.toString());
-    if (file !== undefined) {
+    const { room, path } = this.resolve(uri);
+    if (path === '') {
       return {
-        type: vscode.FileType.File,
-        ctime: file.ctime,
-        mtime: file.mtime,
-        size: encoder.encode(file.text.toJSON()).byteLength,
-        ...(file.readOnly ? { permissions: vscode.FilePermission.Readonly } : {}),
+        type: vscode.FileType.Directory,
+        ctime: room.mountedAt,
+        mtime: room.mountedAt,
+        size: 0,
+        ...(room.readOnly ? { permissions: vscode.FilePermission.Readonly } : {}),
       };
     }
-    if (uri.path === '/' && this.filesInRoom(uri.authority).length > 0) {
-      return { type: vscode.FileType.Directory, ctime: 0, mtime: 0, size: 0 };
-    }
-    throw vscode.FileSystemError.FileNotFound(uri);
+    const shared = this.existing(room, path, uri);
+    const { entry } = shared;
+    const text = room.files.loadedText(shared.fileId);
+    const readOnly = room.readOnly || entry.readOnly || entry.protected;
+    return {
+      type: entry.kind === 'dir' ? vscode.FileType.Directory : vscode.FileType.File,
+      ctime: room.mountedAt,
+      mtime: room.mtimes.get(path) ?? room.mountedAt,
+      size: text === null ? entry.size : encoder.encode(text.toJSON()).byteLength,
+      ...(readOnly ? { permissions: vscode.FilePermission.Readonly } : {}),
+    };
   }
 
   readDirectory(uri: vscode.Uri): [string, vscode.FileType][] {
-    if (uri.path !== '/') {
-      throw vscode.FileSystemError.FileNotFound(uri);
+    const { room, path } = this.resolve(uri);
+    if (path !== '' && this.existing(room, path, uri).entry.kind !== 'dir') {
+      throw vscode.FileSystemError.FileNotADirectory(uri);
     }
-    return this.filesInRoom(uri.authority).map((file) => [file.path, vscode.FileType.File]);
+    const prefixLength = path === '' ? 0 : path.length + 1;
+    return room.files
+      .children(path)
+      .map(({ entry }) => [
+        entry.path.slice(prefixLength),
+        entry.kind === 'dir' ? vscode.FileType.Directory : vscode.FileType.File,
+      ]);
   }
 
-  readFile(uri: vscode.Uri): Uint8Array {
-    const file = this.files.get(uri.toString());
-    if (file === undefined) {
-      throw vscode.FileSystemError.FileNotFound(uri);
+  async readFile(uri: vscode.Uri): Promise<Uint8Array> {
+    const { room, path } = this.resolve(uri);
+    const shared = this.existing(room, path, uri);
+    const { entry } = shared;
+    if (entry.kind === 'dir') {
+      throw vscode.FileSystemError.FileIsADirectory(uri);
     }
-    return encoder.encode(file.text.toJSON());
+    if (entry.protected) {
+      throw vscode.FileSystemError.NoPermissions(FS_MESSAGES.protected);
+    }
+    if (entry.kind === 'binary') {
+      return guarded(uri, () => room.files.readBlob(shared.fileId));
+    }
+    const text = await guarded(uri, () => room.files.openText(shared.fileId));
+    return encoder.encode(text.toJSON());
   }
 
-  writeFile(uri: vscode.Uri): void {
-    const file = this.files.get(uri.toString());
-    if (file === undefined) {
-      throw vscode.FileSystemError.NoPermissions(
-        'Only shared files can be saved in a CoEdit session.',
+  async writeFile(
+    uri: vscode.Uri,
+    content: Uint8Array,
+    options: { readonly create: boolean; readonly overwrite: boolean },
+  ): Promise<void> {
+    const { room, path } = this.resolveWritable(uri);
+    const shared = room.files.entryAt(path);
+    if (shared === null) {
+      if (!options.create) {
+        throw vscode.FileSystemError.FileNotFound(uri);
+      }
+      await guarded(uri, () =>
+        room.files.apply({
+          op: 'create',
+          path,
+          kind: 'file',
+          ...(content.byteLength > 0 ? { content: toBase64(content) } : {}),
+        }),
       );
+      return;
     }
-    if (file.readOnly) {
-      throw vscode.FileSystemError.NoPermissions('You are viewing this session and cannot edit.');
+    if (!options.overwrite) {
+      throw vscode.FileSystemError.FileExists(uri);
     }
-    file.mtime = Math.max(Date.now(), file.mtime + 1);
+    this.requireEditable(shared, uri);
+    const text = await guarded(uri, () => room.files.openText(shared.fileId));
+    replaceText(text, decoder.decode(content), LOCAL_ORIGIN);
+    room.files.save(shared.fileId);
+    room.mtimes.set(path, Math.max(Date.now(), (room.mtimes.get(path) ?? 0) + 1));
   }
 
-  createDirectory(): void {
-    throw vscode.FileSystemError.NoPermissions(
-      'Creating folders in a CoEdit session is not available yet.',
+  async createDirectory(uri: vscode.Uri): Promise<void> {
+    const { room, path } = this.resolveWritable(uri);
+    await guarded(uri, () => room.files.apply({ op: 'create', path, kind: 'dir' }));
+  }
+
+  async delete(uri: vscode.Uri): Promise<void> {
+    const { room, path } = this.resolveWritable(uri);
+    if (path === '') {
+      throw vscode.FileSystemError.NoPermissions(FS_MESSAGES.forbidden);
+    }
+    this.requireDeletable(this.existing(room, path, uri));
+    await guarded(uri, () => room.files.apply({ op: 'delete', path }));
+  }
+
+  async rename(
+    oldUri: vscode.Uri,
+    newUri: vscode.Uri,
+    options: { readonly overwrite: boolean },
+  ): Promise<void> {
+    const from = this.resolveWritable(oldUri);
+    const to = this.resolveWritable(newUri);
+    if (from.room !== to.room || from.path === '' || to.path === '') {
+      throw vscode.FileSystemError.NoPermissions(FS_MESSAGES.forbidden);
+    }
+    this.requireDeletable(this.existing(from.room, from.path, oldUri));
+    if (to.room.files.entryAt(to.path) !== null) {
+      throw options.overwrite
+        ? vscode.FileSystemError.NoPermissions(FS_MESSAGES.forbidden)
+        : vscode.FileSystemError.FileExists(newUri);
+    }
+    await guarded(oldUri, () =>
+      from.room.files.apply({ op: 'rename', from: from.path, to: to.path }),
     );
   }
 
-  delete(): void {
-    throw vscode.FileSystemError.NoPermissions(
-      'Deleting files in a CoEdit session is not available yet.',
-    );
+  private resolve(uri: vscode.Uri): Resolved {
+    const room = this.rooms.get(uri.authority.toLowerCase());
+    const path = room?.files.pathOfUri(uri) ?? null;
+    if (room === undefined || path === null) {
+      throw vscode.FileSystemError.FileNotFound(uri);
+    }
+    return { room, path };
   }
 
-  rename(): void {
-    throw vscode.FileSystemError.NoPermissions(
-      'Renaming files in a CoEdit session is not available yet.',
-    );
+  private resolveWritable(uri: vscode.Uri): Resolved {
+    const resolved = this.resolve(uri);
+    if (resolved.room.readOnly) {
+      throw vscode.FileSystemError.NoPermissions(FS_MESSAGES.viewer);
+    }
+    return resolved;
   }
 
-  private filesInRoom(roomId: string): MountedFile[] {
-    return [...this.files.values()].filter((file) => file.roomId === roomId);
+  private existing(room: MountedRoom, path: string, uri: vscode.Uri): SharedEntry {
+    const shared = room.files.entryAt(path);
+    if (shared === null) {
+      throw vscode.FileSystemError.FileNotFound(uri);
+    }
+    return shared;
+  }
+
+  private requireEditable(shared: SharedEntry, uri: vscode.Uri): void {
+    if (shared.entry.kind === 'dir') {
+      throw vscode.FileSystemError.FileIsADirectory(uri);
+    }
+    if (shared.entry.protected) {
+      throw vscode.FileSystemError.NoPermissions(FS_MESSAGES.protected);
+    }
+    if (shared.entry.readOnly) {
+      throw vscode.FileSystemError.NoPermissions(FS_MESSAGES.readOnly);
+    }
+  }
+
+  private requireDeletable(shared: SharedEntry): void {
+    if (shared.entry.protected) {
+      throw vscode.FileSystemError.NoPermissions(FS_MESSAGES.protected);
+    }
+  }
+
+  private announce(roomId: string, room: MountedRoom, changes: readonly PathChange[]): void {
+    const now = Date.now();
+    const events = changes.map(({ path, kind }): vscode.FileChangeEvent => {
+      if (kind === 'deleted') {
+        room.mtimes.delete(path);
+      } else {
+        room.mtimes.set(path, Math.max(now, (room.mtimes.get(path) ?? 0) + 1));
+      }
+      return { type: CHANGE_TYPES[kind], uri: CoEditFileSystemProvider.uriFor(roomId, path) };
+    });
+    if (events.length > 0) {
+      this.changes.fire(events);
+    }
   }
 }

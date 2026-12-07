@@ -3,8 +3,13 @@ import * as vscode from 'vscode';
 import { VIEW_IDS } from '../constants.js';
 import type { GitHubLink } from '../identity/githubLink.js';
 import type { ProfileStore } from '../identity/profile.js';
+import type { RedactingLog } from '../log/redactingLog.js';
+import { HostFiles } from '../host/hostFiles.js';
+import { describeScope, summariseScope } from '../host/scopeSummary.js';
+import { fileShareRequest, folderShareRequest, labelOf } from '../host/shareRequests.js';
 import type { Person } from '../presence/person.js';
-import { HostSession } from '../session/hostSession.js';
+import { GuestSession } from '../session/guestSession.js';
+import { HostSession, type ShareRequest } from '../session/hostSession.js';
 import type { SessionManager } from '../session/sessionManager.js';
 import { COMMAND_IDS } from './commandIds.js';
 import { configuredServerUrl, joinWithInvite, promptForInvite } from './joinFlow.js';
@@ -17,31 +22,121 @@ async function copyInvite(link: string): Promise<void> {
   await vscode.env.clipboard.writeText(link);
 }
 
-async function documentToShare(resource: unknown): Promise<vscode.TextDocument | null> {
-  if (resource instanceof vscode.Uri) {
-    const stat = await vscode.workspace.fs.stat(resource);
-    if (stat.type === vscode.FileType.Directory) {
-      void vscode.window.showInformationMessage('CoEdit can share one file at a time for now.');
-      return null;
-    }
-    return vscode.workspace.openTextDocument(resource);
+async function pickWorkspaceFolder(): Promise<vscode.Uri | null> {
+  const folders = vscode.workspace.workspaceFolders ?? [];
+  if (folders.length <= 1) {
+    return folders[0]?.uri ?? null;
   }
-  const active = vscode.window.activeTextEditor?.document;
-  if (active === undefined) {
-    void vscode.window.showInformationMessage('Open the file you want to share first.');
+  const picked = await vscode.window.showWorkspaceFolderPick({
+    placeHolder: 'Choose the folder to share',
+  });
+  return picked?.uri ?? null;
+}
+
+async function requestFor(uri: vscode.Uri): Promise<ShareRequest | null> {
+  if (uri.scheme !== 'file') {
+    void vscode.window.showInformationMessage(
+      'Save the file to disk first. CoEdit shares files from your computer.',
+    );
     return null;
   }
-  return active;
+  const stat = await vscode.workspace.fs.stat(uri);
+  if ((stat.type & vscode.FileType.Directory) !== 0) {
+    return folderShareRequest(uri);
+  }
+  const request = fileShareRequest(uri);
+  if (request === null) {
+    void vscode.window.showErrorMessage('This file cannot be shared because of its name.');
+  }
+  return request;
+}
+
+async function shareRequestFor(resource: unknown): Promise<ShareRequest | null> {
+  if (resource instanceof vscode.Uri) {
+    return requestFor(resource);
+  }
+  const active = vscode.window.activeTextEditor?.document.uri;
+  if (active !== undefined) {
+    return requestFor(active);
+  }
+  const folder = await pickWorkspaceFolder();
+  if (folder === null) {
+    void vscode.window.showInformationMessage('Open a file or folder to share first.');
+    return null;
+  }
+  return requestFor(folder);
+}
+
+async function confirmShare(request: ShareRequest): Promise<boolean> {
+  const scan = await HostFiles.scan(request.scope);
+  const focusPath = [...(request.scope.onlyFiles ?? [])][0];
+  if (focusPath !== undefined && scan.entries.get(focusPath)?.protected === true) {
+    void vscode.window.showErrorMessage(
+      `${focusPath} matches your protection rules, so CoEdit will not share it.`,
+    );
+    return false;
+  }
+  const hidesGitignored = vscode.workspace
+    .getConfiguration('coedit')
+    .get<boolean>('protectGitignored', true);
+  const text = describeScope(
+    labelOf(request),
+    summariseScope(scan.entries, scan.withheld, scan.truncated),
+    hidesGitignored,
+  );
+  const start = 'Start Session';
+  const choice = await vscode.window.showInformationMessage(
+    text.message,
+    { modal: true, detail: text.detail },
+    start,
+  );
+  return choice === start;
 }
 
 async function share(sessions: SessionManager, resource: unknown): Promise<void> {
-  const document = await documentToShare(resource);
-  if (document === null) {
+  const request = await shareRequestFor(resource);
+  if (request === null || !(await confirmShare(request))) {
     return;
   }
+  await startSharing(sessions, request);
+}
+
+async function shareFolder(sessions: SessionManager): Promise<void> {
+  const folder = await pickWorkspaceFolder();
+  if (folder === null) {
+    void vscode.window.showInformationMessage('Open a folder to share first.');
+    return;
+  }
+  await share(sessions, folder);
+}
+
+async function openSharedFile(sessions: SessionManager): Promise<void> {
+  const session = sessions.current;
+  if (!(session instanceof GuestSession)) {
+    return;
+  }
+  const picks = session.files
+    .entries()
+    .filter(({ entry }) => entry.kind !== 'dir' && !entry.protected)
+    .map(({ entry }) => ({ label: entry.path, path: entry.path }))
+    .sort((left, right) => left.label.localeCompare(right.label));
+  const picked = await vscode.window.showQuickPick(picks, {
+    title: 'Open a shared file',
+    placeHolder: 'Type to search the shared files',
+    matchOnDescription: true,
+  });
+  if (picked !== undefined) {
+    await vscode.commands.executeCommand(
+      'vscode.open',
+      vscode.Uri.joinPath(session.rootUri, ...picked.path.split('/')),
+    );
+  }
+}
+
+async function startSharing(sessions: SessionManager, request: ShareRequest): Promise<void> {
   const session = await vscode.window.withProgress(
     { location: vscode.ProgressLocation.Notification, title: 'Starting CoEdit session…' },
-    () => sessions.host(document, configuredServerUrl()),
+    () => sessions.host(request, configuredServerUrl()),
   );
   await copyInvite(session.inviteLink);
   const again = 'Copy Again';
@@ -78,7 +173,7 @@ async function jumpToParticipant(sessions: SessionManager, userId: unknown): Pro
   }
   if (target !== null && !(await presence.jumpTo(target))) {
     void vscode.window.showInformationMessage(
-      'That participant is not in the shared file right now.',
+      'That participant is not in a shared file right now.',
     );
   }
 }
@@ -117,27 +212,42 @@ async function removeParticipant(sessions: SessionManager, item: unknown): Promi
   }
 }
 
-function guarded(
+type Guard = (
   action: (...args: unknown[]) => Promise<void>,
-): (...args: unknown[]) => Promise<void> {
-  return async (...args) => {
-    try {
-      await action(...args);
-    } catch (error) {
-      void vscode.window.showErrorMessage(messageOf(error));
-    }
-  };
+) => (...args: unknown[]) => Promise<void>;
+
+function guardWith(log: RedactingLog): Guard {
+  return (action) =>
+    async (...args) => {
+      try {
+        await action(...args);
+      } catch (error) {
+        const message = log.clean(messageOf(error));
+        log.warn(message);
+        void vscode.window.showErrorMessage(message);
+      }
+    };
 }
 
 export function registerCommands(
   sessions: SessionManager,
   profiles: ProfileStore,
   github: GitHubLink,
+  log: RedactingLog,
 ): vscode.Disposable[] {
+  const guarded = guardWith(log);
   return [
     vscode.commands.registerCommand(
       COMMAND_IDS.shareResource,
       guarded((resource) => share(sessions, resource)),
+    ),
+    vscode.commands.registerCommand(
+      COMMAND_IDS.shareFolder,
+      guarded(() => shareFolder(sessions)),
+    ),
+    vscode.commands.registerCommand(
+      COMMAND_IDS.openSharedFile,
+      guarded(() => openSharedFile(sessions)),
     ),
     vscode.commands.registerCommand(
       COMMAND_IDS.join,

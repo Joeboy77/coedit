@@ -39,8 +39,20 @@ Every frame is a lib0-encoded envelope: `v`, `type`, `roomId`, `docId`, `from`, 
 | `remove` | host to server | user id. The server closes the connection and bans the user from the room |
 | `sync-step1`, `sync-step2`, `doc-update` | encrypted, any to any | Yjs sync messages for `docId` |
 | `awareness` | encrypted, any to any | y-protocols awareness update, with the room id as `docId` |
+| `doc-open` | encrypted, guest to host | `{fileId}`. Asks the host to load a text file so a following `sync-step1` for that file gets an answer |
+| `blob-read` | encrypted, guest to host | `{requestId, fileId}` for a binary or oversized file |
+| `blob-data` | encrypted, host to guest | `{requestId, ok: true, data}` with base64 content up to 2 MiB, or `{requestId, ok: false, error}` |
+| `save` | encrypted, guest to host | `{fileId}`. Asks the host to save the file to disk |
+| `fs-op` | encrypted, guest to host | `{requestId, operation}` where the operation is `create {path, kind, content?}`, `rename {from, to}` or `delete {path}` |
+| `fs-result` | encrypted, host to guest | `{requestId, ok: true}` or `{requestId, ok: false, error}` |
 
-A profile is a display name and an optional verified GitHub account with login and avatar URL. The server drops `doc-update` and `sync-step2` from viewers, and clients ignore them as well.
+A profile is a display name and an optional verified GitHub account with login and avatar URL. The server drops `doc-update`, `sync-step2`, `save` and `fs-op` from viewers, and clients ignore them as well.
+
+The file messages use the room id as `docId` and are sent directed to the host or to the asking guest. Their JSON bodies are validated with zod after decryption. Error codes are `not_found`, `protected`, `invalid_path`, `exists`, `forbidden`, `too_large` and `failed`. The host flushes pending document updates before it sends `blob-data` or `fs-result`, so the manifest change of a file operation always arrives before its result.
+
+## Room document
+
+The room document has the room id as its guid. Its `meta` map holds the protocol version, host user id, creation time, keep-alive flag and scope kind (`file`, `files`, `folder` or `workspace`). Its `manifest` map holds one entry per shared path, keyed by a random file id: `path`, `kind` (`text`, `binary` or `dir`), `size`, `readOnly` and `protected`. Paths are relative, use `/`, and never contain `..`, empty segments, control characters or `\:*?"<>|`. A protected entry is a placeholder: guests see the name, its size is 0, and the host never sends its contents. Each text file is its own Yjs document with the file id as its guid and the text in `content`.
 
 ## Close codes
 

@@ -217,3 +217,41 @@ Each entry records the date, the decision, the reason and the alternatives consi
 ## 2026-12-07. Protocol v1 frozen
 
 - **Decision:** The wire protocol is frozen as described in `docs/protocol-v1.md`. Later changes need owner approval.
+
+## 2026-12-07. File messages added to protocol v1
+
+- **Decision:** With the owner's approval, protocol v1 gains six encrypted messages: `doc-open`, `blob-read`, `blob-data`, `save`, `fs-op` and `fs-result`. The version stays at 1. The relay treats `save` and `fs-op` as writes and drops them from viewers.
+- **Reason:** Folder sharing needs lazy file loading, binary reads and host-validated file operations. No released client speaks v1 yet, so adding messages breaks nobody.
+- **Alternatives:** Bump to v2, which would add a negotiation step before any release needs one.
+
+## 2026-12-07. Relay frame cap raised to 4 MiB
+
+- **Decision:** `MAX_MESSAGE_BYTES` defaults to 4 MiB. Text files over 2 MiB and binary files over 2 MiB stay on the host as read-only or unavailable. This closes the known limit "one update must fit in one relay frame".
+- **Reason:** The first sync of a 2 MiB file, or a 2 MiB blob in base64, needs up to about 2.7 MiB. Raising a server default needs no protocol change.
+- **Alternatives:** Split updates into chunks, which needs a new message and reassembly on every client.
+
+## 2026-12-07. One host file service for files and folders
+
+- **Decision:** Every share has a root folder and an optional list of files. Sharing one file uses its workspace folder, or its parent folder, as the root and lists only that file, so guests see its real relative path. The host builds the manifest breadth-first, caps it at 20,000 entries, loads a text file only when a guest sends `doc-open` or the host focuses it, and serves binary files through `blob-read`. Guest edits are saved 1.5 seconds after the last change when `coedit.autoSaveSharedFiles` is on, and on every guest save. A file system watcher applies outside changes to closed files as host transactions and adds or removes manifest entries. Deletes requested by guests go to the host's trash. Symbolic links are never shared or followed, whether they exist at the start or appear later. When the watcher reports an event for the root or for a known folder, which macOS does when it coalesces many changes, the host rescans the scope after 250 ms.
+- **Reason:** One code path for every scope means one place to enforce protection, and lazy loading keeps large projects cheap.
+
+## 2026-12-07. Protection is enforced only by the host
+
+- **Decision:** The host classifies every path as shared, hidden or protected before it enters the manifest, and checks again on every `doc-open`, `blob-read` and `fs-op`. File operations are refused for viewers, for paths that fail normalisation, for hidden or protected paths, for folders that contain protected paths, and when the share is a single file. A guest edit, creation, rename or deletion of a `.gitignore` or `.coeditignore` takes effect only after the host accepts a modal prompt. If the host declines, the last accepted rule text stays in force.
+- **Reason:** Spec section 8.4. Guests can never be trusted to filter secrets, and the rule files themselves decide what is secret.
+
+## 2026-12-07. Guest workspace folder and restore after a reload
+
+- **Decision:** A guest gets a `coedit://<roomId>/` workspace folder when `coedit.addWorkspaceFolder` is on (the default). Before adding it, CoEdit stores the invite and room key in SecretStorage as `coedit.restore`. On activation it rejoins only if that room's folder is in the workspace, and removes `coedit:` folders of other rooms. The relay readmits a known member without asking the host again. The record expires with the invite after 7 days and is deleted when the session ends for any reason other than the window closing. URI authorities are compared case-insensitively because VS Code lowercases them.
+- **Reason:** Adding the first workspace folder restarts the extension host, so the session has to survive a restart without a second approval.
+- **Alternatives:** Keep guests on loose files and a quick pick only, which the setting still allows.
+
+## 2026-12-07. Redacting logger
+
+- **Decision:** Every extension log line and every error shown to the user passes through one redactor. It removes session tokens, host tokens, invite tokens and room keys registered when a session starts, plus any `#k=` fragment, `i=` parameter, bearer credential or 32-character token it finds.
+- **Reason:** Logs are often pasted into bug reports, and the room key must never leave memory and SecretStorage.
+
+## 2026-12-07. Scope of the must-never-leak suite in M4
+
+- **Decision:** M4 tests the enforcement points that exist now: manifest, `doc-open`, `blob-read`, `fs-op`, rule-file changes, error messages and logs. Each test plants a marker string in secret files and asserts it never reaches a guest, the relay log or the extension log. Run output, history and keep-alive upload get their tests in the milestones that build them.
+- **Reason:** A test for a feature that does not exist yet would prove nothing.

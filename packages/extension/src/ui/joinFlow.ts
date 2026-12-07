@@ -1,4 +1,7 @@
 import * as vscode from 'vscode';
+import { hasRoomFolder } from '../guest/workspaceFolder.js';
+import type { GuestSession } from '../session/guestSession.js';
+import { COMMAND_IDS } from './commandIds.js';
 import { parseInviteLink, parseJoinUri, type Invite } from '../session/inviteLink.js';
 import type { SessionManager } from '../session/sessionManager.js';
 
@@ -46,10 +49,26 @@ export async function joinWithInvite(sessions: SessionManager, invite: Invite): 
       });
     },
   );
-  await vscode.window.showTextDocument(session.document);
+  await revealSharedFiles(session);
   if (session.ownRole === 'viewer') {
-    void vscode.window.showInformationMessage('You joined as a viewer. The file is read-only.');
+    void vscode.window.showInformationMessage(
+      'You joined as a viewer. Shared files are read-only.',
+    );
   }
+}
+
+export async function revealSharedFiles(session: GuestSession): Promise<void> {
+  const single = session.meta.scopeKind === 'file' || session.meta.scopeKind === 'files';
+  const first = single ? session.firstSharedFile() : null;
+  if (first !== null) {
+    await vscode.window.showTextDocument(first);
+    return;
+  }
+  if (hasRoomFolder(session.roomId)) {
+    await vscode.commands.executeCommand('workbench.view.explorer');
+    return;
+  }
+  await vscode.commands.executeCommand(COMMAND_IDS.openSharedFile);
 }
 
 export async function promptForInvite(): Promise<Invite | null> {

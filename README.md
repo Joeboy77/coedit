@@ -6,9 +6,11 @@ CoEdit is in early development. See `plan.md` for the roadmap and `docs/` for th
 
 ## How it works
 
-1. Share a file with "Share with CoEdit". CoEdit copies an invite link.
+1. Share a file or folder with "Share with CoEdit". CoEdit shows what will be shared and what stays private, then copies an invite link.
 2. Your teammate opens the link and VS Code asks you to let them in, as an editor or a viewer.
-3. Everything you type is end-to-end encrypted. The relay only forwards ciphertext, and the key never leaves the link.
+3. They get your files in their Explorer. Everything is end-to-end encrypted. The relay only forwards ciphertext, and the key never leaves the link.
+
+Secrets stay on your computer. `.env` files, keys and credentials, anything in `.coeditignore` and the `coedit.protectedPatterns` setting appear to guests by name only, and files ignored by `.gitignore` are not shown at all.
 
 No account is needed. You can link GitHub to show a verified badge.
 

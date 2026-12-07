@@ -45,7 +45,7 @@
     "viewsWelcome": [
       {
         "view": "coedit.participants",
-        "contents": "You are not in a CoEdit session.\n[Share Current File](command:coedit.shareResource)\n[Join Session](command:coedit.join)",
+        "contents": "You are not in a CoEdit session.\n[Share Current File](command:coedit.shareResource)\n[Share Folder](command:coedit.shareFolder)\n[Join Session](command:coedit.join)",
         "when": "!coedit.inSession"
       },
       {
@@ -64,8 +64,18 @@
         "category": "CoEdit"
       },
       {
+        "command": "coedit.shareFolder",
+        "title": "Share Folder…",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.openSharedFile",
+        "title": "Open Shared File…",
+        "category": "CoEdit"
+      },
+      {
         "command": "coedit.join",
-        "title": "Join Session from Invite Link\u2026",
+        "title": "Join Session from Invite Link…",
         "category": "CoEdit"
       },
       {
@@ -85,7 +95,7 @@
       },
       {
         "command": "coedit.jumpToParticipant",
-        "title": "Jump to Participant\u2026",
+        "title": "Jump to Participant…",
         "category": "CoEdit"
       },
       {
@@ -110,12 +120,12 @@
       },
       {
         "command": "coedit.editProfile",
-        "title": "Edit Profile\u2026",
+        "title": "Edit Profile…",
         "category": "CoEdit"
       },
       {
         "command": "coedit.linkGitHub",
-        "title": "Link GitHub Account (Optional)\u2026",
+        "title": "Link GitHub Account (Optional)…",
         "category": "CoEdit"
       },
       {
@@ -129,6 +139,14 @@
         {
           "command": "coedit.shareResource",
           "when": "!coedit.inSession"
+        },
+        {
+          "command": "coedit.shareFolder",
+          "when": "!coedit.inSession && workspaceFolderCount > 0"
+        },
+        {
+          "command": "coedit.openSharedFile",
+          "when": "coedit.inSession && !coedit.isHost"
         },
         {
           "command": "coedit.join",
@@ -170,7 +188,7 @@
       "explorer/context": [
         {
           "command": "coedit.shareResource",
-          "when": "!explorerResourceIsFolder && !coedit.inSession",
+          "when": "!coedit.inSession && resourceScheme == file",
           "group": "navigation@99"
         }
       ],
@@ -219,6 +237,29 @@
           "default": "",
           "maxLength": 254,
           "markdownDescription": "Email used for Git co-author credit when you edit a shared workspace. Leave empty to skip credit."
+        },
+        "coedit.protectGitignored": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Hide files ignored by `.gitignore` from guests. Hidden files do not appear in the shared folder at all."
+        },
+        "coedit.protectedPatterns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "markdownDescription": "Extra gitignore-style patterns for files that never leave your computer, added to the built-in secret patterns and `.coeditignore`. Guests see only the names of matching files."
+        },
+        "coedit.autoSaveSharedFiles": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "When you host, save shared files 1.5 seconds after a guest edits them."
+        },
+        "coedit.addWorkspaceFolder": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "When you join a session, add the shared files to the Explorer as a workspace folder. VS Code may reload the window to do this, and CoEdit rejoins the session afterwards."
         }
       }
     },

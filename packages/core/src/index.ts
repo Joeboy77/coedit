@@ -13,6 +13,29 @@ export {
   type Feature,
   type FeatureContext,
 } from './features.js';
+export {
+  decodeFilePayload,
+  encodeFilePayload,
+  FILE_ERRORS,
+  filePayloadSchemas,
+  fromBase64,
+  isFileMessageType,
+  MAX_BLOB_BYTES,
+  toBase64,
+  type FileError,
+  type FileMessageType,
+  type FilePayload,
+  type FsOperation,
+} from './files/fileMessages.js';
+export {
+  ALWAYS_HIDDEN_PATTERNS,
+  DEFAULT_PROTECTED_PATTERNS,
+  ProtectionRules,
+  type GitIgnoreFile,
+  type ProtectionSources,
+  type Visibility,
+} from './files/protection.js';
+export { isWithin, MAX_PATH_LENGTH, normaliseSharedPath, parentOf } from './files/sharedPath.js';
 export { LOCAL_ORIGIN, REMOTE_ORIGIN } from './origins.js';
 export { assignColors, PARTICIPANT_COLORS, preferredColorIndex } from './presence/colors.js';
 export {
@@ -63,3 +86,4 @@ export {
   type RelaySession,
 } from './relayApi.js';
 export { timerScheduler, type Cancel, type Scheduler } from './scheduler.js';
+export { MIN_SECRET_LENGTH, REDACTED, redact } from './redact.js';

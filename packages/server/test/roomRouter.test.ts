@@ -270,12 +270,21 @@ describe('RoomRouter roles', () => {
     const viewer = approve('Vi', 'viewer');
     host.peer.clear();
     const from = viewer.user.userId;
-    for (const type of ['doc-update', 'sync-step2', 'sync-step1', 'awareness'] as const) {
+    for (const type of [
+      'doc-update',
+      'sync-step2',
+      'save',
+      'fs-op',
+      'sync-step1',
+      'awareness',
+      'doc-open',
+      'blob-read',
+    ] as const) {
       viewer.connection.receive(dataFrame({ roomId: room.roomId, from, docId: 'd', type }));
     }
 
-    expect(host.peer.types()).toEqual(['sync-step1', 'awareness']);
-    expect(router.stats.dropped).toBe(2);
+    expect(host.peer.types()).toEqual(['sync-step1', 'awareness', 'doc-open', 'blob-read']);
+    expect(router.stats.dropped).toBe(4);
   });
 
   it('lets the host promote a viewer and tells everyone', async () => {

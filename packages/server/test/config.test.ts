@@ -9,7 +9,7 @@ describe('loadConfig', () => {
       publicUrl: 'http://localhost:8080',
       dbPath: './data/coedit.sqlite',
       maxParticipants: 25,
-      maxMessageBytes: 1_048_576,
+      maxMessageBytes: 4_194_304,
       roomRetentionDays: 30,
       hostGraceSeconds: 300,
       maxRooms: 10_000,

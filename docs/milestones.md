@@ -119,3 +119,34 @@
 - VS Code notifications cannot show images, so the approval prompt shows the name and GitHub login, and the avatar appears in the Participants view.
 - Rooms live in memory on one relay process. Keep-alive storage arrives in M6.
 
+
+## M4. Folder and workspace sharing with protection (2026-12-07)
+
+**What works**
+
+- "Share with CoEdit" works on a file or a folder, and "CoEdit: Share Folder…" shares a workspace folder. Before the session starts, a preview shows how many files and folders will be shared and lists every protected path that stays on the host.
+- Guests get the shared folder in the Explorer as `coedit://<room>/`. Files load when opened. Images and other binary files open read-only. Guests can create, rename and delete files and folders, and every change is checked and carried out by the host.
+- Secrets never leave the host. `.env` files, keys, credentials and other built-in patterns, `.coeditignore` and the `coedit.protectedPatterns` setting make placeholders that guests can see but not open. Files ignored by `.gitignore` are hidden completely (D8). A guest change to a rule file waits for the host's approval.
+- Guest edits are saved on the host 1.5 seconds after typing stops, and on every guest save. Changes on the host's disk, such as a `git checkout`, reach guests live.
+- If adding the workspace folder reloads the window, CoEdit rejoins the session on its own.
+- Logs and error messages are redacted.
+
+**How to see it**
+
+1. Run `pnpm build`, then `pnpm --filter @coedit/server dev`.
+2. In one Extension Development Host, open a project with a `.env` file and run "CoEdit: Share Folder…". Read the preview, then start the session.
+3. Join from a second window. The window may reload once to add the folder.
+4. Open files, create and rename some, and try to open `.env` from the guest.
+
+**Evidence**
+
+| Check | Result |
+|---|---|
+| Unit, property and fuzz tests | 511 passing, including path normalisation, protection rules with negation, scanning, file messages, redaction and restore |
+| Integration tests in VS Code 1.149 | 20 passing. A real folder with planted secrets shared to a headless guest: manifest, `doc-open`, `blob-read`, twelve refused file operations, rule-file approval, viewer refusal, symbolic links pointing outside the folder, autosave, outside changes, and a marker check on everything the guest received and on both logs. A VS Code guest browses, reads, writes, renames and deletes through a headless host |
+
+**Known limits**
+
+- When another participant renames a file you have open, your tab shows the old path as deleted. Reopen the file from the Explorer.
+- Rule changes made on the host's own disk apply at once. Only guest changes wait for approval.
+- The share preview counts files but does not open them. A folder over 20,000 entries is shared in part, and the preview says so.

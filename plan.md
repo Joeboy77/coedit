@@ -247,15 +247,15 @@ Gate
 **PRD:** SH-1 to SH-3, SH-5, SH-7, SY-4, SC-1 to SC-6, PS-6, GT-1.
 
 Tasks
-- [ ] Manifest in the room doc, built and owned by the host.
-- [ ] CoEditFileSystemProvider for `coedit://` URIs, with workspace folder handling and session restore after a reload.
-- [ ] Lazy file docs, doc-open and blob-read. Binary and oversized files read-only.
-- [ ] fs-op handling with path normalisation, traversal rejection, scope and protection checks.
-- [ ] Host autosave and saving on request.
-- [ ] Watcher for external changes on the host, applied as host transactions.
-- [ ] Protection rules from built-in defaults, `.gitignore`, `.coeditignore` and settings, with the D8 placeholder behaviour.
-- [ ] Share preview showing scope, file count and withheld files.
-- [ ] Redacting logger for every log path.
+- [x] Manifest in the room doc, built and owned by the host.
+- [x] CoEditFileSystemProvider for `coedit://` URIs, with workspace folder handling and session restore after a reload.
+- [x] Lazy file docs, doc-open and blob-read. Binary and oversized files read-only.
+- [x] fs-op handling with path normalisation, traversal rejection, scope and protection checks.
+- [x] Host autosave and saving on request.
+- [x] Watcher for external changes on the host, applied as host transactions.
+- [x] Protection rules from built-in defaults, `.gitignore`, `.coeditignore` and settings, with the D8 placeholder behaviour.
+- [x] Share preview showing scope, file count and withheld files.
+- [x] Redacting logger for every log path.
 
 Tests
 - One must-never-leak test per enforcement point: manifest, doc-open, blob-read, fs-op, run output, history, keep-alive upload, error messages and logs. Each asserts that a secret marker string never appears.
@@ -427,7 +427,7 @@ Gate
 | M1 Single-file sync | Complete on 2026-12-07 | |
 | M2 Presence | Complete on 2026-12-07 | |
 | M3 Identity and invites | Complete on 2026-12-07. Protocol v1 frozen | |
-| M4 Workspace sharing and protection | Not started | |
+| M4 Workspace sharing and protection | Complete on 2026-12-07. File messages added to protocol v1 with owner approval | |
 | M5 Resilience | Not started | v0.1.0 |
 | M6 Keep-alive rooms | Not started | |
 | M7 Git co-author credit | Not started | |

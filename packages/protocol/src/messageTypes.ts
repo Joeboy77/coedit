@@ -8,8 +8,19 @@ export const SERVER_CONTROL_TYPES = [
   'join-cancelled',
   'role-changed',
 ] as const;
-export const ENCRYPTED_TYPES = ['sync-step1', 'sync-step2', 'doc-update', 'awareness'] as const;
-export const WRITE_TYPES = ['sync-step2', 'doc-update'] as const;
+export const ENCRYPTED_TYPES = [
+  'sync-step1',
+  'sync-step2',
+  'doc-update',
+  'awareness',
+  'doc-open',
+  'blob-read',
+  'blob-data',
+  'save',
+  'fs-op',
+  'fs-result',
+] as const;
+export const WRITE_TYPES = ['sync-step2', 'doc-update', 'save', 'fs-op'] as const;
 
 export type ClientControlType = (typeof CLIENT_CONTROL_TYPES)[number];
 export type ServerControlType = (typeof SERVER_CONTROL_TYPES)[number];

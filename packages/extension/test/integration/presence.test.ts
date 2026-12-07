@@ -12,6 +12,7 @@ import {
   answerJoinsWith,
   coeditApi,
   connectPeer,
+  shareOf,
   signInPeer,
   startLocalRelay,
   waitFor,
@@ -46,7 +47,7 @@ describe('presence', () => {
     const document = await vscode.workspace.openTextDocument(vscode.Uri.file(path));
     const editor = await vscode.window.showTextDocument(document);
     api.setApprovals(answerJoinsWith({ accept: true, role: 'editor' }));
-    const session = await api.sessions.host(document, relay.serverUrl);
+    const session = await api.sessions.host(shareOf(document), relay.serverUrl);
     const code = parseInviteLink(session.inviteLink);
     assert.ok(code);
     assert.equal(api.statusBar.text, '$(live-share) CoEdit: 1');
@@ -96,7 +97,7 @@ describe('presence', () => {
       'the guest in the participants list',
     );
     const guestPerson = session.presence.people().find((person) => !person.isSelf);
-    assert.equal(guestPerson?.inSharedFile, true);
+    assert.equal(guestPerson?.filePath, 'cursors.txt');
     assert.equal(guestPerson.role, 'editor');
     assert.equal(session.presence.people()[0]?.role, 'host');
     assert.equal(api.statusBar.text, '$(live-share) CoEdit: 2');

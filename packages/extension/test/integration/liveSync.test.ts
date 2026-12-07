@@ -12,6 +12,8 @@ import {
   answerJoinsWith,
   coeditApi,
   connectPeer,
+  guestDocument,
+  shareOf,
   hostPeer,
   signInPeer,
   startLocalRelay,
@@ -80,7 +82,7 @@ describe('live sync of one file', () => {
     const approvals = answerJoinsWith({ accept: true, role: 'editor' });
     api.setApprovals(approvals);
     const document = await sharedFile('shared.ts', INITIAL);
-    const session = await api.sessions.host(document, relay.serverUrl);
+    const session = await api.sessions.host(shareOf(document), relay.serverUrl);
     const invite = parseInviteLink(session.inviteLink);
     assert.ok(invite);
     assert.equal(invite.serverUrl, relay.serverUrl);
@@ -136,7 +138,7 @@ describe('live sync of one file', () => {
     const api = await coeditApi();
     api.setApprovals(answerJoinsWith({ accept: false, role: 'viewer' }));
     const session = await api.sessions.host(
-      await sharedFile('secret.ts', INITIAL),
+      shareOf(await sharedFile('secret.ts', INITIAL)),
       relay.serverUrl,
     );
     const invite = parseInviteLink(session.inviteLink);
@@ -156,7 +158,10 @@ describe('live sync of one file', () => {
   it('lets the host remove a guest', async () => {
     const api = await coeditApi();
     api.setApprovals(answerJoinsWith({ accept: true, role: 'editor' }));
-    const session = await api.sessions.host(await sharedFile('team.ts', INITIAL), relay.serverUrl);
+    const session = await api.sessions.host(
+      shareOf(await sharedFile('team.ts', INITIAL)),
+      relay.serverUrl,
+    );
     const invite = parseInviteLink(session.inviteLink);
     assert.ok(invite);
     const identity = await signInPeer(relay, 'Short Stay');
@@ -188,7 +193,7 @@ describe('live sync of one file', () => {
       inviteToken: room.invite.inviteToken,
       key,
     });
-    const document = session.document;
+    const document = await guestDocument(session);
     assert.equal(document.uri.scheme, COEDIT_SCHEME);
     assert.equal(document.uri.path, '/notes.md');
     assert.equal(document.getText(), INITIAL);
@@ -228,7 +233,7 @@ describe('live sync of one file', () => {
       inviteToken: room.invite.inviteToken,
       key,
     });
-    const document = session.document;
+    const document = await guestDocument(session);
     assert.equal(session.ownRole, 'viewer');
     const stat = await vscode.workspace.fs.stat(document.uri);
     assert.equal(stat.permissions, vscode.FilePermission.Readonly);
@@ -272,7 +277,10 @@ describe('live sync of one file', () => {
       return realFetch(input, init);
     };
     try {
-      const session = await api.sessions.host(await sharedFile('key.ts', INITIAL), relay.serverUrl);
+      const session = await api.sessions.host(
+        shareOf(await sharedFile('key.ts', INITIAL)),
+        relay.serverUrl,
+      );
       const invite = parseInviteLink(session.inviteLink);
       assert.ok(invite);
       const keyText = new URL(session.inviteLink).hash.slice('#k='.length);

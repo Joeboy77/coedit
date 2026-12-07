@@ -120,6 +120,12 @@ export class DocRegistry {
         this.applyRemote(entry, message.payload);
         return;
       case 'awareness':
+      case 'doc-open':
+      case 'blob-read':
+      case 'blob-data':
+      case 'save':
+      case 'fs-op':
+      case 'fs-result':
         return;
     }
   }

@@ -1,14 +1,16 @@
-import { Emitter, readManifest, readRoomMeta, RoomClientError } from '@coedit/core';
+import { Emitter, readRoomMeta, RoomClientError, type RoomMeta } from '@coedit/core';
 import { canEdit, encodeRoomKey, initCrypto, type Role } from '@coedit/protocol';
-import * as vscode from 'vscode';
+import type * as vscode from 'vscode';
 import * as Y from 'yjs';
-import type { CoEditFileSystemProvider, Mount } from '../fs/coeditFileSystemProvider.js';
+import { CoEditFileSystemProvider, type Mount } from '../fs/coeditFileSystemProvider.js';
+import { SharedTexts } from '../files/sharedTexts.js';
+import { GuestFiles } from '../guest/guestFiles.js';
 import { roomKeySecret } from '../identity/deviceKeys.js';
 import { SessionPresence } from '../presence/sessionPresence.js';
 import { joinFailureMessage, sessionEndReason } from './closeReasons.js';
 import type { Invite } from './inviteLink.js';
 import { openRoomConnection, type RoomConnection } from './roomConnection.js';
-import type { Session, SessionEnd, SessionEnvironment } from './session.js';
+import type { Session, SessionEnd, SessionEnvironment, StopReason } from './session.js';
 import { withTimeout } from './timeout.js';
 
 export const HOST_ANSWER_TIMEOUT_MS = 15_000;
@@ -32,7 +34,9 @@ export class GuestSession implements Session {
 
   private constructor(
     readonly roomId: string,
-    readonly document: vscode.TextDocument,
+    readonly meta: RoomMeta,
+    readonly files: GuestFiles,
+    readonly texts: SharedTexts,
     private readonly mount: Mount,
     private readonly connection: RoomConnection,
     readonly presence: SessionPresence,
@@ -46,6 +50,8 @@ export class GuestSession implements Session {
     callbacks: JoinCallbacks = {},
   ): Promise<GuestSession> {
     await initCrypto();
+    environment.log.protect(encodeRoomKey(invite.key));
+    environment.log.protect(invite.inviteToken);
     let session: GuestSession | null = null;
     let connection: RoomConnection;
     try {
@@ -66,6 +72,9 @@ export class GuestSession implements Session {
       }
       throw error;
     }
+    const texts = new SharedTexts(environment.bindings);
+    let files: GuestFiles | null = null;
+    let mount: Mount | null = null;
     try {
       await environment.secrets.store(roomKeySecret(invite.roomId), encodeRoomKey(invite.key));
       const roomDoc = new Y.Doc({ guid: invite.roomId });
@@ -76,40 +85,39 @@ export class GuestSession implements Session {
         'The host of this session is not online.',
       );
       const meta = readRoomMeta(roomDoc);
-      const shared = [...readManifest(roomDoc)].find(([, entry]) => entry.kind === 'text');
-      if (meta === null || shared === undefined) {
-        throw new JoinError('This session is not sharing a file.');
+      if (meta === null) {
+        throw new JoinError('This session is not sharing anything yet.');
       }
-      const [fileId, entry] = shared;
-      const fileDoc = new Y.Doc({ guid: fileId });
-      connection.registry.register(fileId, fileDoc);
-      await withTimeout(
-        connection.registry.whenSynced(fileId),
-        HOST_ANSWER_TIMEOUT_MS,
-        'The host did not send the shared file.',
-      );
-      const text = fileDoc.getText('content');
+      files = new GuestFiles({
+        roomId: invite.roomId,
+        hostUserId: meta.hostUserId,
+        roomDoc,
+        connection,
+        texts,
+        uriOf: (path) => CoEditFileSystemProvider.uriFor(invite.roomId, path),
+      });
       const ownRole = connection.client.role ?? 'viewer';
-      const mount = fileSystem.mount(invite.roomId, entry.path, text, !canEdit(ownRole));
-      environment.bindings.track(mount.uri, text);
-      const document = await vscode.workspace.openTextDocument(mount.uri);
+      mount = fileSystem.mount(invite.roomId, files, !canEdit(ownRole));
       const presence = new SessionPresence({
         connection,
         roomId: invite.roomId,
         roomDoc,
         userId: environment.userId,
         displayName: environment.displayName,
-        shared: { fileId, uri: mount.uri, text },
+        texts,
       });
       const created = new GuestSession(
         invite.roomId,
-        document,
+        meta,
+        files,
+        texts,
         mount,
         connection,
         presence,
         environment,
       );
       session = created;
+      const joinedMount = mount;
       connection.client.onParticipantLeft.on((userId) => {
         if (userId === meta.hostUserId) {
           created.finish({ reason: 'host_left' });
@@ -117,13 +125,16 @@ export class GuestSession implements Session {
       });
       connection.client.onRoleChanged.on((change) => {
         if (change.userId === environment.userId) {
-          mount.setReadOnly(!canEdit(change.role));
+          joinedMount.setReadOnly(!canEdit(change.role));
           created.onRoleChanged.emit(change.role);
         }
       });
       environment.log.info(`Joined room ${invite.roomId} as ${ownRole}`);
       return created;
     } catch (error) {
+      mount?.dispose();
+      files?.dispose();
+      texts.dispose();
       connection.close();
       void environment.secrets.delete(roomKeySecret(invite.roomId));
       throw error;
@@ -134,12 +145,30 @@ export class GuestSession implements Session {
     return this.connection.client.role;
   }
 
+  get rootUri(): vscode.Uri {
+    return this.mount.uri;
+  }
+
+  get hostName(): string {
+    return this.connection.client.profileOf(this.meta.hostUserId)?.name ?? 'the host';
+  }
+
+  firstSharedFile(): vscode.Uri | null {
+    const first = this.files
+      .entries()
+      .filter(({ entry }) => entry.kind === 'text' && !entry.protected)
+      .sort((left, right) => left.entry.path.localeCompare(right.entry.path))[0];
+    return first === undefined
+      ? null
+      : CoEditFileSystemProvider.uriFor(this.roomId, first.entry.path);
+  }
+
   roleOf(userId: string): Role | null {
     return this.connection.client.roleOf(userId);
   }
 
-  end(): void {
-    this.finish({ reason: 'ended_by_user' });
+  end(reason: StopReason = 'ended_by_user'): void {
+    this.finish({ reason });
   }
 
   private finish(end: SessionEnd): void {
@@ -148,10 +177,13 @@ export class GuestSession implements Session {
     }
     this.ended = true;
     this.presence.dispose();
-    this.environment.bindings.untrack(this.mount.uri);
+    this.files.dispose();
+    this.texts.dispose();
     this.mount.dispose();
     this.connection.close();
-    void this.environment.secrets.delete(roomKeySecret(this.roomId));
+    if (end.reason !== 'window_closed') {
+      void this.environment.secrets.delete(roomKeySecret(this.roomId));
+    }
     this.environment.log.info(`Left room ${this.roomId}: ${end.reason}`);
     this.onEnded.emit(end);
     this.onEnded.clear();

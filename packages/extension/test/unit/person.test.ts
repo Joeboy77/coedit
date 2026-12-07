@@ -8,7 +8,7 @@ const base: Person = {
   colorIndex: 0,
   role: 'editor',
   isSelf: false,
-  inSharedFile: true,
+  filePath: 'src/app.ts',
   typing: false,
   github: null,
 };
@@ -17,13 +17,13 @@ describe('describePerson', () => {
   it.each<[Partial<Person>, string]>([
     [{ isSelf: true, role: 'host' }, 'you · host'],
     [{ isSelf: true }, 'you'],
-    [{}, 'in the shared file'],
-    [{ inSharedFile: false }, 'elsewhere'],
-    [{ role: 'host', typing: true }, 'host · in the shared file · typing'],
-    [{ role: 'viewer', inSharedFile: false }, 'viewer · elsewhere'],
+    [{}, 'in src/app.ts'],
+    [{ filePath: null }, 'elsewhere'],
+    [{ role: 'host', typing: true }, 'host · in src/app.ts · typing'],
+    [{ role: 'viewer', filePath: null }, 'viewer · elsewhere'],
     [
       { github: { login: 'ada-l', avatarUrl: 'https://a.example.com/a' } },
-      '✓ ada-l · in the shared file',
+      '✓ ada-l · in src/app.ts',
     ],
   ])('describes %j as %j', (overrides, expected) => {
     expect(describePerson({ ...base, ...overrides })).toBe(expected);

@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import type * as Y from 'yjs';
+import type { Logger } from '../log/redactingLog.js';
 import { DocumentBinding } from './documentBinding.js';
 import { VscodeBoundDocument } from './vscodeDocument.js';
 
@@ -8,7 +9,7 @@ export class DocumentBindings implements vscode.Disposable {
   private readonly active = new Map<string, DocumentBinding>();
   private readonly subscriptions: vscode.Disposable[];
 
-  constructor(private readonly log: vscode.LogOutputChannel) {
+  constructor(private readonly log: Logger) {
     this.subscriptions = [
       vscode.workspace.onDidOpenTextDocument((document) => {
         this.bindIfTracked(document);

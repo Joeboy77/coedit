@@ -9,7 +9,7 @@ export interface Person {
   readonly colorIndex: number;
   readonly role: PersonRole;
   readonly isSelf: boolean;
-  readonly inSharedFile: boolean;
+  readonly filePath: string | null;
   readonly typing: boolean;
   readonly github: GitHubAccount | null;
 }
@@ -30,7 +30,7 @@ export function describePerson(person: Person): string {
     parts.push(person.role);
   }
   if (!person.isSelf) {
-    parts.push(person.inSharedFile ? 'in the shared file' : 'elsewhere');
+    parts.push(person.filePath === null ? 'elsewhere' : `in ${person.filePath}`);
   }
   if (person.typing) {
     parts.push('typing');

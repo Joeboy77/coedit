@@ -1,12 +1,22 @@
 import { createServer } from 'node:net';
 import type { AddressInfo } from 'node:net';
-import { DocRegistry, RelayApi, RoomClient, type CreatedRoom } from '@coedit/core';
+import {
+  DocRegistry,
+  encodeFilePayload,
+  RelayApi,
+  RoomClient,
+  type CreatedRoom,
+} from '@coedit/core';
 import { generateDeviceKeyPair, type Credential, type GuestRole } from '@coedit/protocol';
 import { createLogger } from '@coedit/server/logger';
 import { createRelayServer, type RelayServer } from '@coedit/server/relayServer';
 import * as vscode from 'vscode';
+import * as Y from 'yjs';
 import { EXTENSION_ID } from '../../src/constants.js';
 import type { CoEditApi } from '../../src/extension.js';
+import { fileShareRequest } from '../../src/host/shareRequests.js';
+import type { GuestSession } from '../../src/session/guestSession.js';
+import type { ShareRequest } from '../../src/session/hostSession.js';
 import { nodeFetch } from '../../src/net/relaySessions.js';
 import { connectWebSocket } from '../../src/net/webSocketConnector.js';
 import type { ApprovalPrompt, JoinDecision } from '../../src/session/session.js';
@@ -37,7 +47,7 @@ export async function startLocalRelay(): Promise<LocalRelay> {
   const server = await createRelayServer(
     {
       maxParticipants: 25,
-      maxMessageBytes: 1_048_576,
+      maxMessageBytes: 4_194_304,
       publicUrl: serverUrl,
       trustProxy: false,
       extensionId: EXTENSION_ID,
@@ -56,20 +66,50 @@ export async function coeditApi(): Promise<CoEditApi> {
   }
   const api = await extension.activate();
   await api.profiles.save({ displayName: 'VS Code User', creditEmail: null });
+  const settings = vscode.workspace.getConfiguration('coedit');
+  if (settings.get<boolean>('addWorkspaceFolder') !== false) {
+    await settings.update('addWorkspaceFolder', false, vscode.ConfigurationTarget.Global);
+  }
   return api;
 }
 
-export function answerJoinsWith(decision: JoinDecision | null): ApprovalPrompt & {
+export function shareOf(document: vscode.TextDocument): ShareRequest {
+  const request = fileShareRequest(document.uri);
+  if (request === null) {
+    throw new Error(`Cannot share ${document.uri.toString()}.`);
+  }
+  return request;
+}
+
+export async function guestDocument(session: GuestSession): Promise<vscode.TextDocument> {
+  const uri = session.firstSharedFile();
+  if (uri === null) {
+    throw new Error('The session has no shared text file.');
+  }
+  return vscode.workspace.openTextDocument(uri);
+}
+
+export function answerJoinsWith(
+  decision: JoinDecision | null,
+  acceptRuleChanges = false,
+): ApprovalPrompt & {
   readonly asked: string[];
+  readonly ruleChanges: string[];
 } {
   const asked: string[] = [];
+  const ruleChanges: string[] = [];
   return {
     asked,
+    ruleChanges,
     ask: (request) => {
       asked.push(request.profile.name);
       return Promise.resolve(decision);
     },
     cancel: () => undefined,
+    confirmRuleChange: (path) => {
+      ruleChanges.push(path);
+      return Promise.resolve(acceptRuleChanges);
+    },
   };
 }
 
@@ -165,4 +205,17 @@ export async function waitFor(
     }
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
+}
+
+export async function openSharedDoc(
+  peer: Peer,
+  roomId: string,
+  hostUserId: string,
+  fileId: string,
+): Promise<Y.Text> {
+  const doc = new Y.Doc();
+  peer.client.send('doc-open', roomId, encodeFilePayload('doc-open', { fileId }), hostUserId);
+  peer.registry.register(fileId, doc);
+  await peer.registry.whenSynced(fileId);
+  return doc.getText('content');
 }

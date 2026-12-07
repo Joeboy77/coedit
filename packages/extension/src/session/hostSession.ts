@@ -1,27 +1,37 @@
-import { Emitter, writeManifestEntry, writeRoomMeta } from '@coedit/core';
+import { Emitter, writeRoomMeta, type RoomMeta } from '@coedit/core';
 import {
   encodeRoomKey,
   generateRoomKey,
   initCrypto,
   PROTOCOL_VERSION,
-  randomId,
   type GuestRole,
   type Role,
 } from '@coedit/protocol';
-import type * as vscode from 'vscode';
+import * as vscode from 'vscode';
 import * as Y from 'yjs';
+import { SharedTexts } from '../files/sharedTexts.js';
+import { HostFiles, type HostScope } from '../host/hostFiles.js';
 import { roomKeySecret } from '../identity/deviceKeys.js';
 import { SessionPresence } from '../presence/sessionPresence.js';
 import { formatInviteLink } from './inviteLink.js';
 import { openRoomConnection, type RoomConnection } from './roomConnection.js';
 import { sessionEndReason } from './closeReasons.js';
-import type { Session, SessionEnd, SessionEnvironment } from './session.js';
+import type { Session, SessionEnd, SessionEnvironment, StopReason } from './session.js';
 
-const encoder = new TextEncoder();
+export interface ShareRequest {
+  readonly scope: HostScope;
+  readonly focus?: vscode.Uri;
+}
 
-function sharedPathOf(uri: vscode.Uri): string {
-  const name = uri.path.split('/').pop() ?? '';
-  return name === '' || name === '.' || name === '..' ? 'shared.txt' : name;
+function scopeKindOf(scope: HostScope): RoomMeta['scopeKind'] {
+  if (scope.onlyFiles === undefined) {
+    return 'folder';
+  }
+  return scope.onlyFiles.size === 1 ? 'file' : 'files';
+}
+
+function autoSaveEnabled(): boolean {
+  return vscode.workspace.getConfiguration('coedit').get<boolean>('autoSaveSharedFiles', true);
 }
 
 export class HostSession implements Session {
@@ -32,41 +42,30 @@ export class HostSession implements Session {
   private constructor(
     readonly roomId: string,
     readonly inviteLink: string,
-    readonly fileId: string,
-    private readonly sharedUri: vscode.Uri,
+    readonly scope: HostScope,
+    readonly files: HostFiles,
+    readonly texts: SharedTexts,
     private readonly connection: RoomConnection,
     readonly presence: SessionPresence,
     private readonly environment: SessionEnvironment,
   ) {}
 
-  static async start(
-    document: vscode.TextDocument,
-    environment: SessionEnvironment,
-  ): Promise<HostSession> {
+  static async start(request: ShareRequest, environment: SessionEnvironment): Promise<HostSession> {
     await initCrypto();
     const room = await environment.api.createRoom(environment.token);
     const { roomId } = room;
-    const fileId = randomId();
     const key = generateRoomKey();
-    const initialText = document.getText();
-
+    environment.log.protect(encodeRoomKey(key));
+    environment.log.protect(room.hostToken);
+    environment.log.protect(room.invite.inviteToken);
     const roomDoc = new Y.Doc({ guid: roomId });
     writeRoomMeta(roomDoc, {
       protocolVersion: PROTOCOL_VERSION,
       hostUserId: environment.userId,
       createdAt: Date.now(),
       keepAlive: false,
-      scopeKind: 'file',
+      scopeKind: scopeKindOf(request.scope),
     });
-    writeManifestEntry(roomDoc, fileId, {
-      path: sharedPathOf(document.uri),
-      kind: 'text',
-      size: encoder.encode(initialText).byteLength,
-      readOnly: false,
-      protected: false,
-    });
-    const fileDoc = new Y.Doc({ guid: fileId });
-    fileDoc.getText('content').insert(0, initialText);
 
     let session: HostSession | null = null;
     let connection: RoomConnection;
@@ -83,18 +82,37 @@ export class HostSession implements Session {
       await environment.api.deleteRoom(environment.token, roomId).catch(() => undefined);
       throw error;
     }
+    const texts = new SharedTexts(environment.bindings);
+    let files: HostFiles;
+    try {
+      connection.registry.register(roomId, roomDoc);
+      files = await HostFiles.start({
+        scope: request.scope,
+        roomId,
+        roomDoc,
+        connection,
+        texts,
+        log: environment.log,
+        autoSave: autoSaveEnabled(),
+        confirmRuleChange: (path) => environment.approvals.confirmRuleChange(path),
+      });
+      if (request.focus !== undefined) {
+        await texts.request(request.focus);
+      }
+    } catch (error) {
+      texts.dispose();
+      connection.close();
+      await environment.api.deleteRoom(environment.token, roomId).catch(() => undefined);
+      throw error;
+    }
     await environment.secrets.store(roomKeySecret(roomId), encodeRoomKey(key));
-    connection.registry.register(roomId, roomDoc);
-    connection.registry.register(fileId, fileDoc);
-    const text = fileDoc.getText('content');
-    environment.bindings.track(document.uri, text);
     const presence = new SessionPresence({
       connection,
       roomId,
       roomDoc,
       userId: environment.userId,
       displayName: environment.displayName,
-      shared: { fileId, uri: document.uri, text },
+      texts,
     });
     const created = new HostSession(
       roomId,
@@ -104,15 +122,16 @@ export class HostSession implements Session {
         inviteToken: room.invite.inviteToken,
         key,
       }),
-      fileId,
-      document.uri,
+      request.scope,
+      files,
+      texts,
       connection,
       presence,
       environment,
     );
     session = created;
-    connection.client.onJoinRequest.on((request) => {
-      void created.answer(request.userId, environment.approvals.ask(request));
+    connection.client.onJoinRequest.on((joinRequest) => {
+      void created.answer(joinRequest.userId, environment.approvals.ask(joinRequest));
     });
     connection.client.onJoinCancelled.on((userId) => {
       environment.approvals.cancel(userId);
@@ -133,8 +152,8 @@ export class HostSession implements Session {
     this.connection.client.sendControl('remove', { userId });
   }
 
-  end(): void {
-    this.finish({ reason: 'ended_by_user' });
+  end(reason: StopReason = 'ended_by_user'): void {
+    this.finish({ reason });
   }
 
   private async answer(
@@ -154,9 +173,10 @@ export class HostSession implements Session {
     this.ended = true;
     const { environment } = this;
     this.presence.dispose();
-    environment.bindings.untrack(this.sharedUri);
+    this.files.dispose();
+    this.texts.dispose();
     this.connection.close();
-    if (end.reason === 'ended_by_user') {
+    if (end.reason === 'ended_by_user' || end.reason === 'window_closed') {
       void environment.api.deleteRoom(environment.token, this.roomId).catch(() => undefined);
     }
     void environment.secrets.delete(roomKeySecret(this.roomId));

@@ -53,6 +53,9 @@ importers:
       '@coedit/protocol':
         specifier: workspace:^
         version: link:../protocol
+      ignore:
+        specifier: ^7.0.17
+        version: 7.0.17
       lib0:
         specifier: ^0.2.120
         version: 0.2.120

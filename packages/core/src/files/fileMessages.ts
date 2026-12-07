@@ -1,0 +1,102 @@
+import { idSchema } from '@coedit/protocol';
+import { z } from 'zod';
+
+export const MAX_BLOB_BYTES = 2 * 1024 * 1024;
+const MAX_BASE64_LENGTH = Math.ceil(MAX_BLOB_BYTES / 3) * 4;
+
+const requestIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,32}$/);
+const pathSchema = z.string().min(1).max(4_096);
+const base64Schema = z
+  .string()
+  .max(MAX_BASE64_LENGTH)
+  .regex(/^[A-Za-z0-9+/]*={0,2}$/);
+
+export const FILE_ERRORS = [
+  'not_found',
+  'protected',
+  'invalid_path',
+  'exists',
+  'forbidden',
+  'too_large',
+  'failed',
+] as const;
+
+export type FileError = (typeof FILE_ERRORS)[number];
+
+const fsOperationSchema = z.discriminatedUnion('op', [
+  z.strictObject({
+    op: z.literal('create'),
+    path: pathSchema,
+    kind: z.enum(['file', 'dir']),
+    content: base64Schema.optional(),
+  }),
+  z.strictObject({ op: z.literal('rename'), from: pathSchema, to: pathSchema }),
+  z.strictObject({ op: z.literal('delete'), path: pathSchema }),
+]);
+
+export const filePayloadSchemas = {
+  'doc-open': z.strictObject({ fileId: idSchema }),
+  'blob-read': z.strictObject({ requestId: requestIdSchema, fileId: idSchema }),
+  'blob-data': z.discriminatedUnion('ok', [
+    z.strictObject({ requestId: requestIdSchema, ok: z.literal(true), data: base64Schema }),
+    z.strictObject({
+      requestId: requestIdSchema,
+      ok: z.literal(false),
+      error: z.enum(FILE_ERRORS),
+    }),
+  ]),
+  save: z.strictObject({ fileId: idSchema }),
+  'fs-op': z.strictObject({ requestId: requestIdSchema, operation: fsOperationSchema }),
+  'fs-result': z.discriminatedUnion('ok', [
+    z.strictObject({ requestId: requestIdSchema, ok: z.literal(true) }),
+    z.strictObject({
+      requestId: requestIdSchema,
+      ok: z.literal(false),
+      error: z.enum(FILE_ERRORS),
+    }),
+  ]),
+} as const;
+
+export type FileMessageType = keyof typeof filePayloadSchemas;
+export type FilePayload<T extends FileMessageType> = z.infer<(typeof filePayloadSchemas)[T]>;
+export type FsOperation = z.infer<typeof fsOperationSchema>;
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder('utf-8', { fatal: true });
+
+export function isFileMessageType(type: string): type is FileMessageType {
+  return type in filePayloadSchemas;
+}
+
+export function encodeFilePayload<T extends FileMessageType>(
+  type: T,
+  payload: FilePayload<T>,
+): Uint8Array {
+  return encoder.encode(JSON.stringify(filePayloadSchemas[type].parse(payload)));
+}
+
+export function decodeFilePayload<T extends FileMessageType>(
+  type: T,
+  bytes: Uint8Array,
+): FilePayload<T> | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(decoder.decode(bytes));
+  } catch {
+    return null;
+  }
+  const result = filePayloadSchemas[type].safeParse(parsed);
+  return result.success ? (result.data as FilePayload<T>) : null;
+}
+
+export function toBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let index = 0; index < bytes.length; index += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+  }
+  return btoa(binary);
+}
+
+export function fromBase64(text: string): Uint8Array {
+  return Uint8Array.from(atob(text), (character) => character.charCodeAt(0));
+}
