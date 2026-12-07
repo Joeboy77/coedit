@@ -109,9 +109,10 @@ D8 was raised because the spec's defaults would list all of `node_modules` and b
 
 ### 4.5 Git workflow
 
-- `main` is always green. Work happens on a branch per milestone, named like `m1-single-file-sync`.
+- All work is committed and pushed directly to `main`, as the owner decided on 2026-12-07. Every push runs CI, and a red build is fixed before anything else.
 - Conventional commits: `feat:`, `fix:`, `test:`, `refactor:`, `chore:`, `docs:`.
-- A milestone merges to `main` only after it passes its Definition of Done and a code review.
+- A milestone is complete only after it passes its Definition of Done and a code review.
+- Commit messages carry no Claude co-author or attribution lines.
 
 ---
 
@@ -124,7 +125,7 @@ D8 was raised because the spec's defaults would list all of `node_modules` and b
 5. Run the full test suite, lint, type check, comment check and build locally.
 6. Run a code review of the milestone branch and fix what it finds.
 7. Write a short demo note in `docs/milestones.md`: what works, how to see it, known limits.
-8. Merge, tag where the milestone says so, and tick the tracker in section 9.
+8. Push to `main`, tag where the milestone says so, and tick the tracker in section 9.
 
 ---
 
@@ -136,7 +137,7 @@ D8 was raised because the spec's defaults would list all of `node_modules` and b
 - [ ] `pnpm build`, `pnpm test`, `pnpm lint`, `pnpm typecheck` and the comment check pass on Windows, macOS and Linux in CI.
 - [ ] No comments in source or tests.
 - [ ] DECISIONS.md and `docs/milestones.md` are updated.
-- [ ] The milestone branch has been reviewed and merged.
+- [ ] The milestone has been reviewed and pushed to `main`.
 
 ---
 
@@ -422,7 +423,7 @@ Gate
 
 | Milestone | Status | Tag |
 |---|---|---|
-| M0 Scaffold | Complete locally on branch `m0-scaffold`. Merges after CI passes on Linux, macOS and Windows | |
+| M0 Scaffold | Complete. Merged to `main` on 2026-12-07 | |
 | M1 Single-file sync | Not started | |
 | M2 Presence | Not started | |
 | M3 Identity and invites | Not started | |
