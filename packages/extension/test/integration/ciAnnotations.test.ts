@@ -1,8 +1,12 @@
-import { recentLogLines } from './support.js';
+import { coeditApi, recentLogLines } from './support.js';
 
 function escapeAnnotation(text: string): string {
   return text.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
 }
+
+before(async () => {
+  await coeditApi();
+});
 
 afterEach(function reportFailureToCi() {
   const test = this.currentTest;

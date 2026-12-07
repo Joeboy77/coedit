@@ -282,3 +282,13 @@ Each entry records the date, the decision, the reason and the alternatives consi
 
 - **Decision:** The host resolves the shared root with `realpath` and accepts paths below either the root as given or its real path. On Windows the comparison ignores case.
 - **Reason:** Watchers can report a different spelling of the same folder than the one that was shared: a Windows 8.3 short name such as `RUNNER~1`, a different drive letter case, or `/private/var` for `/var` on macOS. The host then ignored outside changes to the folder. Open editors keep the spelling they were opened with, so the root as given has to keep matching too.
+
+## 2026-12-07. A declined rule change holds until the disk shows something new
+
+- **Decision:** As soon as a guest edits `.gitignore` or `.coeditignore`, the host keeps using the last accepted rules for that file until the host answers. If the host declines, the host remembers the declined text. Later watcher events for that file change nothing while the disk still holds the declined text. Only different text on the host's disk ends the hold. A second event for the same path waits for the pending answer.
+- **Reason:** Windows reports one save as several change events. The second event looked like a change made on the host's own disk and lifted the hold, which exposed a protected file to the manifest. A rescan while the prompt was open could also apply the guest's rules early.
+
+## 2026-12-07. A document change that matches the shared text is not typing
+
+- **Decision:** The binding sends nothing when a document change leaves the document equal to the shared text. That covers a change while idle, and a change during a remote apply that VS Code then refused.
+- **Reason:** VS Code can reload a `coedit:` document from the file system provider while a remote edit is in flight. The reload already contains the remote text, VS Code rejects the edit as stale, and the binding used to send the difference back as if the user had typed it. Every participant then saw the remote line twice.

@@ -322,8 +322,24 @@ describe('sharing a folder', () => {
     }, LOCAL_ORIGIN);
     await waitFor(() => approvals.ruleChanges.length > 0, 'the host to be asked');
     assert.deepEqual(approvals.ruleChanges, ['.coeditignore']);
+    const ignorePath = join(root, '.coeditignore');
+    await waitFor(
+      () => readFileSync(ignorePath, 'utf8') === '!.env\n',
+      'the declined rules to reach the disk',
+    );
     await new Promise((resolve) => setTimeout(resolve, 500));
     assert.equal(guest.manifest().get('.env')?.protected, true);
+
+    write(root, '.coeditignore', '!.env\n');
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    assert.equal(guest.manifest().get('.env')?.protected, true, 'a repeated save lifted the hold');
+    assert.deepEqual(approvals.ruleChanges, ['.coeditignore']);
+
+    write(root, '.coeditignore', 'private/\n!.env\n');
+    await waitFor(
+      () => guest.manifest().get('.env')?.protected === false,
+      'a rule change made on the host disk to apply',
+    );
     assert.equal(guest.seen.join('\n').includes(MARKER), false);
     guest.peer.client.close();
   });

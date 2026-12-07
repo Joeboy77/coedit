@@ -98,6 +98,8 @@ export class HostFiles implements vscode.Disposable {
   private readonly acceptedRules = new Map<string, string | null>();
   private readonly ruleOverrides = new Map<string, string | null>();
   private readonly remoteRuleEdits = new Set<string>();
+  private readonly declinedRules = new Map<string, string | null>();
+  private readonly ruleDecisions = new Map<string, Promise<void>>();
   private rules: ProtectionRules;
   private withheldPaths: readonly string[];
   private rescanTimer: ReturnType<typeof setTimeout> | null = null;
@@ -305,14 +307,41 @@ export class HostFiles implements vscode.Disposable {
     };
   }
 
+  private holdRules(path: string): void {
+    if (!this.ruleOverrides.has(path)) {
+      this.ruleOverrides.set(path, this.acceptedRules.get(path) ?? null);
+    }
+  }
+
   private async onRuleFileChanged(path: string): Promise<void> {
+    await this.ruleDecisions.get(path);
     if (this.remoteRuleEdits.delete(path)) {
-      const accepted = await this.options.confirmRuleChange(path);
-      if (!accepted) {
-        this.ruleOverrides.set(path, this.acceptedRules.get(path) ?? null);
+      const decision = this.decideRuleChange(path).finally(() => {
+        this.ruleDecisions.delete(path);
+      });
+      this.ruleDecisions.set(path, decision);
+      await decision;
+      return;
+    }
+    if (this.declinedRules.has(path)) {
+      const onDisk = await diskSource(this.options.scope.root).readText(path);
+      if (onDisk === this.declinedRules.get(path)) {
         return;
       }
     }
+    this.declinedRules.delete(path);
+    this.ruleOverrides.delete(path);
+    await this.rescan();
+  }
+
+  private async decideRuleChange(path: string): Promise<void> {
+    this.holdRules(path);
+    const accepted = await this.options.confirmRuleChange(path);
+    if (!accepted) {
+      this.declinedRules.set(path, await diskSource(this.options.scope.root).readText(path));
+      return;
+    }
+    this.declinedRules.delete(path);
     this.ruleOverrides.delete(path);
     await this.rescan();
   }
@@ -462,6 +491,7 @@ export class HostFiles implements vscode.Disposable {
         const current = this.entryOf(fileId)?.path;
         if (current !== undefined && isRuleFile(current)) {
           this.remoteRuleEdits.add(current);
+          this.holdRules(current);
         }
         this.scheduleSave(fileId);
       }

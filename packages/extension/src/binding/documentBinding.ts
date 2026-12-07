@@ -77,7 +77,9 @@ export class DocumentBinding {
     this.trace(`change v${String(version)} in ${this.state.kind}: ${describeChanges(changes)}`);
     switch (this.state.kind) {
       case 'idle':
-        this.applyLocalChanges(changes);
+        if (this.document.getText() !== this.text.toJSON()) {
+          this.applyLocalChanges(changes);
+        }
         return;
       case 'awaiting-echo':
         if (version >= this.state.version + 1) {
@@ -174,7 +176,7 @@ export class DocumentBinding {
   private finish(base: string): void {
     this.state = { kind: 'idle' };
     const current = this.document.getText();
-    const userEdits = diffEdits(base, current);
+    const userEdits = current === this.text.toJSON() ? [] : diffEdits(base, current);
     this.trace(`finish with ${String(userEdits.length)} user edits`);
     if (userEdits.length > 0) {
       const remoteEdits = diffEdits(base, this.text.toJSON());

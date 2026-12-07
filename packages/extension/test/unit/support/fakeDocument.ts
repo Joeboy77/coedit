@@ -45,6 +45,11 @@ export class FakeDocument implements BoundDocument {
     });
   }
 
+  reload(text: string): void {
+    this.deliverEchoes();
+    this.change([{ offset: 0, deleteLength: this.text.length, insertText: text }]);
+  }
+
   type(offset: number, deleteLength: number, insert: string): void {
     this.typeMany([{ offset, deleteLength, insertText: insert }]);
   }

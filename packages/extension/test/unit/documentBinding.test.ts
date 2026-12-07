@@ -181,6 +181,26 @@ describe('DocumentBinding', () => {
     expect(onDrift).toHaveBeenCalledOnce();
   });
 
+  it('does not send back a reload that lands on the shared text during an apply', async () => {
+    const { ytext, document, remote } = bind('base\n');
+    remote((text) => {
+      text.insert(5, 'host line\n');
+    });
+    document.reload(ytext.toJSON());
+    await settleDocument(document);
+    expect(ytext.toJSON()).toBe('base\nhost line\n');
+    expect(document.getText()).toBe('base\nhost line\n');
+    document.type(document.getText().length, 0, 'guest\n');
+    expect(ytext.toJSON()).toBe('base\nhost line\nguest\n');
+  });
+
+  it('ignores a reload while idle that matches the shared text', () => {
+    const { ytext, document, localOrigins } = bind('same');
+    document.reload('same');
+    expect(ytext.toJSON()).toBe('same');
+    expect(localOrigins).toEqual([]);
+  });
+
   it('traces applies, results and document changes without their text', async () => {
     const events: string[] = [];
     const { document, remote } = bind('ab', {}, { onTrace: (event) => events.push(event) });
