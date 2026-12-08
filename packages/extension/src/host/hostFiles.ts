@@ -65,7 +65,10 @@ export interface HostFilesOptions {
   readonly preloaded?: ReadonlyMap<string, Y.Doc>;
   readonly docs?: DocTracker;
   readonly onSaved?: () => void;
+  readonly diskPollMs?: number;
 }
+
+export const DISK_POLL_MS = 2_000;
 
 export interface DocTracker {
   added(fileId: string, doc: Y.Doc): void;
@@ -80,6 +83,7 @@ interface LoadedFile {
   readonly stopObserving: () => void;
   saveTimer: ReturnType<typeof setTimeout> | null;
   disk: string;
+  stamp: string | null;
 }
 
 export function isRuleFile(path: string): boolean {
@@ -115,12 +119,17 @@ export class HostFiles implements vscode.Disposable {
   private withheldPaths: readonly string[];
   private currentScope: HostScope;
   private rescanTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly pollTimer: ReturnType<typeof setInterval>;
+  private polling = false;
   private disposed = false;
 
   private constructor(private readonly options: HostFilesOptions) {
     this.rules = ProtectionRules.defaults();
     this.withheldPaths = [];
     this.currentScope = options.scope;
+    this.pollTimer = setInterval(() => {
+      void this.pollDisk();
+    }, options.diskPollMs ?? DISK_POLL_MS);
     options.texts.setLoader({
       locate: (fileId) => {
         const entry = this.entryOf(fileId);
@@ -298,12 +307,21 @@ export class HostFiles implements vscode.Disposable {
       await this.options.texts.whenIdle(file.uri);
       if (await document.save()) {
         this.savedDisk(file, document.getText());
+        await this.checkSavedRules(fileId);
       }
       return;
     }
     const content = file.text.toJSON();
     await vscode.workspace.fs.writeFile(file.uri, encoder.encode(content));
     this.savedDisk(file, content);
+    await this.checkSavedRules(fileId);
+  }
+
+  private async checkSavedRules(fileId: string): Promise<void> {
+    const path = this.entryOf(fileId)?.path;
+    if (path !== undefined && isRuleFile(path) && this.remoteRuleEdits.has(path)) {
+      await this.onRuleFileChanged(path);
+    }
   }
 
   private savedDisk(file: LoadedFile, content: string): void {
@@ -351,6 +369,7 @@ export class HostFiles implements vscode.Disposable {
       return;
     }
     this.disposed = true;
+    clearInterval(this.pollTimer);
     if (this.rescanTimer !== null) {
       clearTimeout(this.rescanTimer);
       this.rescanTimer = null;
@@ -511,6 +530,9 @@ export class HostFiles implements vscode.Disposable {
       case 'run-stop':
       case 'run-output':
       case 'run-state':
+      case 'follow-me':
+      case 'comment-op':
+      case 'comment-result':
         return;
     }
   }
@@ -601,6 +623,7 @@ export class HostFiles implements vscode.Disposable {
       text,
       saveTimer: null,
       disk: content,
+      stamp: null,
       stopObserving: () => {
         text.unobserve(observer);
       },
@@ -912,6 +935,9 @@ export class HostFiles implements vscode.Disposable {
       return;
     }
     const content = decoder.decode(bytes);
+    if (content === file.disk) {
+      return;
+    }
     const key = file.uri.toString();
     const open = vscode.workspace.textDocuments.some(
       (document) => document.uri.toString() === key && !document.isClosed,
@@ -919,8 +945,32 @@ export class HostFiles implements vscode.Disposable {
     if (!open) {
       replaceText(file.text, content, LOCAL_ORIGIN);
     }
-    if (file.disk !== content) {
-      this.savedDisk(file, content);
+    this.savedDisk(file, content);
+  }
+
+  private async pollDisk(): Promise<void> {
+    if (this.polling || this.disposed) {
+      return;
+    }
+    this.polling = true;
+    try {
+      for (const file of [...this.loaded.values()]) {
+        const stat = await vscode.workspace.fs.stat(file.uri).then(
+          (value) => value,
+          () => null,
+        );
+        if (stat === null || !this.isActive()) {
+          continue;
+        }
+        const stamp = `${String(stat.mtime)}:${String(stat.size)}`;
+        const previous = file.stamp;
+        file.stamp = stamp;
+        if (previous !== null && previous !== stamp && file.saveTimer === null) {
+          await this.tracked(this.onDiskChange(file.uri));
+        }
+      }
+    } finally {
+      this.polling = false;
     }
   }
 }

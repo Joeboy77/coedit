@@ -299,3 +299,35 @@
 - Undo history starts when you open the file and ends when you close it.
 - VS Code's Edit menu still uses its own undo. Only the keyboard shortcuts are per user.
 - The keep-alive suite failed once locally with a kept room missing after the host stepped away. See DECISIONS.md.
+
+## M10. Follow mode, comments, scope changes and link expiry (2026-12-08)
+
+**What works**
+
+- Invite links expire after 1 hour, 24 hours, 7 days or never (`coedit.inviteExpiry`, 7 days by default). The host makes fresh links with `CoEdit: New Invite Link…` and revokes any of them with `CoEdit: Revoke Invite Link…`. A revoked or expired link keeps newcomers out, and people already approved stay until the host removes them.
+- Follow a participant from the eye button in the participants view. Your editor opens their file and scrolls with them until you type, click, scroll or switch editors, or they leave. A status bar item shows who you follow, and everyone sees who follows whom.
+- The host can bring everyone here: every participant starts following the host until they move.
+- Comment on any line or selection of a shared file. Threads stay attached to their code as anyone edits, viewers can comment and reply, and threads can be resolved, reopened and deleted by the people allowed to.
+- Share a hand-picked set of files and folders by selecting them in the Explorer, and add or remove files and folders while hosting. Guests see the change at once, and nothing outside the scope reaches them.
+
+**How to see it**
+
+1. Select two files and a folder in the Explorer, choose "Share with CoEdit", and join from a second window.
+2. Right-click another folder and choose "Add to Shared Session". It appears for the guest. Remove it again with "Stop Sharing with Session".
+3. In the guest window, click the eye next to the host and scroll around in the host window. Type in the guest window to stop.
+4. Click "Bring Everyone Here" in the host's participants view. The guest jumps to the host.
+5. Click the + in the gutter of a shared file, write a comment, and reply from the other window. Add lines above it and watch the thread move.
+6. Run `CoEdit: Revoke Invite Link…`, revoke the link, and try to join from a third window with it.
+
+**Evidence**
+
+| Check | Result |
+|---|---|
+| Unit, property and fuzz tests | 716 passing. Comment permissions and limits, the host and guest comment services, scope edits including a property test that an added path is in scope and a removed path is not, the scanner with picked folders and exclusions, invite expiry and revocation, follow stop rules, and the kept-room store with stale storage reads |
+| Integration tests in VS Code 1.149 | 37 passing, four full runs in a row. A host makes a one-hour link, revokes the old one, a newcomer is refused while an approved guest reconnects; a host follows a guest across files and scrolling and stops on typing; a VS Code guest is brought to line 150 of the host's file; threads move with inserted lines, viewers reply but cannot resolve others' threads, and a guest's direct deletion is reverted; picked and excluded scopes change for a guest during a session |
+
+**Known limits**
+
+- Only paths inside the folder the session started from can be added to its scope.
+- Comments appear in files that are open or loaded for you. Threads on other files show when you open them.
+- Guests cannot create, rename or delete files in a hand-picked share.

@@ -1,6 +1,8 @@
 import {
   assignColors,
+  decodeFilePayload,
   Emitter,
+  encodeFilePayload,
   LOCAL_ORIGIN,
   Presence,
   readRunners,
@@ -34,6 +36,7 @@ function roleOrGuest(role: PersonRole | null): PersonRole {
 
 export class SessionPresence implements vscode.Disposable {
   readonly onChange = new Emitter<undefined>();
+  readonly onSummoned = new Emitter<string>();
 
   private readonly presence: Presence;
   readonly follow: FollowMode;
@@ -73,8 +76,13 @@ export class SessionPresence implements vscode.Disposable {
     });
     this.unsubscribes.push(
       connection.client.onMessage.on((message) => {
-        if (message.type === 'awareness' && message.docId === roomId) {
+        if (message.docId !== roomId) {
+          return;
+        }
+        if (message.type === 'awareness') {
           this.presence.handleMessage(message.from, message.payload);
+        } else if (message.type === 'follow-me') {
+          this.summonedBy(message.from, message.payload);
         }
       }),
       connection.client.onParticipantLeft.on((leftUserId) => {
@@ -191,6 +199,14 @@ export class SessionPresence implements vscode.Disposable {
     return [self, ...others.sort((first, second) => first.name.localeCompare(second.name))];
   }
 
+  bringEveryoneHere(): void {
+    this.options.connection.client.send(
+      'follow-me',
+      this.options.roomId,
+      encodeFilePayload('follow-me', {}),
+    );
+  }
+
   async jumpTo(userId: string): Promise<boolean> {
     const participants = this.presence.participants();
     const target = participants.find((participant) => participant.userId === userId);
@@ -240,6 +256,20 @@ export class SessionPresence implements vscode.Disposable {
     this.decorations.dispose();
     this.onChange.emit(undefined);
     this.onChange.clear();
+    this.onSummoned.clear();
+  }
+
+  private summonedBy(from: string, payload: Uint8Array): void {
+    if (
+      from === this.options.userId ||
+      this.options.connection.client.roleOf(from) !== 'host' ||
+      decodeFilePayload('follow-me', payload) === null
+    ) {
+      return;
+    }
+    if (this.follow.follow(from)) {
+      this.onSummoned.emit(from);
+    }
   }
 
   private pathOf(fileId: string | null): string | null {

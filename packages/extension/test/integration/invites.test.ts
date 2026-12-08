@@ -15,6 +15,7 @@ import {
   linkOf,
   type LocalRelay,
   type Peer,
+  type PeerIdentity,
   signInPeer,
   startLocalRelay,
 } from './support.js';
@@ -63,6 +64,24 @@ async function joinWith(invite: Invite, name: string): Promise<Peer> {
   });
 }
 
+async function reconnect(identity: PeerIdentity, invite: Invite): Promise<Peer> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await connectPeer(relay, identity, invite.roomId, invite.key, {
+        kind: 'invite',
+        inviteToken: invite.inviteToken,
+      });
+    } catch (error) {
+      const duplicate =
+        error instanceof RoomClientError && error.close?.code === CLOSE_CODES.duplicateUser;
+      if (!duplicate || attempt >= 40) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+}
+
 async function refused(invite: Invite, name: string): Promise<void> {
   await assert.rejects(
     joinWith(invite, name),
@@ -98,10 +117,7 @@ describe('invite links', () => {
     await refused(first, 'Bea');
 
     kofi.client.close();
-    const back = await connectPeer(relay, kofiIdentity, first.roomId, first.key, {
-      kind: 'invite',
-      inviteToken: first.inviteToken,
-    });
+    const back = await reconnect(kofiIdentity, first);
     back.client.close();
 
     const ama = await joinWith(second, 'Ama');

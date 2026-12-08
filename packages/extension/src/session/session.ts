@@ -7,6 +7,7 @@ import type { RedactingLog } from '../log/redactingLog.js';
 import type { SessionPresence } from '../presence/sessionPresence.js';
 import type { SharedTexts } from '../files/sharedTexts.js';
 import type { PendingStore } from '../guest/offlineEdits.js';
+import type { CommentService } from '../comments/commentService.js';
 import type { KeptRooms } from '../host/keptRooms.js';
 import type { LeaveStore } from '../host/leaveFiles.js';
 import type { MergedFile, ReturnSummary } from '../host/returnMerge.js';
@@ -42,6 +43,7 @@ export interface Session {
   readonly texts: SharedTexts;
   readonly status: ConnectionStatus;
   readonly runs: RunService;
+  readonly comments: CommentService;
   roleOf(userId: string): Role | null;
   end(reason?: StopReason): void;
 }

@@ -22,6 +22,7 @@ import { inviteFromUri, joinWithInvite, revealSharedFiles } from './ui/joinFlow.
 import { registerSidebar } from './ui/sidebar.js';
 import { followSessions } from './run/runTerminals.js';
 import { SharedUndo } from './undo/sharedUndo.js';
+import { CommentsView } from './comments/commentsView.js';
 import { FollowStatus } from './ui/followFlow.js';
 import { SessionStatusBar } from './ui/statusBar.js';
 import type { ApprovalPrompt } from './session/session.js';
@@ -30,6 +31,7 @@ export interface CoEditApi {
   readonly sessions: SessionManager;
   readonly statusBar: SessionStatusBar;
   readonly followStatus: FollowStatus;
+  readonly comments: CommentsView;
   readonly profiles: ProfileStore;
   readonly log: RedactingLog;
   readonly credit: GitCredit;
@@ -93,6 +95,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
   activeSessions = sessions;
   const statusBar = new SessionStatusBar(sessions);
   const followStatus = new FollowStatus(sessions);
+  const comments = new CommentsView(sessions);
   const undo = new SharedUndo(bindings);
   context.subscriptions.push(
     channel,
@@ -105,6 +108,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     sessions,
     statusBar,
     followStatus,
+    comments,
     undo,
     followSessions(sessions.onDidChange),
     ...registerSidebar(sessions),
@@ -156,6 +160,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     sessions,
     statusBar,
     followStatus,
+    comments,
     profiles,
     log,
     credit,

@@ -358,8 +358,8 @@ Gate
 **PRD:** FL-2, FL-3, CM-1, CM-2, SH-4, SH-6, IN-5.
 
 Tasks
-- [ ] Continuous follow and bring everyone here.
-- [ ] Comment threads anchored by relative positions.
+- [x] Continuous follow and bring everyone here.
+- [x] Comment threads anchored by relative positions.
 - [x] Adding and removing scope during a session, and sharing a hand-picked set of files.
 - [x] Invite expiry and revocation.
 
@@ -433,6 +433,6 @@ Gate
 | M7 Git co-author credit | Complete on 2026-12-07. Room document `users` map added to protocol v1 with owner approval | |
 | M8 Run commands and masking | Complete on 2026-12-07. Run messages added to protocol v1 and run permission enforced by the host, both with owner approval | |
 | M9 Per-user undo | Complete on 2026-12-07 | |
-| M10 Follow, comments, scope, expiry | In progress | v0.5.0 |
+| M10 Follow, comments, scope, expiry | Done | v0.5.0 |
 | M11 History replay | Not started | |
 | M12 v1.0 hardening | Not started | v1.0.0 |

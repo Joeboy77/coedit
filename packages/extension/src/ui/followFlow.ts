@@ -10,6 +10,10 @@ export function followingText(name: string): string {
   return `$(eye) Following ${name}`;
 }
 
+export function summonedMessage(name: string): string {
+  return `${name} brought everyone to where they are. You follow them until you type, click or scroll.`;
+}
+
 export function followEndMessage(name: string, end: FollowEnd | null): string | null {
   return end === 'left' ? `${name} left the session, so you stopped following them.` : null;
 }
@@ -23,6 +27,20 @@ function userIdOf(item: unknown): string | null {
     return typeof userId === 'string' ? userId : null;
   }
   return null;
+}
+
+export function bringEveryoneHere(sessions: SessionManager): void {
+  const session = sessions.current;
+  if (session?.role !== 'host') {
+    return;
+  }
+  session.presence.bringEveryoneHere();
+  const others = session.presence.people().length - 1;
+  void vscode.window.showInformationMessage(
+    others === 0
+      ? 'Nobody else is in the session yet.'
+      : `Asked ${others === 1 ? 'the other participant' : `all ${String(others)} participants`} to follow you.`,
+  );
 }
 
 export async function followParticipant(sessions: SessionManager, item: unknown): Promise<void> {
@@ -61,10 +79,21 @@ export class FollowStatus implements vscode.Disposable {
       this.unsubscribeFollow = null;
       if (session !== null) {
         const { presence } = session;
-        this.unsubscribeFollow = presence.follow.onDidChange.on(({ following, end }) => {
-          this.names = new Map(presence.people().map((person) => [person.userId, person.name]));
-          this.show(following, end);
-        });
+        const stops = [
+          presence.follow.onDidChange.on(({ following, end }) => {
+            this.names = new Map(presence.people().map((person) => [person.userId, person.name]));
+            this.show(following, end);
+          }),
+          presence.onSummoned.on((hostId) => {
+            const name = this.names.get(hostId) ?? 'The host';
+            void vscode.window.showInformationMessage(summonedMessage(name));
+          }),
+        ];
+        this.unsubscribeFollow = () => {
+          for (const stop of stops) {
+            stop();
+          }
+        };
       }
       this.show(null, null);
     });

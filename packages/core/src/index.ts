@@ -91,6 +91,25 @@ export {
   StreamRedactor,
   type Secret,
 } from './run/secretMasker.js';
+export {
+  applyCommentOperation,
+  COMMENT_ERRORS,
+  commentOperationSchema,
+  commentSchema,
+  commentThreadSchema,
+  MAX_COMMENT_LENGTH,
+  MAX_COMMENT_THREADS,
+  MAX_COMMENTS_PER_THREAD,
+  readCommentThreads,
+  writeCommentThreads,
+  type Comment,
+  type CommentActor,
+  type CommentClock,
+  type CommentError,
+  type CommentOperation,
+  type CommentOutcome,
+  type CommentThread,
+} from './comments/commentRoom.js';
 export { assignColors, PARTICIPANT_COLORS, preferredColorIndex } from './presence/colors.js';
 export {
   Presence,

@@ -220,6 +220,15 @@ describe('follow mode', () => {
       () => session.presence.people().some((person) => person.userId === identity.userId),
       'the guest to appear',
     );
+    const summons: string[] = [];
+    guest.client.onMessage.on((message) => {
+      if (message.type === 'follow-me') {
+        summons.push(message.from);
+      }
+    });
+    await vscode.commands.executeCommand('coedit.bringEveryoneHere');
+    await waitFor(() => summons.length === 1, 'the guest to be asked to follow the host');
+    assert.equal(summons[0], session.presence.people()[0]?.userId);
     assert.ok(session.presence.follow.follow(identity.userId));
     assert.equal(session.presence.follow.follow('nobody'), false);
     presence.dispose();

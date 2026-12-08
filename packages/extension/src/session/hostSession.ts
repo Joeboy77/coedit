@@ -48,6 +48,7 @@ import {
   type IssuedInvite,
 } from './hostInvites.js';
 import { formatInviteLink } from './inviteLink.js';
+import { HostComments } from '../comments/commentService.js';
 import { sameScope, type ScopePaths } from '../host/scopePaths.js';
 import { openRoomConnection, type RoomConnection } from './roomConnection.js';
 import { sessionEndReason } from './closeReasons.js';
@@ -265,6 +266,7 @@ export class HostSession implements Session {
   private readonly runInputs: vscode.Disposable;
   private readonly stopFollowing: () => void;
   private readonly invites: HostInvites;
+  readonly comments: HostComments;
   private keepAliveOn = false;
   private checkpointTimer: ReturnType<typeof setTimeout> | null = null;
   private keepAliveWork: Promise<void> = Promise.resolve();
@@ -276,6 +278,16 @@ export class HostSession implements Session {
     parts: HostParts,
     private readonly environment: SessionEnvironment,
   ) {
+    this.comments = new HostComments({
+      roomId: room.roomId,
+      roomDoc: room.roomDoc,
+      client: room.connection.client,
+      userId: environment.userId,
+      displayName: environment.displayName,
+      flush: () => {
+        room.connection.registry.flush();
+      },
+    });
     this.invites = new HostInvites(
       {
         create: async (ttlSeconds) => {
@@ -833,6 +845,7 @@ export class HostSession implements Session {
     this.stopAuthors();
     this.runInputs.dispose();
     this.runner.dispose();
+    this.comments.dispose();
     this.status.dispose();
     this.compactor.dispose();
     this.room.stored.dispose();

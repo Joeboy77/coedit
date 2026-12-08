@@ -18,7 +18,7 @@ import { GuestSession } from '../session/guestSession.js';
 import { HostSession, type ShareRequest } from '../session/hostSession.js';
 import type { SessionManager } from '../session/sessionManager.js';
 import { COMMAND_IDS } from './commandIds.js';
-import { followParticipant } from './followFlow.js';
+import { bringEveryoneHere, followParticipant } from './followFlow.js';
 import { addResourcesToScope, removeResourcesFromScope, urisOf } from './scopeFlow.js';
 import { copyInviteLink, newInviteLink, revokeInviteLinks } from './inviteFlow.js';
 import { configuredServerUrl, joinWithInvite, promptForInvite } from './joinFlow.js';
@@ -359,6 +359,9 @@ export function registerCommands(
       COMMAND_IDS.follow,
       guarded((item) => followParticipant(sessions, item)),
     ),
+    vscode.commands.registerCommand(COMMAND_IDS.bringEveryoneHere, () => {
+      bringEveryoneHere(sessions);
+    }),
     vscode.commands.registerCommand(COMMAND_IDS.stopFollowing, () => {
       sessions.current?.presence.follow.stop();
     }),

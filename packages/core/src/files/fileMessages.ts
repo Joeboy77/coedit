@@ -1,5 +1,6 @@
 import { idSchema } from '@coedit/protocol';
 import { z } from 'zod';
+import { COMMENT_ERRORS, commentOperationSchema } from '../comments/commentRoom.js';
 
 export const MAX_BLOB_BYTES = 2 * 1024 * 1024;
 const MAX_BASE64_LENGTH = Math.ceil(MAX_BLOB_BYTES / 3) * 4;
@@ -79,6 +80,16 @@ export const filePayloadSchemas = {
     stream: z.enum(['stdout', 'stderr']),
     chunk: z.string().max(MAX_RUN_CHUNK_LENGTH),
   }),
+  'follow-me': z.strictObject({}),
+  'comment-op': z.strictObject({ requestId: requestIdSchema, operation: commentOperationSchema }),
+  'comment-result': z.discriminatedUnion('ok', [
+    z.strictObject({ requestId: requestIdSchema, ok: z.literal(true), threadId: idSchema }),
+    z.strictObject({
+      requestId: requestIdSchema,
+      ok: z.literal(false),
+      error: z.enum(COMMENT_ERRORS),
+    }),
+  ]),
   'run-state': z.strictObject({
     commandId: commandIdSchema,
     runId: runIdSchema.nullable(),

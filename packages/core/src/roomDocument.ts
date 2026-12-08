@@ -7,6 +7,7 @@ export const ROOM_MAPS = {
   users: 'users',
   run: 'run',
   runners: 'runners',
+  comments: 'comments',
 } as const;
 
 const scopeKindSchema = z.enum(['file', 'files', 'folder', 'workspace']);

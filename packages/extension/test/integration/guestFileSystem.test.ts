@@ -181,6 +181,9 @@ async function fakeHost(
       case 'run-stop':
       case 'run-output':
       case 'run-state':
+      case 'follow-me':
+      case 'comment-op':
+      case 'comment-result':
         return;
     }
   });

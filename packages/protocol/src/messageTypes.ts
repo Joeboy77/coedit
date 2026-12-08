@@ -31,6 +31,9 @@ export const ENCRYPTED_TYPES = [
   'run-stop',
   'run-output',
   'run-state',
+  'follow-me',
+  'comment-op',
+  'comment-result',
 ] as const;
 export const WRITE_TYPES = ['sync-step2', 'doc-update', 'save', 'fs-op'] as const;
 export const STORED_TYPES = ['sync-step2', 'doc-update'] as const;

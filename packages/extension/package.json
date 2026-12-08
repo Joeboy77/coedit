@@ -136,6 +136,12 @@
         "icon": "$(eye-closed)"
       },
       {
+        "command": "coedit.bringEveryoneHere",
+        "title": "Bring Everyone Here",
+        "category": "CoEdit",
+        "icon": "$(broadcast)"
+      },
+      {
         "command": "coedit.showParticipants",
         "title": "Show Participants",
         "category": "CoEdit"
@@ -214,6 +220,34 @@
         "command": "coedit.redo",
         "title": "Redo My Last Change",
         "category": "CoEdit"
+      },
+      {
+        "command": "coedit.comments.create",
+        "title": "Add Comment",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.comments.reply",
+        "title": "Reply",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.comments.resolve",
+        "title": "Resolve",
+        "category": "CoEdit",
+        "icon": "$(check)"
+      },
+      {
+        "command": "coedit.comments.reopen",
+        "title": "Reopen",
+        "category": "CoEdit",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "coedit.comments.delete",
+        "title": "Delete Comment",
+        "category": "CoEdit",
+        "icon": "$(trash)"
       }
     ],
     "menus": {
@@ -279,6 +313,10 @@
           "when": "coedit.following"
         },
         {
+          "command": "coedit.bringEveryoneHere",
+          "when": "coedit.isHost"
+        },
+        {
           "command": "coedit.showParticipants",
           "when": "coedit.inSession"
         },
@@ -324,6 +362,26 @@
         },
         {
           "command": "coedit.redo",
+          "when": "false"
+        },
+        {
+          "command": "coedit.comments.create",
+          "when": "false"
+        },
+        {
+          "command": "coedit.comments.reply",
+          "when": "false"
+        },
+        {
+          "command": "coedit.comments.resolve",
+          "when": "false"
+        },
+        {
+          "command": "coedit.comments.reopen",
+          "when": "false"
+        },
+        {
+          "command": "coedit.comments.delete",
           "when": "false"
         }
       ],
@@ -386,6 +444,44 @@
           "command": "coedit.removeParticipant",
           "when": "view == coedit.participants && coedit.isHost && viewItem =~ /^coedit\\.participant\\./",
           "group": "2_remove@1"
+        }
+      ],
+      "comments/commentThread/context": [
+        {
+          "command": "coedit.comments.create",
+          "group": "inline",
+          "when": "commentController == coedit && commentThreadIsEmpty"
+        },
+        {
+          "command": "coedit.comments.reply",
+          "group": "inline",
+          "when": "commentController == coedit && !commentThreadIsEmpty"
+        }
+      ],
+      "comments/commentThread/title": [
+        {
+          "command": "coedit.comments.resolve",
+          "group": "inline",
+          "when": "commentController == coedit && commentThread == coedit.open"
+        },
+        {
+          "command": "coedit.comments.reopen",
+          "group": "inline",
+          "when": "commentController == coedit && commentThread == coedit.resolved"
+        }
+      ],
+      "comments/comment/title": [
+        {
+          "command": "coedit.comments.delete",
+          "group": "inline",
+          "when": "commentController == coedit && comment == coedit.deletable"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "coedit.bringEveryoneHere",
+          "when": "view == coedit.participants && coedit.isHost",
+          "group": "navigation"
         }
       ]
     },

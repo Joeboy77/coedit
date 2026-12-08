@@ -16,7 +16,9 @@ No account is needed. You can link GitHub to show a verified badge.
 
 To share only some files, select them in the Explorer and choose "Share with CoEdit". While hosting, right-click a file or folder and choose "Add to Shared Session" or "Stop Sharing with Session".
 
-Click the eye next to someone in the CoEdit participants view to follow them: your editor shows the file and lines they are looking at until you type, click or scroll.
+Click the eye next to someone in the CoEdit participants view to follow them: your editor shows the file and lines they are looking at until you type, click or scroll. The host can click "Bring Everyone Here" to have everyone follow them.
+
+Comment on any line or selection of a shared file with the + in the editor gutter. Everyone in the session sees the thread, viewers included, and it stays attached to its code as people edit. Reply, resolve and reopen threads in place.
 
 Invite links last 7 days by default. Change that with `coedit.inviteExpiry` (1 hour, 24 hours, 7 days or never), make a fresh link with `CoEdit: New Invite Link…`, and stop links working with `CoEdit: Revoke Invite Link…`. Revoking a link keeps out people who have not joined yet. People you already let in stay until you remove them.
 
