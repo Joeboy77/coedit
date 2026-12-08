@@ -2,7 +2,7 @@
 
 Real-time collaborative editing for VS Code. Share a file, a folder or a whole workspace with a link, approve who joins, and edit the same code together with everyone's cursors visible.
 
-CoEdit is in early development. See `plan.md` for the roadmap and `docs/` for the product and technical specifications.
+CoEdit is in beta.
 
 ## How it works
 
@@ -31,7 +31,7 @@ pnpm build
 PUBLIC_URL=https://relay.example.com node packages/server/dist/main.cjs
 ```
 
-Settings are environment variables: `PORT`, `PUBLIC_URL`, `MAX_PARTICIPANTS`, `MAX_MESSAGE_BYTES`, `MAX_ROOMS`, `HOST_GRACE_SECONDS`, `TRUST_PROXY`, `SERVER_SECRET`, `EXTENSION_ID`, `DATABASE_URL`, `DB_PATH`, `ROOM_RETENTION_DAYS` and `KEEP_ALIVE_MAX_ROOM_MB`. `packages/server/.env.example` lists them with placeholder values. The wire protocol is in `docs/protocol-v1.md`.
+Settings are environment variables: `PORT`, `PUBLIC_URL`, `MAX_PARTICIPANTS`, `MAX_MESSAGE_BYTES`, `MAX_ROOMS`, `HOST_GRACE_SECONDS`, `TRUST_PROXY`, `SERVER_SECRET`, `EXTENSION_ID`, `DATABASE_URL`, `DB_PATH`, `ROOM_RETENTION_DAYS` and `KEEP_ALIVE_MAX_ROOM_MB`. `packages/server/.env.example` lists them with placeholder values.
 
 To host on Render, create a Blueprint from this repository. `render.yaml` builds the relay's Docker image and checks `/v1/health`. In the dashboard, set `PUBLIC_URL` to the service's `https://….onrender.com` address, `SERVER_SECRET` to the output of `openssl rand -base64 32 | tr '+/' '-_' | tr -d '='`, and `DATABASE_URL` to your Postgres connection string. Use a paid instance: free instances sleep when idle, which drops every open session.
 
