@@ -17,7 +17,7 @@ describe('loadConfig', () => {
       githubApiUrl: 'https://api.github.com',
       trustProxy: false,
       proxyHops: 1,
-      extensionId: 'coedit.coedit',
+      extensionId: 'joeboy.coedit',
     });
   });
 

@@ -1,4 +1,4 @@
-export const PUBLISHER = 'coedit';
+export const PUBLISHER = 'Joeboy';
 export const EXTENSION_NAME = 'coedit';
 export const EXTENSION_ID = `${PUBLISHER}.${EXTENSION_NAME}`;
 export const OUTPUT_CHANNEL_NAME = 'CoEdit';

@@ -29,7 +29,7 @@ const configSchema = z.object({
   EXTENSION_ID: z
     .string()
     .regex(/^[a-z0-9-]+\.[a-z0-9-]+$/)
-    .default('coedit.coedit'),
+    .default('joeboy.coedit'),
   SERVER_SECRET: z
     .string()
     .regex(/^[A-Za-z0-9_-]{43,}$/)
