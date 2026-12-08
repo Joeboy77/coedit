@@ -28,6 +28,8 @@ Invite links last 7 days by default. Change that with `coedit.inviteExpiry` (1 h
 
 ## Running a relay
 
+CoEdit uses the public relay at `https://coedit-relay.onrender.com` unless you set `coedit.serverUrl`. It runs on Render's free plan for now, so it can take up to a minute to wake after a quiet spell. To run your own:
+
 ```sh
 pnpm build
 PUBLIC_URL=https://relay.example.com node packages/server/dist/main.cjs

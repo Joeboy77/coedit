@@ -512,9 +512,9 @@
       "properties": {
         "coedit.serverUrl": {
           "type": "string",
-          "default": "http://localhost:8080",
+          "default": "https://coedit-relay.onrender.com",
           "pattern": "^https?://",
-          "markdownDescription": "Address of the CoEdit relay server, for example `https://relay.example.com`."
+          "markdownDescription": "Address of the CoEdit relay server. The default is the public CoEdit relay. Set your own, for example `https://relay.example.com`, to self-host."
         },
         "coedit.displayName": {
           "type": "string",

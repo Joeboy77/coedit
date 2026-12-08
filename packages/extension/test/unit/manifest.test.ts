@@ -56,9 +56,9 @@ describe('extension manifest', () => {
     expect(contributed.sort()).toEqual(Object.values(COMMAND_IDS).sort());
   });
 
-  it('declares the relay address setting with a local default', () => {
+  it('declares the relay address setting with the public relay as default', () => {
     const setting = manifest.contributes.configuration.properties['coedit.serverUrl'];
 
-    expect(setting?.default).toBe('http://localhost:8080');
+    expect(setting?.default).toBe('https://coedit-relay.onrender.com');
   });
 });
