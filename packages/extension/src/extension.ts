@@ -22,7 +22,12 @@ import { inviteFromUri, joinWithInvite, revealSharedFiles } from './ui/joinFlow.
 import { registerSidebar } from './ui/sidebar.js';
 import { followSessions } from './run/runTerminals.js';
 import { SharedUndo } from './undo/sharedUndo.js';
+import { join } from 'node:path';
 import { CommentsView } from './comments/commentsView.js';
+import { HistoryPanels } from './history/historyPanel.js';
+import { fileHistoryStore, type HistoryStore } from './history/historyStore.js';
+import { deleteHistory, openHistory, RecordingStatus, toggleRecording } from './ui/historyFlow.js';
+import { COMMAND_IDS } from './ui/commandIds.js';
 import { FollowStatus } from './ui/followFlow.js';
 import { SessionStatusBar } from './ui/statusBar.js';
 import type { ApprovalPrompt } from './session/session.js';
@@ -32,6 +37,9 @@ export interface CoEditApi {
   readonly statusBar: SessionStatusBar;
   readonly followStatus: FollowStatus;
   readonly comments: CommentsView;
+  readonly recordingStatus: RecordingStatus;
+  readonly historyPanels: HistoryPanels;
+  readonly historyStore: HistoryStore;
   readonly profiles: ProfileStore;
   readonly log: RedactingLog;
   readonly credit: GitCredit;
@@ -68,6 +76,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
   const previews = new MergePreviews();
   const notifications = new NotificationApprovals(previews);
   let approvals: ApprovalPrompt = notifications;
+  const historyStore = fileHistoryStore(join(context.globalStorageUri.fsPath, 'history'));
   const sessions = new SessionManager({
     clientVersion: clientVersionOf(context),
     connect: connectWebSocket,
@@ -80,6 +89,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     pendingStore: filePendingStore(context.globalStorageUri),
     leaveStore: fileLeaveStore(context.globalStorageUri),
     keptRooms: new KeptRooms(context.secrets, context.globalState),
+    historyStore,
     authorship: credit,
     approvals: {
       ask: (request) => approvals.ask(request),
@@ -89,12 +99,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
       confirmRuleChange: (path) => approvals.confirmRuleChange(path),
       reviewReturn: (review) => approvals.reviewReturn(review),
       confirmRun: (request) => approvals.confirmRun(request),
+      confirmHistoryShare: (name) => approvals.confirmHistoryShare(name),
     },
     log,
   });
   activeSessions = sessions;
   const statusBar = new SessionStatusBar(sessions);
   const followStatus = new FollowStatus(sessions);
+  const recordingStatus = new RecordingStatus(sessions);
+  const historyPanels = new HistoryPanels();
   const comments = new CommentsView(sessions);
   const undo = new SharedUndo(bindings);
   context.subscriptions.push(
@@ -108,8 +121,27 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     sessions,
     statusBar,
     followStatus,
+    recordingStatus,
+    historyPanels,
     comments,
     undo,
+    vscode.commands.registerCommand(COMMAND_IDS.openHistory, async () => {
+      await openHistory(sessions, historyStore, historyPanels).catch((error: unknown) => {
+        void vscode.window.showErrorMessage(
+          log.clean(error instanceof Error ? error.message : String(error)),
+        );
+      });
+    }),
+    vscode.commands.registerCommand(COMMAND_IDS.toggleRecording, () => {
+      toggleRecording(sessions);
+    }),
+    vscode.commands.registerCommand(COMMAND_IDS.deleteHistory, async () => {
+      await deleteHistory(sessions, historyStore).catch((error: unknown) => {
+        void vscode.window.showErrorMessage(
+          log.clean(error instanceof Error ? error.message : String(error)),
+        );
+      });
+    }),
     followSessions(sessions.onDidChange),
     ...registerSidebar(sessions),
     ...registerCommands(sessions, profiles, github, log, credit),
@@ -160,6 +192,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     sessions,
     statusBar,
     followStatus,
+    recordingStatus,
+    historyPanels,
+    historyStore,
     comments,
     profiles,
     log,

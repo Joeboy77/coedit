@@ -18,6 +18,7 @@ const roomMetaSchema = z.object({
   createdAt: z.number().int().nonnegative(),
   keepAlive: z.boolean(),
   scopeKind: scopeKindSchema,
+  recording: z.boolean().optional(),
 });
 
 const manifestEntrySchema = z.object({

@@ -8,6 +8,7 @@ import type { SessionPresence } from '../presence/sessionPresence.js';
 import type { SharedTexts } from '../files/sharedTexts.js';
 import type { PendingStore } from '../guest/offlineEdits.js';
 import type { CommentService } from '../comments/commentService.js';
+import type { HistoryStore } from '../history/historyStore.js';
 import type { KeptRooms } from '../host/keptRooms.js';
 import type { LeaveStore } from '../host/leaveFiles.js';
 import type { MergedFile, ReturnSummary } from '../host/returnMerge.js';
@@ -44,6 +45,9 @@ export interface Session {
   readonly status: ConnectionStatus;
   readonly runs: RunService;
   readonly comments: CommentService;
+  readonly recording: boolean;
+  readonly onDidChangeRecording: Emitter<boolean>;
+  loadHistory(): Promise<string>;
   roleOf(userId: string): Role | null;
   end(reason?: StopReason): void;
 }
@@ -59,6 +63,7 @@ export interface ApprovalPrompt {
   confirmRuleChange(path: string): Promise<boolean>;
   reviewReturn(review: ReturnReview): Promise<boolean>;
   confirmRun(request: RunRequest): Promise<RunAnswer | null>;
+  confirmHistoryShare(name: string): Promise<boolean>;
 }
 
 export interface Authorship {
@@ -87,6 +92,7 @@ export interface SessionEnvironment {
   readonly pendingStore: PendingStore;
   readonly leaveStore: LeaveStore;
   readonly keptRooms: KeptRooms;
+  readonly historyStore: HistoryStore;
   readonly bindings: DocumentBindings;
   readonly secrets: SecretStore;
   readonly approvals: ApprovalPrompt;

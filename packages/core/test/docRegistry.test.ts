@@ -77,7 +77,9 @@ describe('DocRegistry', () => {
     const doc = new Y.Doc();
     registry.register('file', doc);
     const synced: string[] = [];
+    const applied: string[] = [];
     registry.onSynced.on((docId) => synced.push(docId));
+    registry.onApplied.on((event) => applied.push(`${event.docId}:${event.from}`));
     const waiting = registry.whenSynced('file');
     const update = Y.encodeStateAsUpdate(docWith('hello'));
     registry.handleMessage({
@@ -98,6 +100,7 @@ describe('DocRegistry', () => {
     await waiting;
     expect(doc.getText('content').toJSON()).toBe('hello');
     expect(synced).toEqual(['file']);
+    expect(applied).toEqual(['file:bob', 'file:carol']);
     expect(registry.isSynced('file')).toBe(true);
     await registry.whenSynced('file');
   });
@@ -139,6 +142,24 @@ describe('DocRegistry', () => {
     expect(sent).toEqual([]);
   });
 
+  it('reports who sent each update it applied', () => {
+    const { registry } = setup();
+    registry.register('file', new Y.Doc());
+    const applied: { docId: string; from: string; size: number }[] = [];
+    registry.onApplied.on((event) =>
+      applied.push({ docId: event.docId, from: event.from, size: event.update.length }),
+    );
+    const update = Y.encodeStateAsUpdate(docWith('remote'));
+    registry.handleMessage({
+      type: 'doc-update',
+      docId: 'file',
+      from: 'bob',
+      directed: false,
+      payload: update,
+    });
+    expect(applied).toEqual([{ docId: 'file', from: 'bob', size: update.length }]);
+  });
+
   it('answers a broadcast state vector and asks the sender for its state in return', () => {
     const { sent, registry } = setup();
     const doc = docWith('mine');
@@ -176,6 +197,8 @@ describe('DocRegistry', () => {
   it('counts malformed updates and state vectors without throwing', () => {
     const { registry } = setup();
     registry.register('file', new Y.Doc());
+    const applied: string[] = [];
+    registry.onApplied.on((event) => applied.push(event.from));
     registry.handleMessage({
       type: 'doc-update',
       docId: 'file',
@@ -199,6 +222,7 @@ describe('DocRegistry', () => {
     });
 
     expect(registry.invalidMessages).toBe(3);
+    expect(applied).toEqual([]);
     expect(registry.isSynced('file')).toBe(false);
   });
 

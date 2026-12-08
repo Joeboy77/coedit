@@ -22,6 +22,7 @@ import { SessionPresence } from '../presence/sessionPresence.js';
 import { joinFailureMessage, sessionEndReason } from './closeReasons.js';
 import { ConnectionStatus } from './connectionStatus.js';
 import { GuestComments } from '../comments/commentService.js';
+import { requestHistory } from '../history/historyShare.js';
 import type { Invite } from './inviteLink.js';
 import { openRoomConnection, type RoomConnection } from './roomConnection.js';
 import type { Session, SessionEnd, SessionEnvironment, StopReason } from './session.js';
@@ -65,6 +66,9 @@ export class GuestSession implements Session {
   readonly status = new ConnectionStatus();
   readonly runs: GuestRunner;
   readonly comments: GuestComments;
+  readonly onDidChangeRecording = new Emitter<boolean>();
+  private recordingNow = false;
+  private readonly historyRequests = new Set<() => void>();
   private readonly stopFollowing: () => void;
   private readonly stopWatchingMeta: () => void;
   private ended = false;
@@ -100,8 +104,14 @@ export class GuestSession implements Session {
       meta.hostUserId,
     );
     const metaMap = kept.roomDoc.getMap<unknown>(ROOM_MAPS.meta);
+    this.recordingNow = readRoomMeta(kept.roomDoc)?.recording === true;
     const onMeta = (): void => {
       this.refreshLink();
+      const recording = readRoomMeta(kept.roomDoc)?.recording === true;
+      if (recording !== this.recordingNow) {
+        this.recordingNow = recording;
+        this.onDidChangeRecording.emit(recording);
+      }
     };
     metaMap.observe(onMeta);
     this.stopWatchingMeta = () => {
@@ -271,6 +281,20 @@ export class GuestSession implements Session {
     return this.status.isHostAway;
   }
 
+  get recording(): boolean {
+    return this.recordingNow;
+  }
+
+  async loadHistory(): Promise<string> {
+    const request = requestHistory(this.roomId, this.meta.hostUserId, this.connection.client);
+    this.historyRequests.add(request.cancel);
+    try {
+      return await request.result;
+    } finally {
+      this.historyRequests.delete(request.cancel);
+    }
+  }
+
   get isKeptRoom(): boolean {
     return isKept(this.kept.roomDoc);
   }
@@ -319,6 +343,11 @@ export class GuestSession implements Session {
     this.stopWatchingMeta();
     this.runs.dispose();
     this.comments.dispose();
+    for (const cancel of this.historyRequests) {
+      cancel();
+    }
+    this.historyRequests.clear();
+    this.onDidChangeRecording.clear();
     this.kept.compactor.dispose();
     this.kept.stored.dispose();
     this.status.dispose();

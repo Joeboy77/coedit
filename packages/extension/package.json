@@ -248,6 +248,24 @@
         "title": "Delete Comment",
         "category": "CoEdit",
         "icon": "$(trash)"
+      },
+      {
+        "command": "coedit.openHistory",
+        "title": "Session History",
+        "category": "CoEdit",
+        "icon": "$(history)"
+      },
+      {
+        "command": "coedit.toggleRecording",
+        "title": "Record Session History (On/Off)",
+        "category": "CoEdit",
+        "icon": "$(record)"
+      },
+      {
+        "command": "coedit.deleteHistory",
+        "title": "Delete Session History…",
+        "category": "CoEdit",
+        "icon": "$(trash)"
       }
     ],
     "menus": {
@@ -383,6 +401,10 @@
         {
           "command": "coedit.comments.delete",
           "when": "false"
+        },
+        {
+          "command": "coedit.toggleRecording",
+          "when": "coedit.isHost"
         }
       ],
       "explorer/context": [
@@ -533,6 +555,11 @@
           "type": "boolean",
           "default": false,
           "markdownDescription": "Start new rooms with keep-alive on. A kept room stays open when you leave: guests keep editing, the server stores their encrypted changes, and you review them before anything reaches your disk."
+        },
+        "coedit.recordHistory": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Record every change in sessions you host, with who made it and when, so you can replay it in **CoEdit: Session History**. Everyone in the session sees a recording indicator. History stays on your computer unless you agree to share it with a participant who asks."
         },
         "coedit.inviteExpiry": {
           "type": "string",

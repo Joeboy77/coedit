@@ -24,8 +24,15 @@ interface Entry {
   synced: boolean;
 }
 
+export interface AppliedUpdate {
+  readonly docId: string;
+  readonly from: string;
+  readonly update: Uint8Array;
+}
+
 export class DocRegistry {
   readonly onSynced = new Emitter<string>();
+  readonly onApplied = new Emitter<AppliedUpdate>();
 
   private readonly entries = new Map<string, Entry>();
   private readonly scheduler: Scheduler;
@@ -116,14 +123,29 @@ export class DocRegistry {
       case 'sync-step1':
         this.answerStep1(message, entry);
         return;
-      case 'sync-step2':
-        if (this.applyRemote(entry, message.payload) && !entry.synced) {
+      case 'sync-step2': {
+        const applied = this.applyRemote(entry, message.payload);
+        if (applied) {
+          this.onApplied.emit({
+            docId: message.docId,
+            from: message.from,
+            update: message.payload,
+          });
+        }
+        if (applied && !entry.synced) {
           entry.synced = true;
           this.onSynced.emit(message.docId);
         }
         return;
+      }
       case 'doc-update':
-        this.applyRemote(entry, message.payload);
+        if (this.applyRemote(entry, message.payload)) {
+          this.onApplied.emit({
+            docId: message.docId,
+            from: message.from,
+            update: message.payload,
+          });
+        }
         return;
       case 'awareness':
       case 'doc-open':
@@ -139,6 +161,8 @@ export class DocRegistry {
       case 'follow-me':
       case 'comment-op':
       case 'comment-result':
+      case 'history-request':
+      case 'history-data':
         return;
     }
   }

@@ -145,17 +145,25 @@ export function answerJoinsWith(
   acceptRuleChanges = false,
   applyReturn = true,
   runAnswer: RunAnswer | null = null,
+  shareHistory = false,
 ): ApprovalPrompt & {
   readonly asked: string[];
   readonly ruleChanges: string[];
   readonly reviews: ReturnReview[];
   readonly runs: RunRequest[];
+  readonly historyShares: string[];
 } {
   const asked: string[] = [];
   const ruleChanges: string[] = [];
   const reviews: ReturnReview[] = [];
   const runs: RunRequest[] = [];
+  const historyShares: string[] = [];
   return {
+    historyShares,
+    confirmHistoryShare: (name) => {
+      historyShares.push(name);
+      return Promise.resolve(shareHistory);
+    },
     asked,
     ruleChanges,
     reviews,

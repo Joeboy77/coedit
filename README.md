@@ -20,6 +20,8 @@ Click the eye next to someone in the CoEdit participants view to follow them: yo
 
 Comment on any line or selection of a shared file with the + in the editor gutter. Everyone in the session sees the thread, viewers included, and it stays attached to its code as people edit. Reply, resolve and reopen threads in place.
 
+Sessions you host are recorded on your computer so you can replay them with `CoEdit: Session History`: a timeline for each file, text coloured by who wrote it, and a summary of what each person added and removed. Everyone in the session sees a recording indicator. Guests can ask to see the history, and you decide each time. Turn recording off with `coedit.recordHistory` or `CoEdit: Record Session History (On/Off)`, and remove it with `CoEdit: Delete Session History…`.
+
 Invite links last 7 days by default. Change that with `coedit.inviteExpiry` (1 hour, 24 hours, 7 days or never), make a fresh link with `CoEdit: New Invite Link…`, and stop links working with `CoEdit: Revoke Invite Link…`. Revoking a link keeps out people who have not joined yet. People you already let in stay until you remove them.
 
 ## Running a relay

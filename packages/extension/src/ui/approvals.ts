@@ -25,6 +25,16 @@ export class NotificationApprovals implements ApprovalPrompt {
     return runAnswerFor(choice);
   }
 
+  async confirmHistoryShare(name: string): Promise<boolean> {
+    const share = 'Share History';
+    const choice = await vscode.window.showInformationMessage(
+      `${name} asks to see this session's history: every change, who made it and when. Share it with them?`,
+      share,
+      'Not Now',
+    );
+    return choice === share;
+  }
+
   async ask(request: JoinRequest): Promise<JoinDecision | null> {
     this.cancelled.delete(request.userId);
     const choice = await vscode.window.showInformationMessage(

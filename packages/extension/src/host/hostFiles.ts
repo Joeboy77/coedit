@@ -533,6 +533,8 @@ export class HostFiles implements vscode.Disposable {
       case 'follow-me':
       case 'comment-op':
       case 'comment-result':
+      case 'history-request':
+      case 'history-data':
         return;
     }
   }

@@ -184,6 +184,8 @@ async function fakeHost(
       case 'follow-me':
       case 'comment-op':
       case 'comment-result':
+      case 'history-request':
+      case 'history-data':
         return;
     }
   });

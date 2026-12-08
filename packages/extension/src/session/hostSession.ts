@@ -4,6 +4,7 @@ import {
   readCredits,
   readManifest,
   readRoomMeta,
+  ROOM_MAPS,
   StoredDocs,
   UpdateAuthors,
   writeRoomMeta,
@@ -49,6 +50,9 @@ import {
 } from './hostInvites.js';
 import { formatInviteLink } from './inviteLink.js';
 import { HostComments } from '../comments/commentService.js';
+import { HistoryRecorder } from '../history/historyRecorder.js';
+import { HistorySharer } from '../history/historyShare.js';
+import { labelOf } from '../host/shareRequests.js';
 import { sameScope, type ScopePaths } from '../host/scopePaths.js';
 import { openRoomConnection, type RoomConnection } from './roomConnection.js';
 import { sessionEndReason } from './closeReasons.js';
@@ -100,6 +104,8 @@ interface HostParts {
   readonly stopAuthors: Unsubscribe;
   readonly runner: HostRunner;
   readonly runInputs: vscode.Disposable;
+  readonly recorder: HistoryRecorder;
+  readonly stopPaths: () => void;
 }
 
 interface KeptMerge {
@@ -149,6 +155,10 @@ function scopeKindOf(scope: HostScope): RoomMeta['scopeKind'] {
 
 function autoSaveEnabled(): boolean {
   return vscode.workspace.getConfiguration('coedit').get<boolean>('autoSaveSharedFiles', true);
+}
+
+function recordHistoryByDefault(): boolean {
+  return vscode.workspace.getConfiguration('coedit').get<boolean>('recordHistory', true);
 }
 
 function keepAliveByDefault(): boolean {
@@ -267,6 +277,10 @@ export class HostSession implements Session {
   private readonly stopFollowing: () => void;
   private readonly invites: HostInvites;
   readonly comments: HostComments;
+  readonly onDidChangeRecording = new Emitter<boolean>();
+  private readonly recorder: HistoryRecorder;
+  private readonly stopPaths: () => void;
+  private readonly sharer: HistorySharer;
   private keepAliveOn = false;
   private checkpointTimer: ReturnType<typeof setTimeout> | null = null;
   private keepAliveWork: Promise<void> = Promise.resolve();
@@ -316,6 +330,14 @@ export class HostSession implements Session {
     this.stopAuthors = parts.stopAuthors;
     this.runner = parts.runner;
     this.runInputs = parts.runInputs;
+    this.recorder = parts.recorder;
+    this.stopPaths = parts.stopPaths;
+    this.sharer = new HistorySharer(room.roomId, room.connection.client, {
+      recording: () => this.recorder.enabled,
+      size: () => this.historySize(),
+      text: () => this.historyText(),
+      confirm: (name) => environment.approvals.confirmHistoryShare(name),
+    });
     this.stopFollowing = this.status.follow(room.connection.client);
   }
 
@@ -339,6 +361,7 @@ export class HostSession implements Session {
       createdAt: Date.now(),
       keepAlive: false,
       scopeKind: scopeKindOf(request.scope),
+      recording: recordHistoryByDefault(),
     });
     const holder: Holder = { session: null, closed: false };
     let connection: RoomConnection;
@@ -499,14 +522,44 @@ export class HostSession implements Session {
     const texts = new SharedTexts(environment.bindings);
     const compactor = new Compactor(room.stored);
     compactor.track(roomId, roomDoc);
+    const recorder = new HistoryRecorder({
+      roomId,
+      label: labelOf({ scope: room.scope }),
+      hostUserId: environment.userId,
+      store: environment.historyStore,
+      applied: connection.registry.onApplied,
+      enabled: readRoomMeta(roomDoc)?.recording === true,
+      nameOf: (userId) =>
+        userId === environment.userId
+          ? environment.displayName
+          : (connection.client.profileOf(userId)?.name ?? null),
+      onError: (error) => {
+        environment.log.warn(`Could not write session history: ${messageOf(error)}`);
+      },
+    });
+    const notePaths = (): void => {
+      for (const [fileId, entry] of readManifest(roomDoc)) {
+        if (entry.kind === 'text' && !entry.protected) {
+          recorder.notePath(fileId, entry.path);
+        }
+      }
+    };
+    const manifestMap = roomDoc.getMap<unknown>(ROOM_MAPS.manifest);
+    manifestMap.observe(notePaths);
+    const stopPaths = (): void => {
+      manifestMap.unobserve(notePaths);
+    };
     const tracker: DocTracker = {
       added: (fileId, doc) => {
+        notePaths();
+        recorder.addDoc(fileId, doc);
         compactor.track(fileId, doc);
         if (compactor.isEnabled) {
           void compactor.compact(fileId);
         }
       },
       removed: (fileId) => {
+        recorder.removeDoc(fileId);
         compactor.untrack(fileId);
       },
     };
@@ -536,6 +589,8 @@ export class HostSession implements Session {
         await texts.request(room.focus);
       }
     } catch (error) {
+      stopPaths();
+      void recorder.dispose();
       compactor.dispose();
       room.stored.dispose();
       texts.dispose();
@@ -594,7 +649,7 @@ export class HostSession implements Session {
     const runInputs = watchRunInputs(room.scope.root, refreshRuns);
     const session = new HostSession(
       room,
-      { files, texts, presence, compactor, stopAuthors, runner, runInputs },
+      { files, texts, presence, compactor, stopAuthors, runner, runInputs, recorder, stopPaths },
       environment,
     );
     holder.session = session;
@@ -679,6 +734,43 @@ export class HostSession implements Session {
 
   get runs(): RunService {
     return this.runner;
+  }
+
+  get recording(): boolean {
+    return this.recorder.enabled;
+  }
+
+  setRecording(recording: boolean): void {
+    if (!this.isActive() || recording === this.recorder.enabled) {
+      return;
+    }
+    this.recorder.setEnabled(recording);
+    const { roomDoc } = this.room;
+    const meta = readRoomMeta(roomDoc);
+    if (meta !== null) {
+      writeRoomMeta(roomDoc, { ...meta, recording });
+    }
+    this.onDidChangeRecording.emit(recording);
+  }
+
+  async loadHistory(): Promise<string> {
+    return (await this.historyText()) ?? '';
+  }
+
+  async historyText(): Promise<string | null> {
+    await this.recorder.flush();
+    return this.environment.historyStore.read(this.roomId);
+  }
+
+  async historySize(): Promise<number> {
+    await this.recorder.flush();
+    return this.environment.historyStore.size(this.roomId);
+  }
+
+  async deleteHistory(): Promise<void> {
+    await this.recorder.flush();
+    await this.environment.historyStore.remove(this.roomId);
+    this.recorder.forget();
   }
 
   get scope(): HostScope {
@@ -853,7 +945,12 @@ export class HostSession implements Session {
     this.files.dispose();
     this.texts.dispose();
     this.room.connection.close();
+    this.stopPaths();
+    this.sharer.dispose();
+    const recorded = this.recorder.dispose();
+    this.onDidChangeRecording.clear();
     const settle = async (): Promise<void> => {
+      await recorded;
       await this.keepAliveWork;
       const tasks: Promise<unknown>[] = [];
       if (keep) {

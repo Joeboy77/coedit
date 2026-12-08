@@ -1,6 +1,7 @@
 export {
   DEFAULT_BATCH_DELAY_MS,
   DocRegistry,
+  type AppliedUpdate,
   type DocRegistryOptions,
   type SyncMessageType,
   type SyncTransport,
@@ -45,6 +46,10 @@ export {
   decodeFilePayload,
   encodeFilePayload,
   FILE_ERRORS,
+  HISTORY_CHUNK_BYTES,
+  HISTORY_ERRORS,
+  MAX_SHARED_HISTORY_BYTES,
+  type HistoryError,
   filePayloadSchemas,
   fromBase64,
   isFileMessageType,
@@ -110,6 +115,21 @@ export {
   type CommentOutcome,
   type CommentThread,
 } from './comments/commentRoom.js';
+export {
+  decodeHistory,
+  encodeHistoryRecord,
+  MAX_HISTORY_LINE_LENGTH,
+  type HistoryRecord,
+} from './history/historyLog.js';
+export {
+  HISTORY_TEXT_NAME,
+  HistoryReplay,
+  type AuthorRun,
+  type Contribution,
+  type HistoryFile,
+  type HistoryFrame,
+  type HistoryStep,
+} from './history/historyReplay.js';
 export { assignColors, PARTICIPANT_COLORS, preferredColorIndex } from './presence/colors.js';
 export {
   Presence,

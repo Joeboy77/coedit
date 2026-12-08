@@ -12,6 +12,11 @@ const base64Schema = z
   .max(MAX_BASE64_LENGTH)
   .regex(/^[A-Za-z0-9+/]*={0,2}$/);
 
+export const HISTORY_CHUNK_BYTES = 1024 * 1024;
+export const MAX_SHARED_HISTORY_BYTES = 64 * 1024 * 1024;
+export const HISTORY_ERRORS = ['declined', 'not_recording', 'too_large', 'failed'] as const;
+export type HistoryError = (typeof HISTORY_ERRORS)[number];
+
 export const FILE_ERRORS = [
   'not_found',
   'protected',
@@ -81,6 +86,28 @@ export const filePayloadSchemas = {
     chunk: z.string().max(MAX_RUN_CHUNK_LENGTH),
   }),
   'follow-me': z.strictObject({}),
+  'history-request': z.strictObject({ requestId: requestIdSchema }),
+  'history-data': z.discriminatedUnion('ok', [
+    z.strictObject({
+      requestId: requestIdSchema,
+      ok: z.literal(true),
+      index: z.number().int().nonnegative(),
+      total: z
+        .number()
+        .int()
+        .positive()
+        .max(MAX_SHARED_HISTORY_BYTES / HISTORY_CHUNK_BYTES),
+      data: z
+        .string()
+        .max(Math.ceil(HISTORY_CHUNK_BYTES / 3) * 4)
+        .regex(/^[A-Za-z0-9+/]*={0,2}$/),
+    }),
+    z.strictObject({
+      requestId: requestIdSchema,
+      ok: z.literal(false),
+      error: z.enum(HISTORY_ERRORS),
+    }),
+  ]),
   'comment-op': z.strictObject({ requestId: requestIdSchema, operation: commentOperationSchema }),
   'comment-result': z.discriminatedUnion('ok', [
     z.strictObject({ requestId: requestIdSchema, ok: z.literal(true), threadId: idSchema }),

@@ -34,6 +34,9 @@ export const COMMAND_IDS = {
   commentResolve: 'coedit.comments.resolve',
   commentReopen: 'coedit.comments.reopen',
   commentDelete: 'coedit.comments.delete',
+  openHistory: 'coedit.openHistory',
+  toggleRecording: 'coedit.toggleRecording',
+  deleteHistory: 'coedit.deleteHistory',
   undo: 'coedit.undo',
   redo: 'coedit.redo',
 } as const;

@@ -8,6 +8,7 @@ import type { RedactingLog } from '../log/redactingLog.js';
 import { relayUrl } from '../net/webSocketConnector.js';
 import type { RelaySessions } from '../net/relaySessions.js';
 import type { PendingStore } from '../guest/offlineEdits.js';
+import type { HistoryStore } from '../history/historyStore.js';
 import type { KeptRoom, KeptRooms } from '../host/keptRooms.js';
 import type { LeaveStore } from '../host/leaveFiles.js';
 import { roomKeySecret } from '../identity/deviceKeys.js';
@@ -48,6 +49,7 @@ export interface SessionManagerOptions {
   readonly pendingStore: PendingStore;
   readonly leaveStore: LeaveStore;
   readonly keptRooms: KeptRooms;
+  readonly historyStore: HistoryStore;
   readonly authorship: Authorship;
   readonly approvals: ApprovalPrompt;
   readonly log: RedactingLog;
@@ -213,6 +215,7 @@ export class SessionManager implements vscode.Disposable {
       pendingStore: this.options.pendingStore,
       leaveStore: this.options.leaveStore,
       keptRooms: this.options.keptRooms,
+      historyStore: this.options.historyStore,
       serverUrl,
       relayUrl: url,
       userId: session.userId,
