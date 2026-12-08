@@ -1,7 +1,7 @@
 import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { CLOSE_CODES, toBytes } from '@coedit/protocol';
-import { remoteAddress } from '../httpServer.js';
+import { remoteAddress, type AddressPolicy } from '../httpServer.js';
 import { WebSocketServer, type RawData, type WebSocket } from 'ws';
 import type { RoomRouter } from './roomRouter.js';
 
@@ -13,7 +13,7 @@ export const HEARTBEAT_INTERVAL_MS = 15_000;
 export interface RelayOptions {
   readonly maxMessageBytes: number;
   readonly helloTimeoutMs: number;
-  readonly trustProxy: boolean;
+  readonly addressPolicy: AddressPolicy;
   readonly heartbeatMs?: number;
 }
 
@@ -50,7 +50,7 @@ export function attachRelay(
       return;
     }
     sockets.handleUpgrade(request, socket, head, (webSocket) => {
-      serve(webSocket, remoteAddress(request, options.trustProxy));
+      serve(webSocket, remoteAddress(request, options.addressPolicy));
     });
   };
 

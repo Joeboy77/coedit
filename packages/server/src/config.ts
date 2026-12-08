@@ -20,6 +20,12 @@ const configSchema = z.object({
   MAX_ROOMS: positiveInt.default(10_000),
   GITHUB_API_URL: z.url({ protocol: /^https?$/ }).default('https://api.github.com'),
   TRUST_PROXY: z.enum(['true', 'false']).default('false'),
+  CLIENT_IP_HEADER: z
+    .string()
+    .regex(/^[A-Za-z0-9-]{1,64}$/)
+    .transform((name) => name.toLowerCase())
+    .optional(),
+  TRUSTED_PROXY_HOPS: positiveInt.max(10).default(1),
   EXTENSION_ID: z
     .string()
     .regex(/^[a-z0-9-]+\.[a-z0-9-]+$/)
@@ -44,6 +50,8 @@ export interface ServerConfig {
   readonly maxRooms: number;
   readonly githubApiUrl: string;
   readonly trustProxy: boolean;
+  readonly clientIpHeader?: string;
+  readonly proxyHops: number;
   readonly extensionId: string;
   readonly serverSecret?: Uint8Array;
 }
@@ -80,6 +88,8 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): S
     maxRooms: values.MAX_ROOMS,
     githubApiUrl: values.GITHUB_API_URL,
     trustProxy: values.TRUST_PROXY === 'true',
+    ...(values.CLIENT_IP_HEADER === undefined ? {} : { clientIpHeader: values.CLIENT_IP_HEADER }),
+    proxyHops: values.TRUSTED_PROXY_HOPS,
     extensionId: values.EXTENSION_ID,
     ...(values.SERVER_SECRET === undefined
       ? {}

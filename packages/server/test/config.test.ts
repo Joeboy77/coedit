@@ -16,6 +16,7 @@ describe('loadConfig', () => {
       maxRooms: 10_000,
       githubApiUrl: 'https://api.github.com',
       trustProxy: false,
+      proxyHops: 1,
       extensionId: 'coedit.coedit',
     });
   });
@@ -68,6 +69,13 @@ describe('loadConfig', () => {
     });
 
     expect(config.trustProxy).toBe(true);
+    expect(config.clientIpHeader).toBeUndefined();
+    expect(
+      loadConfig({ CLIENT_IP_HEADER: 'CF-Connecting-IP', TRUSTED_PROXY_HOPS: '2' }),
+    ).toMatchObject({
+      clientIpHeader: 'cf-connecting-ip',
+      proxyHops: 2,
+    });
     expect(config.extensionId).toBe('acme.coedit');
     expect(config.serverSecret).toEqual(Buffer.from(secret, 'base64url'));
   });
@@ -76,6 +84,8 @@ describe('loadConfig', () => {
     ['a short server secret', { SERVER_SECRET: 'short' }],
     ['an extension id without a publisher', { EXTENSION_ID: 'coedit' }],
     ['a proxy flag that is not a boolean', { TRUST_PROXY: 'yes' }],
+    ['a client address header with spaces', { CLIENT_IP_HEADER: 'x real ip' }],
+    ['more than ten proxy hops', { TRUSTED_PROXY_HOPS: '11' }],
     ['a database url that is not postgres', { DATABASE_URL: 'mysql://user:pw@host/db' }],
   ])('rejects %s', (_label, env) => {
     expect(() => loadConfig(env)).toThrow(ConfigError);

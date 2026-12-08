@@ -36,6 +36,8 @@ export type RelayServerConfig = Pick<
     Pick<
       ServerConfig,
       | 'serverSecret'
+      | 'clientIpHeader'
+      | 'proxyHops'
       | 'hostGraceSeconds'
       | 'githubApiUrl'
       | 'dbPath'
@@ -127,6 +129,11 @@ export async function createRelayServer(
       ...(keepAlive === null ? {} : { keepAlive }),
     },
   );
+  const addressPolicy = {
+    trustProxy: config.trustProxy,
+    ...(config.clientIpHeader === undefined ? {} : { clientIpHeader: config.clientIpHeader }),
+    ...(config.proxyHops === undefined ? {} : { proxyHops: config.proxyHops }),
+  };
   const http = createHttpServer(
     apiRoutes({
       auth,
@@ -149,7 +156,7 @@ export async function createRelayServer(
       },
       landing: { publicUrl: config.publicUrl, extensionId: config.extensionId },
     }),
-    config.trustProxy,
+    addressPolicy,
     (error) => {
       logger.error('request_failed', {
         error: error instanceof Error ? error.name : 'unknown',
@@ -160,7 +167,7 @@ export async function createRelayServer(
     maxMessageBytes: config.maxMessageBytes,
     helloTimeoutMs: timeouts.helloTimeoutMs ?? HELLO_TIMEOUT_MS,
     ...(timeouts.heartbeatMs === undefined ? {} : { heartbeatMs: timeouts.heartbeatMs }),
-    trustProxy: config.trustProxy,
+    addressPolicy,
   });
   const sweeper = setInterval(() => {
     const removed = directory.sweep();
