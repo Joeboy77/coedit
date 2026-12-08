@@ -2,7 +2,7 @@ services:
   - type: web
     name: coedit-relay
     runtime: docker
-    plan: starter
+    plan: free
     dockerfilePath: ./packages/server/Dockerfile
     dockerContext: .
     healthCheckPath: /v1/health
