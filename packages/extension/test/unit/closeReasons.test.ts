@@ -1,6 +1,10 @@
 import { CLOSE_CODES } from '@coedit/protocol';
 import { describe, expect, it } from 'vitest';
-import { joinFailureMessage, sessionEndReason } from '../../src/session/closeReasons.js';
+import {
+  joinFailureMessage,
+  joinNextStep,
+  sessionEndReason,
+} from '../../src/session/closeReasons.js';
 
 describe('close reasons', () => {
   it.each([
@@ -20,5 +24,16 @@ describe('close reasons', () => {
     expect(sessionEndReason(CLOSE_CODES.removed)).toBe('removed');
     expect(sessionEndReason(CLOSE_CODES.roomEnded)).toBe('room_ended');
     expect(sessionEndReason(1006)).toBe('connection_lost');
+  });
+
+  it.each([
+    [CLOSE_CODES.unauthorized, 'newLink'],
+    [CLOSE_CODES.roomEnded, 'newLink'],
+    [CLOSE_CODES.hostOffline, 'retry'],
+    [CLOSE_CODES.declined, 'none'],
+    [CLOSE_CODES.duplicateUser, 'none'],
+    [1006, 'retry'],
+  ])('suggest a next step for code %i', (code, step) => {
+    expect(joinNextStep(code)).toBe(step);
   });
 });

@@ -2,11 +2,12 @@ import * as assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CLOSE_CODES, initCrypto } from '@coedit/protocol';
+import { CLOSE_CODES, generateRoomKey, initCrypto } from '@coedit/protocol';
 import { RoomClientError } from '@coedit/core';
 import * as vscode from 'vscode';
 import { folderShareRequest } from '../../src/host/shareRequests.js';
 import type { HostSession } from '../../src/session/hostSession.js';
+import { showInviteQrCode } from '../../src/ui/inviteFlow.js';
 import { parseInviteLink, type Invite } from '../../src/session/inviteLink.js';
 import {
   answerJoinsWith,
@@ -18,6 +19,7 @@ import {
   type PeerIdentity,
   signInPeer,
   startLocalRelay,
+  waitFor,
 } from './support.js';
 
 const HOUR_MS = 60 * 60_000;
@@ -138,5 +140,50 @@ describe('invite links', () => {
     assert.equal(host.activeInvites[0]?.expiresAt, null);
     const guest = await joinWith(inviteOf(linkOf(host)), 'Yaw');
     guest.client.close();
+  });
+
+  it('lets a guest stop waiting for the host', async () => {
+    const api = await coeditApi();
+    const key = generateRoomKey();
+    const identity = await signInPeer(relay, 'Silent Host');
+    const room = await identity.api.createRoom(identity.token);
+    const host = await connectPeer(relay, identity, room.roomId, key, {
+      kind: 'host',
+      hostToken: room.hostToken,
+    });
+    const requests: string[] = [];
+    const cancelled: string[] = [];
+    host.client.onJoinRequest.on((request) => requests.push(request.userId));
+    host.client.onJoinCancelled.on((userId) => cancelled.push(userId));
+    const controller = new AbortController();
+    const joining = api.sessions.join(
+      {
+        serverUrl: relay.serverUrl,
+        roomId: room.roomId,
+        inviteToken: room.invite.inviteToken,
+        key,
+      },
+      {
+        onWaitingForHost: () => {
+          controller.abort();
+        },
+        signal: controller.signal,
+      },
+    );
+    await assert.rejects(joining, (error: Error) => error.name === 'CancelledError');
+    assert.equal(api.sessions.current, null);
+    await waitFor(() => cancelled.length === 1, 'the host to hear the guest left');
+    assert.deepEqual(cancelled, requests);
+    host.client.close();
+  });
+
+  it('shows the invite link as a QR code without exposing it as text', async () => {
+    const host = await share();
+    const link = linkOf(host);
+    const panel = await showInviteQrCode(host);
+    assert.ok(panel);
+    assert.match(panel.webview.html, /<svg/);
+    assert.ok(!panel.webview.html.includes(link));
+    panel.dispose();
   });
 });

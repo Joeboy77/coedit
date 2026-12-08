@@ -1,6 +1,9 @@
 import * as vscode from 'vscode';
 import { hasRoomFolder } from '../guest/workspaceFolder.js';
-import type { GuestSession } from '../session/guestSession.js';
+import { JoinError, type GuestSession } from '../session/guestSession.js';
+import type { JoinNextStep } from '../session/closeReasons.js';
+import { CancelledError } from '../session/timeout.js';
+import type { RedactingLog } from '../log/redactingLog.js';
 import { COMMAND_IDS } from './commandIds.js';
 import { parseInviteLink, parseJoinUri, type Invite } from '../session/inviteLink.js';
 import type { SessionManager } from '../session/sessionManager.js';
@@ -30,25 +33,82 @@ async function confirmServer(invite: Invite): Promise<boolean> {
   return choice === connect;
 }
 
-export async function joinWithInvite(sessions: SessionManager, invite: Invite): Promise<void> {
-  if (!(await confirmServer(invite))) {
-    return;
+export const JOIN_WAITING_MESSAGE = 'Waiting for the host to let you in. Cancel to stop asking.';
+
+const RETRY = 'Try Again';
+const NEW_LINK = 'Paste a New Link';
+
+function nextStepOf(error: unknown): JoinNextStep {
+  return error instanceof JoinError ? error.nextStep : 'retry';
+}
+
+function actionsFor(step: JoinNextStep): string[] {
+  if (step === 'retry') {
+    return [RETRY];
   }
-  const session = await vscode.window.withProgress(
+  if (step === 'newLink') {
+    return [NEW_LINK];
+  }
+  return [];
+}
+
+async function attemptJoin(sessions: SessionManager, invite: Invite): Promise<GuestSession | null> {
+  return vscode.window.withProgress(
     {
       location: vscode.ProgressLocation.Notification,
       title: 'CoEdit',
-      cancellable: false,
+      cancellable: true,
     },
-    (progress) => {
-      progress.report({ message: 'Connecting…' });
-      return sessions.join(invite, {
-        onWaitingForHost: () => {
-          progress.report({ message: 'Waiting for the host to let you in…' });
-        },
+    async (progress, token) => {
+      const controller = new AbortController();
+      const subscription = token.onCancellationRequested(() => {
+        controller.abort();
       });
+      progress.report({ message: 'Connecting…' });
+      try {
+        return await sessions.join(invite, {
+          onWaitingForHost: () => {
+            progress.report({ message: JOIN_WAITING_MESSAGE });
+          },
+          signal: controller.signal,
+        });
+      } catch (error) {
+        if (error instanceof CancelledError) {
+          return null;
+        }
+        throw error;
+      } finally {
+        subscription.dispose();
+      }
     },
   );
+}
+
+export async function joinWithInvite(
+  sessions: SessionManager,
+  invite: Invite,
+  log: RedactingLog,
+): Promise<void> {
+  if (!(await confirmServer(invite))) {
+    return;
+  }
+  let session: GuestSession | null;
+  try {
+    session = await attemptJoin(sessions, invite);
+  } catch (error) {
+    const message = log.clean(error instanceof Error ? error.message : String(error));
+    log.warn(message);
+    const choice = await vscode.window.showErrorMessage(message, ...actionsFor(nextStepOf(error)));
+    if (choice === RETRY) {
+      await joinWithInvite(sessions, invite, log);
+    } else if (choice === NEW_LINK) {
+      await vscode.commands.executeCommand(COMMAND_IDS.join);
+    }
+    return;
+  }
+  if (session === null) {
+    return;
+  }
   await revealSharedFiles(session);
   if (session.ownRole === 'viewer') {
     void vscode.window.showInformationMessage(

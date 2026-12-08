@@ -2,7 +2,7 @@
   "name": "coedit",
   "displayName": "CoEdit",
   "description": "Real-time collaborative editing for VS Code: share a file, folder or project with a link and edit code together, end-to-end encrypted.",
-  "version": "1.0.4",
+  "version": "1.1.0",
   "private": true,
   "publisher": "Joeboy",
   "license": "MIT",
@@ -67,7 +67,7 @@
     "viewsWelcome": [
       {
         "view": "coedit.participants",
-        "contents": "You are not in a CoEdit session.\n[Share Current File](command:coedit.shareResource)\n[Share Folder](command:coedit.shareFolder)\n[Join Session](command:coedit.join)",
+        "contents": "You are not in a CoEdit session.\n[Share Current File](command:coedit.shareResource)\n[Share Folder](command:coedit.shareFolder)\n[Join Session](command:coedit.join)\nNew to CoEdit? [Get Started](command:coedit.getStarted)",
         "when": "!coedit.inSession"
       },
       {
@@ -122,6 +122,12 @@
         "title": "Copy Invite Link",
         "category": "CoEdit",
         "icon": "$(link)"
+      },
+      {
+        "command": "coedit.showInviteQrCode",
+        "title": "Show Invite QR Code",
+        "category": "CoEdit",
+        "icon": "$(device-mobile)"
       },
       {
         "command": "coedit.newInviteLink",
@@ -317,6 +323,18 @@
         "title": "Close Shared Port…",
         "category": "CoEdit",
         "icon": "$(close)"
+      },
+      {
+        "command": "coedit.getStarted",
+        "title": "Get Started",
+        "category": "CoEdit",
+        "icon": "$(book)"
+      },
+      {
+        "command": "coedit.reportProblem",
+        "title": "Report a Problem…",
+        "category": "CoEdit",
+        "icon": "$(report)"
       }
     ],
     "menus": {
@@ -351,6 +369,10 @@
         },
         {
           "command": "coedit.copyInviteLink",
+          "when": "coedit.isHost"
+        },
+        {
+          "command": "coedit.showInviteQrCode",
           "when": "coedit.isHost"
         },
         {
@@ -548,6 +570,16 @@
           "command": "coedit.newInviteLink",
           "when": "view == coedit.participants && viewItem == coedit.invite",
           "group": "inline@1"
+        },
+        {
+          "command": "coedit.showInviteQrCode",
+          "when": "view == coedit.session && viewItem == coedit.session.invite",
+          "group": "inline@0"
+        },
+        {
+          "command": "coedit.showInviteQrCode",
+          "when": "view == coedit.participants && viewItem == coedit.invite",
+          "group": "inline@0"
         }
       ],
       "comments/commentThread/context": [
@@ -591,6 +623,16 @@
           "command": "coedit.bringEveryoneHere",
           "when": "view == coedit.participants && coedit.isHost",
           "group": "navigation"
+        },
+        {
+          "command": "coedit.copyInviteLink",
+          "when": "view == coedit.session && coedit.isHost",
+          "group": "navigation@1"
+        },
+        {
+          "command": "coedit.showInviteQrCode",
+          "when": "view == coedit.session && coedit.isHost",
+          "group": "navigation@2"
         }
       ]
     },
@@ -726,6 +768,11 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "In shared files, undo and redo only your own changes, never someone else’s. Turn off to use VS Code’s normal undo, which can undo other people’s typing."
+        },
+        "coedit.offerProblemReports": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "When a CoEdit command fails, offer to open a prefilled GitHub issue with the error, your CoEdit and VS Code versions and recent CoEdit log lines. Nothing is sent by CoEdit itself: the issue opens in your browser so you can check and edit it before you submit. Invite links, room keys and tokens are removed and your home folder is shortened to `~`."
         }
       }
     },
@@ -989,6 +1036,75 @@
         "mac": "cmd+shift+z",
         "when": "editorTextFocus && coedit.sharedEditorFocused"
       }
+    ],
+    "walkthroughs": [
+      {
+        "id": "gettingStarted",
+        "title": "Get started with CoEdit",
+        "description": "Edit code together in real time: share, invite, join, follow and comment.",
+        "steps": [
+          {
+            "id": "share",
+            "title": "Share your code",
+            "description": "Share a folder or a few files. Secret files never leave your computer.\n[Share Folder](command:coedit.shareFolder)",
+            "media": {
+              "markdown": "media/walkthrough/share.md"
+            },
+            "completionEvents": [
+              "onCommand:coedit.shareFolder",
+              "onCommand:coedit.shareResource",
+              "onCommand:coedit.shareFiles"
+            ]
+          },
+          {
+            "id": "invite",
+            "title": "Send the invite link",
+            "description": "Send the link to your teammates. You approve everyone who asks to join.\n[Show Session View](command:coedit.session.focus)",
+            "media": {
+              "markdown": "media/walkthrough/invite.md"
+            },
+            "completionEvents": [
+              "onCommand:coedit.copyInviteLink",
+              "onCommand:coedit.showInviteQrCode",
+              "onCommand:coedit.newInviteLink"
+            ]
+          },
+          {
+            "id": "join",
+            "title": "Join a session",
+            "description": "Got a link from someone else? Paste it to ask the host to let you in.\n[Join Session](command:coedit.join)",
+            "media": {
+              "markdown": "media/walkthrough/join.md"
+            },
+            "completionEvents": [
+              "onCommand:coedit.join"
+            ]
+          },
+          {
+            "id": "follow",
+            "title": "Follow someone",
+            "description": "Follow a participant to see what they see, or bring everyone to you.\n[Show Participants](command:coedit.participants.focus)",
+            "media": {
+              "markdown": "media/walkthrough/follow.md"
+            },
+            "completionEvents": [
+              "onCommand:coedit.follow",
+              "onCommand:coedit.bringEveryoneHere"
+            ]
+          },
+          {
+            "id": "comment",
+            "title": "Leave a comment",
+            "description": "Click the + in the gutter of a shared file to start a thread everyone can see.",
+            "media": {
+              "markdown": "media/walkthrough/comment.md"
+            },
+            "completionEvents": [
+              "onCommand:coedit.comments.create"
+            ]
+          }
+        ]
+      }
     ]
   },
   "scripts": {
@@ -1014,6 +1130,7 @@
     "@coedit/core": "workspace:^",
     "@coedit/protocol": "workspace:^",
     "fast-diff": "^1.3.0",
+    "qrcode-generator": "^2.0.4",
     "ws": "^8.23.1",
     "yjs": "^13.6.33",
     "zod": "^4.6.7"

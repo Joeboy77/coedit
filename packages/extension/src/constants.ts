@@ -9,3 +9,4 @@ export const VIEW_IDS = {
   sharedFiles: 'coedit.sharedFiles',
   session: 'coedit.session',
 } as const;
+export const WALKTHROUGH_ID = `${EXTENSION_ID}#gettingStarted`;

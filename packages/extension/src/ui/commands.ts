@@ -1,9 +1,10 @@
 import { initCrypto, type GuestRole } from '@coedit/protocol';
 import * as vscode from 'vscode';
-import { VIEW_IDS } from '../constants.js';
+import { VIEW_IDS, WALKTHROUGH_ID } from '../constants.js';
 import type { GitCredit } from '../git/gitCredit.js';
 import type { GitHubLink } from '../identity/githubLink.js';
 import type { ProfileStore } from '../identity/profile.js';
+import type { ProblemReporter } from '../log/problemReporter.js';
 import type { RedactingLog } from '../log/redactingLog.js';
 import { HostFiles } from '../host/hostFiles.js';
 import { describeScope, summariseScope } from '../host/scopeSummary.js';
@@ -21,7 +22,12 @@ import { COMMAND_IDS } from './commandIds.js';
 import { bringEveryoneHere, followParticipant } from './followFlow.js';
 import { closeSharedPort, openSharedPort, sharePort, stopSharingPort } from './portFlow.js';
 import { addResourcesToScope, removeResourcesFromScope, urisOf } from './scopeFlow.js';
-import { copyInviteLink, newInviteLink, revokeInviteLinks } from './inviteFlow.js';
+import {
+  copyInviteLink,
+  newInviteLink,
+  revokeInviteLinks,
+  showInviteQrCode,
+} from './inviteFlow.js';
 import { configuredServerUrl, joinWithInvite, promptForInvite } from './joinFlow.js';
 import { endHostSession, pickKeptRoom, toggleKeepAlive } from './keptRoomFlow.js';
 import { allowRun, disallowRun, runSharedCommand, stopSharedCommand } from './runFlow.js';
@@ -176,11 +182,11 @@ async function startSharing(sessions: SessionManager, request: ShareRequest): Pr
   }
 }
 
-async function join(sessions: SessionManager): Promise<void> {
+async function join(sessions: SessionManager, log: RedactingLog): Promise<void> {
   await initCrypto();
   const invite = await promptForInvite();
   if (invite !== null) {
-    await joinWithInvite(sessions, invite);
+    await joinWithInvite(sessions, invite, log);
   }
 }
 
@@ -243,7 +249,7 @@ type Guard = (
   action: (...args: unknown[]) => Promise<void>,
 ) => (...args: unknown[]) => Promise<void>;
 
-function guardWith(log: RedactingLog): Guard {
+function guardWith(log: RedactingLog, problems: ProblemReporter): Guard {
   return (action) =>
     async (...args) => {
       try {
@@ -251,7 +257,7 @@ function guardWith(log: RedactingLog): Guard {
       } catch (error) {
         const message = log.clean(messageOf(error));
         log.warn(message);
-        void vscode.window.showErrorMessage(message);
+        void problems.showError(message);
       }
     };
 }
@@ -262,8 +268,9 @@ export function registerCommands(
   github: GitHubLink,
   log: RedactingLog,
   credit: GitCredit,
+  problems: ProblemReporter,
 ): vscode.Disposable[] {
-  const guarded = guardWith(log);
+  const guarded = guardWith(log, problems);
   return [
     vscode.commands.registerCommand(
       COMMAND_IDS.shareResource,
@@ -296,7 +303,21 @@ export function registerCommands(
     ),
     vscode.commands.registerCommand(
       COMMAND_IDS.join,
-      guarded(() => join(sessions)),
+      guarded(() => join(sessions, log)),
+    ),
+    vscode.commands.registerCommand(
+      COMMAND_IDS.reportProblem,
+      guarded(() => problems.report(null)),
+    ),
+    vscode.commands.registerCommand(
+      COMMAND_IDS.getStarted,
+      guarded(async () => {
+        await vscode.commands.executeCommand(
+          'workbench.action.openWalkthrough',
+          WALKTHROUGH_ID,
+          false,
+        );
+      }),
     ),
     vscode.commands.registerCommand(
       COMMAND_IDS.copyInviteLink,
@@ -304,6 +325,15 @@ export function registerCommands(
         const session = sessions.current;
         if (session instanceof HostSession && (await copyInviteLink(session))) {
           void vscode.window.showInformationMessage('Invite link copied.');
+        }
+      }),
+    ),
+    vscode.commands.registerCommand(
+      COMMAND_IDS.showInviteQrCode,
+      guarded(async () => {
+        const session = sessions.current;
+        if (session instanceof HostSession) {
+          await showInviteQrCode(session);
         }
       }),
     ),

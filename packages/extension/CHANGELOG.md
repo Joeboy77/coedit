@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0
+
+- A Getting Started walkthrough covers sharing, inviting, joining, following and commenting. Open it any time with **CoEdit: Get Started**.
+- Guests waiting for the host can cancel, and failed joins offer the next step: try again or paste a new link.
+- **CoEdit: Show Invite QR Code** shows the invite link as a QR code. The Session view title has buttons to copy the link or show the code.
+- **CoEdit: Report a Problem…** opens a prefilled GitHub issue with secrets removed. Turn on `coedit.offerProblemReports` to be offered it when a command fails.
+- Releases are published to Open VSX as well as the Visual Studio Marketplace.
+
 ## 1.0.4
 
 - The size above which files are shared read-only is now a setting, `coedit.maxEditableFileSizeKB` (2 MB by default).

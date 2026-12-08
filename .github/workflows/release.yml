@@ -1,0 +1,54 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Package and publish the extension
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Tag matches the extension version
+        run: |
+          version="$(node -p "require('./packages/extension/package.json').version")"
+          if [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match extension version ${version}."
+            exit 1
+          fi
+          echo "VERSION=${version}" >> "$GITHUB_ENV"
+      - run: pnpm check
+      - run: xvfb-run -a pnpm test:extension
+      - name: Package the extension
+        working-directory: packages/extension
+        run: npx --yes @vscode/vsce@3 package --no-dependencies --out "coedit-${VERSION}.vsix"
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "${GITHUB_REF_NAME}"
+          "packages/extension/coedit-${VERSION}.vsix"
+          --title "CoEdit ${VERSION}"
+          --notes "Install the attached .vsix with Extensions: Install from VSIX, or get CoEdit from the Visual Studio Marketplace or Open VSX."
+      - name: Publish to Open VSX
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        if: env.OVSX_PAT != ''
+        working-directory: packages/extension
+        run: npx --yes ovsx@0 publish "coedit-${VERSION}.vsix" --pat "$OVSX_PAT"

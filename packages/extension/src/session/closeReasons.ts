@@ -16,6 +16,23 @@ const joinFailures: Partial<Record<CloseReason, string>> = {
   duplicateUser: 'You are already in this session in another VS Code window.',
 };
 
+export type JoinNextStep = 'retry' | 'newLink' | 'none';
+
+const nextSteps: Partial<Record<CloseReason, JoinNextStep>> = {
+  unauthorized: 'newLink',
+  roomNotFound: 'newLink',
+  roomEnded: 'newLink',
+  approvalTimeout: 'retry',
+  hostOffline: 'retry',
+  rateLimited: 'retry',
+  helloTimeout: 'retry',
+  duplicateUser: 'none',
+  declined: 'none',
+  removed: 'none',
+  roomFull: 'retry',
+  unsupportedProtocol: 'none',
+};
+
 function reasonOf(code: number): CloseReason | null {
   const entry = Object.entries(CLOSE_CODES).find(([, value]) => value === code);
   return entry === undefined ? null : (entry[0] as CloseReason);
@@ -27,6 +44,11 @@ export function joinFailureMessage(code: number): string {
     (reason === null ? undefined : joinFailures[reason]) ??
     `Could not connect to the CoEdit server (code ${String(code)}). Check your connection and try again.`
   );
+}
+
+export function joinNextStep(code: number): JoinNextStep {
+  const reason = reasonOf(code);
+  return (reason === null ? undefined : nextSteps[reason]) ?? 'retry';
 }
 
 export function sessionEndReason(code: number): SessionEndReason {

@@ -19,7 +19,12 @@ import { OfflineEdits } from '../guest/offlineEdits.js';
 import { roomKeySecret } from '../identity/deviceKeys.js';
 import { GuestRunner } from '../run/guestRunner.js';
 import { SessionPresence } from '../presence/sessionPresence.js';
-import { joinFailureMessage, sessionEndReason } from './closeReasons.js';
+import {
+  joinFailureMessage,
+  joinNextStep,
+  sessionEndReason,
+  type JoinNextStep,
+} from './closeReasons.js';
 import { ConnectionStatus } from './connectionStatus.js';
 import { GuestComments } from '../comments/commentService.js';
 import { requestHistory } from '../history/historyShare.js';
@@ -34,12 +39,15 @@ import type {
   SharedFileEntry,
   StopReason,
 } from './session.js';
-import { withTimeout } from './timeout.js';
+import { CancelledError, untilAborted, withTimeout } from './timeout.js';
 
 export const HOST_ANSWER_TIMEOUT_MS = 15_000;
 
 export class JoinError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    readonly nextStep: JoinNextStep = 'retry',
+  ) {
     super(message);
     this.name = 'JoinError';
   }
@@ -65,6 +73,7 @@ function isKept(roomDoc: Y.Doc): boolean {
 
 export interface JoinCallbacks {
   readonly onWaitingForHost?: () => void;
+  readonly signal?: AbortSignal;
 }
 
 export class GuestSession implements Session {
@@ -179,13 +188,17 @@ export class GuestSession implements Session {
         onPending: () => {
           callbacks.onWaitingForHost?.();
         },
+        ...(callbacks.signal === undefined ? {} : { signal: callbacks.signal }),
       });
     } catch (error) {
+      if (callbacks.signal?.aborted === true) {
+        throw new CancelledError();
+      }
       if (error instanceof RoomClientError && error.close !== null) {
         environment.log.warn(
           `Joining room ${invite.roomId} closed with ${String(error.close.code)} ${error.close.reason}`,
         );
-        throw new JoinError(joinFailureMessage(error.close.code));
+        throw new JoinError(joinFailureMessage(error.close.code), joinNextStep(error.close.code));
       }
       throw error;
     }
@@ -204,14 +217,17 @@ export class GuestSession implements Session {
         async (state) => (state.available && isKept(roomDoc) ? undefined : synced),
         async () => synced,
       );
-      await withTimeout(
-        Promise.race([synced, keptRoom]),
-        HOST_ANSWER_TIMEOUT_MS,
-        'The host of this session is not online.',
+      await untilAborted(
+        withTimeout(
+          Promise.race([synced, keptRoom]),
+          HOST_ANSWER_TIMEOUT_MS,
+          'The host of this session is not online.',
+        ),
+        callbacks.signal,
       );
       const meta = readRoomMeta(roomDoc);
       if (meta === null) {
-        throw new JoinError('This session is not sharing anything yet.');
+        throw new JoinError('This session is not sharing anything yet. Try again in a moment.');
       }
       if (canEdit(connection.client.role ?? 'viewer')) {
         publishCredit(roomDoc, environment);

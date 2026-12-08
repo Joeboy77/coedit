@@ -11,6 +11,7 @@ import { COEDIT_SCHEME, CoEditFileSystemProvider } from './fs/coeditFileSystemPr
 import { loadDeviceKeys } from './identity/deviceKeys.js';
 import { GitHubLink } from './identity/githubLink.js';
 import { ProfileStore } from './identity/profile.js';
+import { ProblemReporter } from './log/problemReporter.js';
 import { RedactingLog } from './log/redactingLog.js';
 import { nodeFetch, RelaySessions } from './net/relaySessions.js';
 import { connectWebSocket } from './net/webSocketConnector.js';
@@ -71,6 +72,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
   await initCrypto();
   const channel = vscode.window.createOutputChannel(OUTPUT_CHANNEL_NAME, { log: true });
   const log = new RedactingLog(channel);
+  const problems = new ProblemReporter(log, clientVersionOf(context));
   const fileSystem = new CoEditFileSystemProvider();
   const bindings = new DocumentBindings(log);
   const profiles = new ProfileStore(context.globalState);
@@ -156,7 +158,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     }),
     followSessions(sessions.onDidChange),
     ...sidebar.disposables,
-    ...registerCommands(sessions, profiles, github, log, credit),
+    problems,
+    ...registerCommands(sessions, profiles, github, log, credit, problems),
     vscode.window.registerUriHandler({
       handleUri: async (uri) => {
         const invite = inviteFromUri(uri);
@@ -164,13 +167,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
           void vscode.window.showErrorMessage('This CoEdit link is not valid.');
           return;
         }
-        try {
-          await joinWithInvite(sessions, invite);
-        } catch (error) {
-          const message = log.clean(error instanceof Error ? error.message : String(error));
-          log.warn(message);
-          void vscode.window.showErrorMessage(message);
-        }
+        await joinWithInvite(sessions, invite, log);
       },
     }),
   );

@@ -8,7 +8,9 @@ Real-time collaborative editing for VS Code. Share a file, a folder or a whole p
 2. Send the link. When someone opens it, VS Code asks you to let them in as an editor or a viewer.
 3. They see your files in their Explorer and edit with you live.
 
-To join, open an invite link or run **CoEdit: Join Session** and paste it.
+To join, open an invite link or run **CoEdit: Join Session from Invite Link** and paste it. You can cancel while you wait for the host.
+
+New to CoEdit? Run **CoEdit: Get Started** for a short walkthrough.
 
 ## What you can do
 
@@ -21,6 +23,7 @@ To join, open an invite link or run **CoEdit: Join Session** and paste it.
 - **Keep a room alive** while you are away. Guests keep editing, and you review their changes before anything reaches your disk.
 - **Credit everyone in Git.** Turn on `coedit.autoCoAuthors` to add `Co-authored-by` lines for the people who edited the files you commit.
 - **Replay the session** with **CoEdit: Session History**: a timeline of each file, coloured by who wrote what, and a summary of each person's contribution. Everyone sees when a session is recorded.
+- **Invite in person** with **CoEdit: Show Invite QR Code**, or copy, renew and revoke links from the Session view.
 - **Work on slow connections** with `coedit.lowDataMode`.
 - **Large and binary files** are shared read-only. Files over 2 MB count as large; change that with `coedit.maxEditableFileSizeKB`.
 
@@ -34,4 +37,4 @@ CoEdit uses the public relay at `https://coedit-relay.onrender.com` by default. 
 
 ## Feedback
 
-Report problems and ideas at [github.com/Joeboy77/coedit/issues](https://github.com/Joeboy77/coedit/issues).
+Report problems and ideas at [github.com/Joeboy77/coedit/issues](https://github.com/Joeboy77/coedit/issues), or run **CoEdit: Report a Problem…** to open an issue prefilled with your versions and recent CoEdit log, with invite links and keys removed. Turn on `coedit.offerProblemReports` to be offered this whenever a CoEdit command fails. CoEdit never sends the report itself: you check it in your browser and choose whether to submit.

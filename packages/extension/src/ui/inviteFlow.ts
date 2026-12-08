@@ -1,6 +1,8 @@
+import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import { configuredInviteExpiry, type HostSession } from '../session/hostSession.js';
 import { INVITE_EXPIRIES, type InviteExpiry } from '../session/hostInvites.js';
+import { inviteQrHtml } from './inviteQr.js';
 import { describeInvite, EXPIRY_LABELS, revokedMessage } from './inviteText.js';
 
 export const NEW_LINK_CHOICE = 'New Invite Link';
@@ -70,4 +72,26 @@ export async function revokeInviteLinks(session: HostSession): Promise<void> {
   }
   const revoked = await session.revokeInvites(picked.map((item) => item.inviteId));
   void vscode.window.showInformationMessage(revokedMessage(revoked));
+}
+
+export const INVITE_QR_VIEW_TYPE = 'coedit.inviteQr';
+
+export async function showInviteQrCode(session: HostSession): Promise<vscode.WebviewPanel | null> {
+  const link = session.inviteLink;
+  if (link === null) {
+    await copyInviteLink(session);
+    return null;
+  }
+  const panel = vscode.window.createWebviewPanel(
+    INVITE_QR_VIEW_TYPE,
+    'CoEdit Invite',
+    vscode.ViewColumn.Active,
+    { enableScripts: false, localResourceRoots: [] },
+  );
+  panel.webview.html = inviteQrHtml(
+    link,
+    randomBytes(16).toString('base64'),
+    panel.webview.cspSource,
+  );
+  return panel;
 }

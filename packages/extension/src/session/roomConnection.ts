@@ -15,6 +15,7 @@ export interface RoomConnectionOptions {
   readonly credential: Credential;
   readonly onClose: (info: CloseInfo) => void;
   readonly onPending?: (timeoutMs: number) => void;
+  readonly signal?: AbortSignal;
 }
 
 export async function openRoomConnection(
@@ -52,7 +53,15 @@ export async function openRoomConnection(
   if (options.onPending !== undefined) {
     client.onPending.on(options.onPending);
   }
-  await client.connect();
+  const abort = (): void => {
+    client.close();
+  };
+  options.signal?.addEventListener('abort', abort, { once: true });
+  try {
+    await client.connect();
+  } finally {
+    options.signal?.removeEventListener('abort', abort);
+  }
   return {
     client,
     registry,
