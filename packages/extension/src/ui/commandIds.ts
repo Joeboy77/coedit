@@ -9,6 +9,8 @@ export const COMMAND_IDS = {
   endSession: 'coedit.endSession',
   leaveSession: 'coedit.leaveSession',
   jumpToParticipant: 'coedit.jumpToParticipant',
+  follow: 'coedit.follow',
+  stopFollowing: 'coedit.stopFollowing',
   showParticipants: 'coedit.showParticipants',
   makeEditor: 'coedit.makeEditor',
   makeViewer: 'coedit.makeViewer',

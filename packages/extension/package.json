@@ -109,6 +109,18 @@
         "category": "CoEdit"
       },
       {
+        "command": "coedit.follow",
+        "title": "Follow Participant…",
+        "category": "CoEdit",
+        "icon": "$(eye)"
+      },
+      {
+        "command": "coedit.stopFollowing",
+        "title": "Stop Following",
+        "category": "CoEdit",
+        "icon": "$(eye-closed)"
+      },
+      {
         "command": "coedit.showParticipants",
         "title": "Show Participants",
         "category": "CoEdit"
@@ -232,6 +244,14 @@
           "when": "coedit.inSession"
         },
         {
+          "command": "coedit.follow",
+          "when": "coedit.inSession"
+        },
+        {
+          "command": "coedit.stopFollowing",
+          "when": "coedit.following"
+        },
+        {
           "command": "coedit.showParticipants",
           "when": "coedit.inSession"
         },
@@ -295,6 +315,16 @@
         }
       ],
       "view/item/context": [
+        {
+          "command": "coedit.follow",
+          "when": "view == coedit.participants && viewItem =~ /^coedit\\.participant\\./",
+          "group": "inline"
+        },
+        {
+          "command": "coedit.follow",
+          "when": "view == coedit.participants && viewItem =~ /^coedit\\.participant\\./",
+          "group": "1_follow@1"
+        },
         {
           "command": "coedit.makeEditor",
           "when": "view == coedit.participants && coedit.isHost && viewItem =~ /^coedit\\.participant\\.viewer/",

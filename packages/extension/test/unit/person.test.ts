@@ -18,6 +18,8 @@ const base: Person = {
   github: null,
   rttMs: null,
   canRun: false,
+  followedByYou: false,
+  followsYou: false,
 };
 
 describe('describePerson', () => {
@@ -30,6 +32,8 @@ describe('describePerson', () => {
     [{ role: 'host', typing: true }, 'host · in src/app.ts · typing'],
     [{ role: 'viewer', filePath: null }, 'viewer · elsewhere'],
     [{ canRun: true }, 'can run · in src/app.ts'],
+    [{ followedByYou: true, typing: true }, 'in src/app.ts · you follow · typing'],
+    [{ followsYou: true }, 'in src/app.ts · follows you'],
     [{ role: 'host', canRun: true, isSelf: true }, 'you · host'],
     [
       { github: { login: 'ada-l', avatarUrl: 'https://a.example.com/a' } },

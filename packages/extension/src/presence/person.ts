@@ -14,6 +14,8 @@ export interface Person {
   readonly github: GitHubAccount | null;
   readonly rttMs: number | null;
   readonly canRun: boolean;
+  readonly followedByYou: boolean;
+  readonly followsYou: boolean;
 }
 
 export function contextValueOf(person: Person): string {
@@ -43,6 +45,12 @@ export function describePerson(person: Person): string {
   }
   if (!person.isSelf) {
     parts.push(person.filePath === null ? 'elsewhere' : `in ${person.filePath}`);
+  }
+  if (person.followedByYou) {
+    parts.push('you follow');
+  }
+  if (person.followsYou) {
+    parts.push('follows you');
   }
   if (person.typing) {
     parts.push('typing');

@@ -14,6 +14,7 @@ import type * as Y from 'yjs';
 import type { SharedTexts } from '../files/sharedTexts.js';
 import type { RoomConnection } from '../session/roomConnection.js';
 import { CursorDecorations } from './cursorDecorations.js';
+import { FollowMode } from './followMode.js';
 import { isTyping, type Person, type PersonRole } from './person.js';
 import { toRelativePosition } from './positions.js';
 import { nextLabelExpiry, remoteMarksFor } from './remoteMarks.js';
@@ -35,6 +36,7 @@ export class SessionPresence implements vscode.Disposable {
   readonly onChange = new Emitter<undefined>();
 
   private readonly presence: Presence;
+  readonly follow: FollowMode;
   private readonly decorations = new CursorDecorations();
   private readonly subscriptions: vscode.Disposable[] = [];
   private readonly unsubscribes: Unsubscribe[] = [];
@@ -60,6 +62,15 @@ export class SessionPresence implements vscode.Disposable {
         },
       },
     );
+    this.follow = new FollowMode({
+      stateOf: (target) =>
+        this.presence.participants().find((participant) => participant.userId === target)?.state ??
+        null,
+      ensure: (fileId) => texts.ensure(fileId),
+      announce: (following) => {
+        this.presence.update({ following });
+      },
+    });
     this.unsubscribes.push(
       connection.client.onMessage.on((message) => {
         if (message.type === 'awareness' && message.docId === roomId) {
@@ -83,6 +94,10 @@ export class SessionPresence implements vscode.Disposable {
       }),
       this.presence.onChange.on(() => {
         this.render();
+        this.follow.refresh();
+        this.onChange.emit(undefined);
+      }),
+      this.follow.onDidChange.on(() => {
         this.onChange.emit(undefined);
       }),
     );
@@ -98,6 +113,9 @@ export class SessionPresence implements vscode.Disposable {
       texts.onDidChangeText.on((change) => {
         if (change.origin === LOCAL_ORIGIN) {
           this.presence.update({ typingAt: Date.now() });
+          this.follow.typed();
+        } else {
+          this.follow.quiet();
         }
         this.render();
       }),
@@ -143,6 +161,8 @@ export class SessionPresence implements vscode.Disposable {
       typing: false,
       rttMs: this.options.connection.client.rttMs,
       canRun: runners.has(this.options.userId),
+      followedByYou: false,
+      followsYou: false,
     };
     const seen = new Set<string>([this.options.userId]);
     const others: Person[] = [];
@@ -164,6 +184,8 @@ export class SessionPresence implements vscode.Disposable {
         typing: isTyping(participant.state.typingAt, now),
         rttMs: null,
         canRun: runners.has(participant.userId),
+        followedByYou: this.follow.following === participant.userId,
+        followsYou: participant.state.following === this.options.userId,
       });
     }
     return [self, ...others.sort((first, second) => first.name.localeCompare(second.name))];
@@ -213,6 +235,7 @@ export class SessionPresence implements vscode.Disposable {
     for (const subscription of this.subscriptions) {
       subscription.dispose();
     }
+    this.follow.dispose();
     this.presence.dispose();
     this.decorations.dispose();
     this.onChange.emit(undefined);
