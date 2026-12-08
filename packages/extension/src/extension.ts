@@ -1,3 +1,4 @@
+import { performance } from 'node:perf_hooks';
 import { filePendingStore } from './guest/pendingFiles.js';
 import { KeptRooms } from './host/keptRooms.js';
 import { fileLeaveStore } from './host/leaveFiles.js';
@@ -46,6 +47,7 @@ export interface CoEditApi {
   readonly log: RedactingLog;
   readonly credit: GitCredit;
   readonly undo: SharedUndo;
+  readonly activationMs: number;
   setApprovals(prompt: ApprovalPrompt | null): void;
 }
 
@@ -63,6 +65,7 @@ export async function deactivate(): Promise<void> {
 }
 
 export async function activate(context: vscode.ExtensionContext): Promise<CoEditApi> {
+  const activationStarted = performance.now();
   await initCrypto();
   const channel = vscode.window.createOutputChannel(OUTPUT_CHANNEL_NAME, { log: true });
   const log = new RedactingLog(channel);
@@ -191,8 +194,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
       `Git credit is unavailable: ${log.clean(error instanceof Error ? error.message : String(error))}`,
     );
   });
-  log.info('CoEdit activated');
+  const activationMs = Math.round(performance.now() - activationStarted);
+  log.info(`CoEdit activated in ${String(activationMs)} ms`);
   return {
+    activationMs,
     sessions,
     statusBar,
     followStatus,

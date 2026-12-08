@@ -898,7 +898,7 @@
     ]
   },
   "scripts": {
-    "build": "esbuild src/extension.ts --bundle --platform=node --target=node20 --format=cjs --external:vscode --external:bufferutil --external:utf-8-validate --sourcemap --outfile=dist/extension.js",
+    "build": "esbuild src/extension.ts --bundle --platform=node --target=node20 --format=cjs --external:vscode --external:bufferutil --external:utf-8-validate --minify --sourcemap --outfile=dist/extension.js",
     "build:tests": "esbuild \"test/integration/*.test.ts\" --bundle --platform=node --target=node20 --format=cjs --external:vscode --external:mocha --external:bufferutil --external:utf-8-validate --sourcemap --outdir=out/test/integration",
     "dev": "pnpm build --watch",
     "test:integration": "pnpm build && pnpm build:tests && vscode-test",

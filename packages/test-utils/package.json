@@ -9,7 +9,7 @@
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "bench": "tsx bench/editLatency.ts"
+    "bench": "tsx bench/editLatency.ts && tsx bench/roomScale.ts && tsx bench/lowDataBandwidth.ts && tsx bench/manifestSize.ts"
   },
   "devDependencies": {
     "@types/node": "^22",
