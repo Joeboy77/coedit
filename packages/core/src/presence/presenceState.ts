@@ -32,6 +32,7 @@ export const presenceStateSchema = z.strictObject({
     .nullable(),
   following: idSchema.nullable(),
   typingAt: z.number().int().nonnegative().nullable(),
+  rttMs: z.number().int().nonnegative().max(600_000).nullable().optional(),
 });
 
 export type RelativePositionJson = z.infer<typeof relativePositionSchema>;

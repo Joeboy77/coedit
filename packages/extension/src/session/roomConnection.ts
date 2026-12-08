@@ -1,5 +1,6 @@
 import { DocRegistry, RoomClient, type CloseInfo } from '@coedit/core';
 import type { Credential } from '@coedit/protocol';
+import { LOW_DATA_BATCH_MS, lowDataMode } from './networkMode.js';
 import type { SessionEnvironment } from './session.js';
 
 export interface RoomConnection {
@@ -31,11 +32,14 @@ export async function openRoomConnection(
     connect: environment.connect,
     refreshToken: environment.refreshToken,
   });
-  const registry = new DocRegistry({
-    send: (type, docId, payload, to) => {
-      client.send(type, docId, payload, to);
+  const registry = new DocRegistry(
+    {
+      send: (type, docId, payload, to) => {
+        client.send(type, docId, payload, to);
+      },
     },
-  });
+    lowDataMode() ? { batchDelayMs: LOW_DATA_BATCH_MS } : {},
+  );
   client.onMessage.on((message) => {
     registry.handleMessage(message);
   });

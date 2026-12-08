@@ -25,6 +25,7 @@ import { SharedUndo } from './undo/sharedUndo.js';
 import { join } from 'node:path';
 import { CommentsView } from './comments/commentsView.js';
 import { HistoryPanels } from './history/historyPanel.js';
+import { FileBadges } from './presence/fileBadges.js';
 import { fileHistoryStore, type HistoryStore } from './history/historyStore.js';
 import { deleteHistory, openHistory, RecordingStatus, toggleRecording } from './ui/historyFlow.js';
 import { COMMAND_IDS } from './ui/commandIds.js';
@@ -38,6 +39,7 @@ export interface CoEditApi {
   readonly followStatus: FollowStatus;
   readonly comments: CommentsView;
   readonly recordingStatus: RecordingStatus;
+  readonly fileBadges: FileBadges;
   readonly historyPanels: HistoryPanels;
   readonly historyStore: HistoryStore;
   readonly profiles: ProfileStore;
@@ -107,6 +109,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
   const statusBar = new SessionStatusBar(sessions);
   const followStatus = new FollowStatus(sessions);
   const recordingStatus = new RecordingStatus(sessions);
+  const fileBadges = new FileBadges(sessions);
   const historyPanels = new HistoryPanels();
   const comments = new CommentsView(sessions);
   const undo = new SharedUndo(bindings);
@@ -122,6 +125,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     statusBar,
     followStatus,
     recordingStatus,
+    fileBadges,
     historyPanels,
     comments,
     undo,
@@ -193,6 +197,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     statusBar,
     followStatus,
     recordingStatus,
+    fileBadges,
     historyPanels,
     historyStore,
     comments,

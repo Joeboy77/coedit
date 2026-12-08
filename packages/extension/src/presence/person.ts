@@ -1,5 +1,11 @@
 import type { GitHubAccount, Role } from '@coedit/protocol';
+import { qualityOf, type ConnectionQuality } from '../session/connectionQuality.js';
 import { NAME_LABEL_MS } from './remoteMarks.js';
+
+const QUALITY_TEXT: Readonly<Record<Exclude<ConnectionQuality, 'good'>, string>> = {
+  fair: 'fair connection',
+  poor: 'slow connection',
+};
 
 export type PersonRole = Role;
 
@@ -56,7 +62,10 @@ export function describePerson(person: Person): string {
     parts.push('typing');
   }
   if (person.rttMs !== null) {
-    parts.push(`${String(Math.round(person.rttMs))} ms`);
+    const quality = qualityOf(person.rttMs);
+    parts.push(
+      `${String(Math.round(person.rttMs))} ms${quality === 'good' ? '' : `, ${QUALITY_TEXT[quality]}`}`,
+    );
   }
   return parts.join(' · ');
 }

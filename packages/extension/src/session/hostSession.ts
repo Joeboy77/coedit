@@ -48,6 +48,7 @@ import {
   type InviteState,
   type IssuedInvite,
 } from './hostInvites.js';
+import { lowDataMode } from './networkMode.js';
 import { formatInviteLink } from './inviteLink.js';
 import { HostComments } from '../comments/commentService.js';
 import { HistoryRecorder } from '../history/historyRecorder.js';
@@ -623,6 +624,7 @@ export class HostSession implements Session {
       userId: environment.userId,
       displayName: environment.displayName,
       texts,
+      lowData: lowDataMode(),
     });
     const runner = new HostRunner({
       roomId,

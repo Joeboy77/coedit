@@ -561,6 +561,16 @@
           "default": true,
           "markdownDescription": "Record every change in sessions you host, with who made it and when, so you can replay it in **CoEdit: Session History**. Everyone in the session sees a recording indicator. History stays on your computer unless you agree to share it with a participant who asks."
         },
+        "coedit.lowDataMode": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Use less data on slow or metered connections: cursors and selections are sent at most once a second, your scroll position is not shared, and edits are sent in larger batches. Takes effect in the next session."
+        },
+        "coedit.highlightRecentChanges": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Briefly tint text other people just typed in their colour."
+        },
         "coedit.inviteExpiry": {
           "type": "string",
           "enum": [

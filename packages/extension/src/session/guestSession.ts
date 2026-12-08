@@ -23,6 +23,7 @@ import { joinFailureMessage, sessionEndReason } from './closeReasons.js';
 import { ConnectionStatus } from './connectionStatus.js';
 import { GuestComments } from '../comments/commentService.js';
 import { requestHistory } from '../history/historyShare.js';
+import { lowDataMode } from './networkMode.js';
 import type { Invite } from './inviteLink.js';
 import { openRoomConnection, type RoomConnection } from './roomConnection.js';
 import type { Session, SessionEnd, SessionEnvironment, StopReason } from './session.js';
@@ -225,6 +226,7 @@ export class GuestSession implements Session {
         userId: environment.userId,
         displayName: environment.displayName,
         texts,
+        lowData: lowDataMode(),
       });
       const created = new GuestSession(
         invite.roomId,

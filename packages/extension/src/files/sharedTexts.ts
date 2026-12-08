@@ -9,9 +9,29 @@ export interface SharedText {
   readonly text: Y.Text;
 }
 
+export interface InsertedRange {
+  readonly index: number;
+  readonly length: number;
+}
+
 export interface SharedTextChange {
   readonly fileId: string;
   readonly origin: unknown;
+  readonly inserted: readonly InsertedRange[];
+}
+
+export function insertedRanges(delta: Y.YTextEvent['delta']): InsertedRange[] {
+  const inserted: InsertedRange[] = [];
+  let index = 0;
+  for (const change of delta) {
+    if (change.retain !== undefined) {
+      index += change.retain;
+    } else if (typeof change.insert === 'string') {
+      inserted.push({ index, length: change.insert.length });
+      index += change.insert.length;
+    }
+  }
+  return inserted;
 }
 
 export interface SharedTextLoader {
@@ -43,8 +63,12 @@ export class SharedTexts {
 
   add(fileId: string, uri: vscode.Uri, text: Y.Text): void {
     this.remove(fileId);
-    const observer = (_event: Y.YTextEvent, transaction: Y.Transaction): void => {
-      this.onDidChangeText.emit({ fileId, origin: transaction.origin });
+    const observer = (event: Y.YTextEvent, transaction: Y.Transaction): void => {
+      this.onDidChangeText.emit({
+        fileId,
+        origin: transaction.origin,
+        inserted: insertedRanges(event.delta),
+      });
     };
     text.observe(observer);
     this.byId.set(fileId, {
