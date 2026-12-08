@@ -424,11 +424,31 @@ describe('RoomRouter hello validation', () => {
     expect(peer.closed?.code).toBe(CLOSE_CODES.unsupportedProtocol);
   });
 
-  it('refuses a second connection for the same user', async () => {
-    const { room, host, connect } = await hostedRoom();
+  it('replaces an earlier connection of the same user without dropping anyone else', async () => {
+    const { room, host, connect, approve, invite, user } = await hostedRoom();
+    const guest = approve('Ada');
+    const waiting = invite(room, user('Bea'));
+    guest.peer.clear();
     const second = connect(room.roomId, host.user, { kind: 'host', hostToken: room.hostToken });
 
-    expect(second.peer.closed?.code).toBe(CLOSE_CODES.duplicateUser);
+    expect(second.connection.joined).toBe(true);
+    expect(host.peer.closed?.code).toBe(CLOSE_CODES.duplicateUser);
+    host.connection.disconnect();
+    expect(guest.peer.closed).toBeNull();
+    expect(waiting.peer.closed).toBeNull();
+    expect(guest.peer.types()).toEqual(['participant-joined']);
+  });
+
+  it('replaces a guest still waiting for approval', async () => {
+    const { room, host, invite, user } = await hostedRoom();
+    const ada = user('Ada');
+    const first = invite(room, ada);
+    host.peer.clear();
+    const again = invite(room, ada);
+
+    expect(first.peer.closed?.code).toBe(CLOSE_CODES.duplicateUser);
+    expect(again.peer.closed).toBeNull();
+    expect(host.peer.types()).toEqual(['join-cancelled', 'join-request']);
   });
 
   it('refuses joins beyond the participant limit, counting waiting guests', async () => {

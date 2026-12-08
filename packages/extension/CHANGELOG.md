@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.2
+
+- A guest whose window reloads right after joining rejoins straight away instead of timing out.
+- Reconnecting from a new window takes over from the old connection instead of being refused.
+
 ## 1.0.1
 
 - Guests waiting for the host to let them in are no longer disconnected after ten seconds.

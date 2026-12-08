@@ -197,7 +197,8 @@ describe('keep-alive rooms in the router', () => {
     const stranger = invite(room, user('New'));
     expect(stranger.peer.closed?.code).toBe(CLOSE_CODES.hostOffline);
     const returning = invite(room, editor.user);
-    expect(returning.peer.closed?.code).toBe(CLOSE_CODES.duplicateUser);
+    expect(returning.connection.joined).toBe(true);
+    expect(editor.peer.closed?.code).toBe(CLOSE_CODES.duplicateUser);
   });
 
   it('starts the grace period once keep-alive is switched off while the host is away', async () => {

@@ -77,7 +77,9 @@ export class SessionManager implements vscode.Disposable {
   private session: Session | null = null;
   private starting = false;
 
-  constructor(private readonly options: SessionManagerOptions) {}
+  constructor(private readonly options: SessionManagerOptions) {
+    void this.updateContext();
+  }
 
   get current(): Session | null {
     return this.session;

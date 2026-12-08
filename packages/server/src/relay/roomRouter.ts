@@ -227,9 +227,7 @@ export class RoomRouter {
       pending: new Map(),
       cancelGrace: null,
     };
-    if (room.members.has(userId) || room.pending.has(userId)) {
-      return closeWith(peer, 'duplicateUser');
-    }
+    this.replaceEarlierConnection(roomId, room, userId);
     if (room.members.size + room.pending.size >= this.limits.maxParticipants) {
       return closeWith(peer, 'roomFull');
     }
@@ -581,6 +579,21 @@ export class RoomRouter {
         member.peer.send(bytes);
         this.forwardedCount += 1;
       }
+    }
+  }
+
+  private replaceEarlierConnection(roomId: string, room: LiveRoom, userId: string): void {
+    const member = room.members.get(userId);
+    if (member !== undefined) {
+      room.members.delete(userId);
+      this.dependencies.directory.disconnected(roomId);
+      closeWith(member.peer, 'duplicateUser');
+      this.logger.info('participant_replaced', { roomId });
+    }
+    const pending = room.pending.get(userId);
+    if (pending !== undefined) {
+      this.cancelPending(roomId, pending);
+      closeWith(pending.peer, 'duplicateUser');
     }
   }
 
