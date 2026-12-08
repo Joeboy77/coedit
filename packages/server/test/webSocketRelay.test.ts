@@ -163,6 +163,47 @@ describe('WebSocket relay', () => {
     });
   });
 
+  it('keeps a guest waiting for approval connected past the hello timeout', async () => {
+    const running = await startRelay({}, { helloTimeoutMs: 50 });
+    const hostUser = running.user('Host');
+    const guestUser = running.user('Guest');
+    const room = running.relay.directory.create(hostUser.userId);
+    if (room === null) {
+      throw new Error('room');
+    }
+    const host = await TestSocket.open(running.wsUrl);
+    host.socket.send(
+      helloFrame({
+        roomId: room.roomId,
+        userId: hostUser.userId,
+        token: hostUser.token,
+        credential: { kind: 'host', hostToken: room.hostToken },
+      }),
+    );
+    expect(typeOf(await host.nextMessage())).toBe('welcome');
+    const guest = await TestSocket.open(running.wsUrl);
+    guest.socket.send(
+      helloFrame({
+        roomId: room.roomId,
+        userId: guestUser.userId,
+        token: guestUser.token,
+        credential: { kind: 'invite', inviteToken: room.invite.inviteToken },
+      }),
+    );
+    expect(typeOf(await guest.nextMessage())).toBe('join-pending');
+    expect(typeOf(await host.nextMessage())).toBe('join-request');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(guest.socket.readyState).toBe(WebSocket.OPEN);
+    host.socket.send(
+      controlFrame(room.roomId, hostUser.userId, 'join-decision', {
+        userId: guestUser.userId,
+        accept: true,
+        role: 'viewer',
+      }),
+    );
+    expect(typeOf(await guest.nextMessage())).toBe('welcome');
+  });
+
   it('drops connections that stop answering pings and keeps the ones that answer', async () => {
     const running = await startRelay({}, { helloTimeoutMs: 5_000, heartbeatMs: 40 });
     const silent = await TestSocket.open(running.wsUrl, false);

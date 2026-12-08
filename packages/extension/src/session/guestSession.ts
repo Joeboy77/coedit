@@ -27,7 +27,13 @@ import { PortGuest } from '../ports/portGuest.js';
 import { lowDataMode } from './networkMode.js';
 import type { Invite } from './inviteLink.js';
 import { openRoomConnection, type RoomConnection } from './roomConnection.js';
-import type { Session, SessionEnd, SessionEnvironment, StopReason } from './session.js';
+import type {
+  Session,
+  SessionEnd,
+  SessionEnvironment,
+  SharedFileEntry,
+  StopReason,
+} from './session.js';
 import { withTimeout } from './timeout.js';
 
 export const HOST_ANSWER_TIMEOUT_MS = 15_000;
@@ -70,6 +76,7 @@ export class GuestSession implements Session {
   readonly comments: GuestComments;
   readonly ports: PortGuest;
   readonly onDidChangeRecording = new Emitter<boolean>();
+  readonly onDidChangeShared = new Emitter<undefined>();
   private recordingNow = false;
   private readonly historyRequests = new Set<() => void>();
   private readonly stopFollowing: () => void;
@@ -113,6 +120,9 @@ export class GuestSession implements Session {
       meta.hostUserId,
     );
     const metaMap = kept.roomDoc.getMap<unknown>(ROOM_MAPS.meta);
+    files.onDidChangePaths.on(() => {
+      this.onDidChangeShared.emit(undefined);
+    });
     this.recordingNow = readRoomMeta(kept.roomDoc)?.recording === true;
     const onMeta = (): void => {
       this.refreshLink();
@@ -172,6 +182,9 @@ export class GuestSession implements Session {
       });
     } catch (error) {
       if (error instanceof RoomClientError && error.close !== null) {
+        environment.log.warn(
+          `Joining room ${invite.roomId} closed with ${String(error.close.code)} ${error.close.reason}`,
+        );
         throw new JoinError(joinFailureMessage(error.close.code));
       }
       throw error;
@@ -291,6 +304,22 @@ export class GuestSession implements Session {
     return this.status.isHostAway;
   }
 
+  get label(): string {
+    return `${this.hostName}'s session`;
+  }
+
+  sharedEntries(): SharedFileEntry[] {
+    return this.files.entries().map(({ entry }) => ({
+      path: entry.path,
+      kind: entry.kind,
+      protected: entry.protected,
+    }));
+  }
+
+  uriOfPath(path: string): vscode.Uri {
+    return vscode.Uri.joinPath(this.rootUri, ...path.split('/'));
+  }
+
   get recording(): boolean {
     return this.recordingNow;
   }
@@ -359,6 +388,7 @@ export class GuestSession implements Session {
     }
     this.historyRequests.clear();
     this.onDidChangeRecording.clear();
+    this.onDidChangeShared.clear();
     this.kept.compactor.dispose();
     this.kept.stored.dispose();
     this.status.dispose();

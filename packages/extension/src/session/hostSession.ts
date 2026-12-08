@@ -59,7 +59,13 @@ import { sameScope, type ScopePaths } from '../host/scopePaths.js';
 import { openRoomConnection, type RoomConnection } from './roomConnection.js';
 import { sessionEndReason } from './closeReasons.js';
 import { ConnectionStatus } from './connectionStatus.js';
-import type { Session, SessionEnd, SessionEnvironment, StopReason } from './session.js';
+import type {
+  Session,
+  SessionEnd,
+  SessionEnvironment,
+  SharedFileEntry,
+  StopReason,
+} from './session.js';
 
 export const CHECKPOINT_DELAY_MS = 2_000;
 
@@ -280,6 +286,9 @@ export class HostSession implements Session {
   private readonly invites: HostInvites;
   readonly comments: HostComments;
   readonly onDidChangeRecording = new Emitter<boolean>();
+  readonly onDidChangeShared = new Emitter<undefined>();
+  readonly onDidChangeInvites = new Emitter<undefined>();
+  private readonly stopWatchingShared: () => void;
   private readonly recorder: HistoryRecorder;
   private readonly stopPaths: () => void;
   private readonly sharer: HistorySharer;
@@ -347,6 +356,14 @@ export class HostSession implements Session {
       confirm: (name) => environment.approvals.confirmHistoryShare(name),
     });
     this.stopFollowing = this.status.follow(room.connection.client);
+    const manifest = room.roomDoc.getMap<unknown>(ROOM_MAPS.manifest);
+    const sharedChanged = (): void => {
+      this.onDidChangeShared.emit(undefined);
+    };
+    manifest.observe(sharedChanged);
+    this.stopWatchingShared = () => {
+      manifest.unobserve(sharedChanged);
+    };
   }
 
   static async start(request: ShareRequest, environment: SessionEnvironment): Promise<HostSession> {
@@ -697,6 +714,7 @@ export class HostSession implements Session {
 
   async createInvite(expiry: InviteExpiry): Promise<string> {
     await this.invites.create(expiry);
+    this.onDidChangeInvites.emit(undefined);
     await this.rememberIfKept();
     const link = this.inviteLink;
     if (link === null) {
@@ -707,6 +725,7 @@ export class HostSession implements Session {
 
   async revokeInvites(inviteIds: readonly string[]): Promise<number> {
     const revoked = await this.invites.revoke(inviteIds);
+    this.onDidChangeInvites.emit(undefined);
     await this.rememberIfKept();
     return revoked;
   }
@@ -780,6 +799,22 @@ export class HostSession implements Session {
     await this.recorder.flush();
     await this.environment.historyStore.remove(this.roomId);
     this.recorder.forget();
+  }
+
+  get label(): string {
+    return labelOf({ scope: this.files.scope });
+  }
+
+  sharedEntries(): SharedFileEntry[] {
+    return [...readManifest(this.room.roomDoc).values()].map((entry) => ({
+      path: entry.path,
+      kind: entry.kind,
+      protected: entry.protected,
+    }));
+  }
+
+  uriOfPath(path: string): vscode.Uri {
+    return this.files.uriOf(path);
   }
 
   get scope(): HostScope {
@@ -955,6 +990,9 @@ export class HostSession implements Session {
     this.texts.dispose();
     this.room.connection.close();
     this.stopPaths();
+    this.stopWatchingShared();
+    this.onDidChangeShared.clear();
+    this.onDidChangeInvites.clear();
     this.sharer.dispose();
     this.ports.dispose();
     const recorded = this.recorder.dispose();

@@ -36,6 +36,12 @@ export interface SessionEnd {
   readonly reason: SessionEndReason;
 }
 
+export interface SharedFileEntry {
+  readonly path: string;
+  readonly kind: 'text' | 'binary' | 'dir';
+  readonly protected: boolean;
+}
+
 export interface Session {
   readonly role: SessionRole;
   readonly roomId: string;
@@ -47,6 +53,10 @@ export interface Session {
   readonly comments: CommentService;
   readonly recording: boolean;
   readonly onDidChangeRecording: Emitter<boolean>;
+  readonly onDidChangeShared: Emitter<undefined>;
+  readonly label: string;
+  sharedEntries(): SharedFileEntry[];
+  uriOfPath(path: string): vscode.Uri;
   loadHistory(): Promise<string>;
   roleOf(userId: string): Role | null;
   end(reason?: StopReason): void;

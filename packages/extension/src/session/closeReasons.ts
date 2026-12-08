@@ -12,6 +12,8 @@ const joinFailures: Partial<Record<CloseReason, string>> = {
   roomEnded: 'This CoEdit session has ended.',
   unsupportedProtocol: 'This CoEdit server needs a different version of the extension.',
   rateLimited: 'Too many attempts to join. Wait a minute and try again.',
+  helloTimeout: 'The CoEdit server did not answer in time. Try again.',
+  duplicateUser: 'You are already in this session in another VS Code window.',
 };
 
 function reasonOf(code: number): CloseReason | null {
@@ -23,7 +25,7 @@ export function joinFailureMessage(code: number): string {
   const reason = reasonOf(code);
   return (
     (reason === null ? undefined : joinFailures[reason]) ??
-    'Could not connect to the CoEdit server.'
+    `Could not connect to the CoEdit server (code ${String(code)}). Check your connection and try again.`
   );
 }
 

@@ -9,8 +9,9 @@ describe('close reasons', () => {
     [CLOSE_CODES.approvalTimeout, /did not answer/],
     [CLOSE_CODES.hostOffline, /not online/],
     [CLOSE_CODES.rateLimited, /Wait a minute/],
-    [1006, /Could not connect/],
-    [CLOSE_CODES.helloTimeout, /Could not connect/],
+    [1006, /Could not connect to the CoEdit server \(code 1006\)/],
+    [CLOSE_CODES.helloTimeout, /did not answer in time/],
+    [CLOSE_CODES.duplicateUser, /another VS Code window/],
   ])('explain code %i', (code, message) => {
     expect(joinFailureMessage(code)).toMatch(message);
   });

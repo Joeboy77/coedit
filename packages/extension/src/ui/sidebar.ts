@@ -2,25 +2,29 @@ import * as vscode from 'vscode';
 import { VIEW_IDS } from '../constants.js';
 import type { SessionManager } from '../session/sessionManager.js';
 import { ParticipantsView } from './participantsView.js';
+import { SessionView } from './sessionView.js';
+import { SharedFilesView } from './sharedFilesView.js';
 
-class EmptyTreeDataProvider implements vscode.TreeDataProvider<never> {
-  getTreeItem(element: never): vscode.TreeItem {
-    return element;
-  }
-
-  getChildren(): never[] {
-    return [];
-  }
+export interface Sidebar {
+  readonly participants: ParticipantsView;
+  readonly sharedFiles: SharedFilesView;
+  readonly session: SessionView;
+  readonly disposables: vscode.Disposable[];
 }
 
-export function registerSidebar(sessions: SessionManager): vscode.Disposable[] {
+export function registerSidebar(sessions: SessionManager): Sidebar {
   const participants = new ParticipantsView(sessions);
-  return [
+  const sharedFiles = new SharedFilesView(sessions);
+  const session = new SessionView(sessions);
+  const disposables = [
     new vscode.Disposable(() => {
       participants.dispose();
+      sharedFiles.dispose();
+      session.dispose();
     }),
     vscode.window.registerTreeDataProvider(VIEW_IDS.participants, participants),
-    vscode.window.registerTreeDataProvider(VIEW_IDS.sharedFiles, new EmptyTreeDataProvider()),
-    vscode.window.registerTreeDataProvider(VIEW_IDS.session, new EmptyTreeDataProvider()),
+    vscode.window.registerTreeDataProvider(VIEW_IDS.sharedFiles, sharedFiles),
+    vscode.window.registerTreeDataProvider(VIEW_IDS.session, session),
   ];
+  return { participants, sharedFiles, session, disposables };
 }

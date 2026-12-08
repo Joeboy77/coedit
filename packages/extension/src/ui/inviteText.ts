@@ -21,10 +21,10 @@ export function timeLeft(expiresAt: number | null, now: number): string {
   }
   const left = Math.max(0, expiresAt - now);
   if (left >= DAY_MS) {
-    return `expires in ${plural(Math.floor(left / DAY_MS), 'day')}`;
+    return `expires in ${plural(Math.round(left / DAY_MS), 'day')}`;
   }
   if (left >= HOUR_MS) {
-    return `expires in ${plural(Math.floor(left / HOUR_MS), 'hour')}`;
+    return `expires in ${plural(Math.round(left / HOUR_MS), 'hour')}`;
   }
   return `expires in ${plural(Math.max(1, Math.ceil(left / MINUTE_MS)), 'minute')}`;
 }

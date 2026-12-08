@@ -20,7 +20,7 @@ import { registerCommands } from './ui/commands.js';
 import { offerKeptRoom } from './ui/keptRoomFlow.js';
 import { MergePreviews } from './ui/returnReview.js';
 import { inviteFromUri, joinWithInvite, revealSharedFiles } from './ui/joinFlow.js';
-import { registerSidebar } from './ui/sidebar.js';
+import { registerSidebar, type Sidebar } from './ui/sidebar.js';
 import { followSessions } from './run/runTerminals.js';
 import { SharedUndo } from './undo/sharedUndo.js';
 import { join } from 'node:path';
@@ -39,6 +39,7 @@ export interface CoEditApi {
   readonly sessions: SessionManager;
   readonly statusBar: SessionStatusBar;
   readonly followStatus: FollowStatus;
+  readonly sidebar: Sidebar;
   readonly comments: CommentsView;
   readonly recordingStatus: RecordingStatus;
   readonly fileBadges: FileBadges;
@@ -112,6 +113,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
   activeSessions = sessions;
   const statusBar = new SessionStatusBar(sessions);
   const followStatus = new FollowStatus(sessions);
+  const sidebar = registerSidebar(sessions);
   const recordingStatus = new RecordingStatus(sessions);
   const fileBadges = new FileBadges(sessions);
   const portNotices = new PortNotices(sessions);
@@ -153,7 +155,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
       });
     }),
     followSessions(sessions.onDidChange),
-    ...registerSidebar(sessions),
+    ...sidebar.disposables,
     ...registerCommands(sessions, profiles, github, log, credit),
     vscode.window.registerUriHandler({
       handleUri: async (uri) => {
@@ -204,6 +206,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     sessions,
     statusBar,
     followStatus,
+    sidebar,
     recordingStatus,
     fileBadges,
     historyPanels,

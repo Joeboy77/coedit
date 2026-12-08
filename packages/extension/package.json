@@ -2,7 +2,7 @@
   "name": "coedit",
   "displayName": "CoEdit",
   "description": "Real-time collaborative editing for VS Code: share a file, folder or project with a link and edit code together, end-to-end encrypted.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "publisher": "Joeboy",
   "license": "MIT",
@@ -72,11 +72,13 @@
       },
       {
         "view": "coedit.sharedFiles",
-        "contents": "Nothing is shared yet."
+        "contents": "Nothing is shared yet.",
+        "when": "!coedit.inSession"
       },
       {
         "view": "coedit.session",
-        "contents": "Session details appear here once you share or join."
+        "contents": "Session details appear here once you share or join.",
+        "when": "!coedit.inSession"
       }
     ],
     "commands": [
@@ -118,17 +120,20 @@
       {
         "command": "coedit.copyInviteLink",
         "title": "Copy Invite Link",
-        "category": "CoEdit"
+        "category": "CoEdit",
+        "icon": "$(link)"
       },
       {
         "command": "coedit.newInviteLink",
         "title": "New Invite Link…",
-        "category": "CoEdit"
+        "category": "CoEdit",
+        "icon": "$(add)"
       },
       {
         "command": "coedit.revokeInviteLink",
         "title": "Revoke Invite Link…",
-        "category": "CoEdit"
+        "category": "CoEdit",
+        "icon": "$(trash)"
       },
       {
         "command": "coedit.endSession",
@@ -528,6 +533,21 @@
           "command": "coedit.removeParticipant",
           "when": "view == coedit.participants && coedit.isHost && viewItem =~ /^coedit\\.participant\\./",
           "group": "2_remove@1"
+        },
+        {
+          "command": "coedit.newInviteLink",
+          "when": "view == coedit.session && viewItem == coedit.session.invite",
+          "group": "inline@1"
+        },
+        {
+          "command": "coedit.revokeInviteLink",
+          "when": "view == coedit.session && viewItem == coedit.session.invite",
+          "group": "inline@2"
+        },
+        {
+          "command": "coedit.newInviteLink",
+          "when": "view == coedit.participants && viewItem == coedit.invite",
+          "group": "inline@1"
         }
       ],
       "comments/commentThread/context": [
@@ -562,6 +582,11 @@
         }
       ],
       "view/title": [
+        {
+          "command": "coedit.copyInviteLink",
+          "when": "view == coedit.participants && coedit.isHost",
+          "group": "navigation@1"
+        },
         {
           "command": "coedit.bringEveryoneHere",
           "when": "view == coedit.participants && coedit.isHost",

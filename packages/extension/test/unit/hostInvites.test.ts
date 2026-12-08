@@ -96,6 +96,8 @@ describe('invite text', () => {
     expect(timeLeft(null, 0)).toBe('never expires');
     expect(timeLeft(3 * 24 * HOUR, 0)).toBe('expires in 3 days');
     expect(timeLeft(24 * HOUR, 0)).toBe('expires in 1 day');
+    expect(timeLeft(7 * 24 * HOUR - 50, 0)).toBe('expires in 7 days');
+    expect(timeLeft(HOUR * 23 + 40 * 60_000, 0)).toBe('expires in 24 hours');
     expect(timeLeft(2 * HOUR + 5, 0)).toBe('expires in 2 hours');
     expect(timeLeft(90_000, 0)).toBe('expires in 2 minutes');
     expect(timeLeft(10, 0)).toBe('expires in 1 minute');

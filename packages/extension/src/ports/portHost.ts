@@ -1,6 +1,7 @@
 import { connect as connectSocket, type Socket } from 'node:net';
 import {
   decodeFilePayload,
+  Emitter,
   encodeFilePayload,
   fromBase64,
   MAX_SHARED_PORTS,
@@ -44,6 +45,7 @@ export function splitBytes(bytes: Uint8Array, size = PORT_CHUNK_BYTES): Uint8Arr
 }
 
 export class PortHost {
+  readonly onDidChange = new Emitter<undefined>();
   private readonly ports = new Map<number, SharedPort>();
   private readonly streams = new Map<string, HostStream>();
   private readonly unsubscribes: Unsubscribe[] = [];
@@ -92,6 +94,7 @@ export class PortHost {
     }
     this.ports.set(port, { port, label: label.trim().slice(0, 80) });
     writeSharedPorts(this.options.roomDoc, this.ports);
+    this.onDidChange.emit(undefined);
   }
 
   unshare(port: number): void {
@@ -100,6 +103,7 @@ export class PortHost {
     }
     writeSharedPorts(this.options.roomDoc, this.ports);
     this.closeWhere((stream) => stream.port === port, 'not_shared');
+    this.onDidChange.emit(undefined);
   }
 
   dispose(): void {
@@ -111,6 +115,7 @@ export class PortHost {
       unsubscribe();
     }
     this.closeWhere(() => true, null);
+    this.onDidChange.clear();
   }
 
   private receive(message: ReceivedMessage): void {

@@ -68,6 +68,7 @@ export interface RouterStats {
 
 export interface Connection {
   readonly joined: boolean;
+  readonly greeted: boolean;
   receive(bytes: Uint8Array): void;
   disconnect(): void;
 }
@@ -171,6 +172,9 @@ export class RoomRouter {
     return {
       get joined() {
         return state.kind === 'joined';
+      },
+      get greeted() {
+        return state.kind !== 'awaiting-hello';
       },
       receive: (bytes) => {
         if (state.kind === 'awaiting-hello') {

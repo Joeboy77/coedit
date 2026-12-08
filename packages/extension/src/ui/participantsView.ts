@@ -5,7 +5,21 @@ import { contextValueOf, describePerson, type Person } from '../presence/person.
 import type { SessionManager } from '../session/sessionManager.js';
 import { COMMAND_IDS } from './commandIds.js';
 
-export class ParticipantsView implements vscode.TreeDataProvider<Person>, vscode.Disposable {
+export interface InviteRow {
+  readonly kind: 'invite';
+}
+
+export type ParticipantItem = Person | InviteRow;
+
+export const INVITE_ROW: InviteRow = { kind: 'invite' };
+
+function isInviteRow(item: ParticipantItem): item is InviteRow {
+  return 'kind' in item;
+}
+
+export class ParticipantsView
+  implements vscode.TreeDataProvider<ParticipantItem>, vscode.Disposable
+{
   private readonly changed = new vscode.EventEmitter<undefined>();
   readonly onDidChangeTreeData = this.changed.event;
   private unsubscribePresence: Unsubscribe | null = null;
@@ -22,7 +36,18 @@ export class ParticipantsView implements vscode.TreeDataProvider<Person>, vscode
     });
   }
 
-  getTreeItem(person: Person): vscode.TreeItem {
+  getTreeItem(element: ParticipantItem): vscode.TreeItem {
+    if (isInviteRow(element)) {
+      const invite = new vscode.TreeItem('Copy invite link');
+      invite.id = 'coedit.invite';
+      invite.iconPath = new vscode.ThemeIcon('link');
+      invite.description = 'send it to people you want to invite';
+      invite.tooltip = 'Copies the invite link. You approve everyone who uses it.';
+      invite.contextValue = 'coedit.invite';
+      invite.command = { command: COMMAND_IDS.copyInviteLink, title: 'Copy Invite Link' };
+      return invite;
+    }
+    const person = element;
     const item = new vscode.TreeItem(person.name);
     item.id = person.userId;
     item.description = describePerson(person);
@@ -49,8 +74,13 @@ export class ParticipantsView implements vscode.TreeDataProvider<Person>, vscode
     return item;
   }
 
-  getChildren(element?: Person): Person[] {
-    return element === undefined ? (this.sessions.current?.presence.people() ?? []) : [];
+  getChildren(element?: ParticipantItem): ParticipantItem[] {
+    const session = this.sessions.current;
+    if (element !== undefined || session === null) {
+      return [];
+    }
+    const people = session.presence.people();
+    return session.role === 'host' ? [INVITE_ROW, ...people] : people;
   }
 
   dispose(): void {

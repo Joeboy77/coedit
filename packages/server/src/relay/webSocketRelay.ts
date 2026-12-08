@@ -71,7 +71,7 @@ export function attachRelay(
       answered.set(webSocket, true);
     });
     const helloTimer = setTimeout(() => {
-      if (!connection.joined) {
+      if (!connection.greeted) {
         webSocket.close(CLOSE_CODES.helloTimeout, 'helloTimeout');
       }
     }, options.helloTimeoutMs);
