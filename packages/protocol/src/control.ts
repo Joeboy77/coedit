@@ -66,6 +66,10 @@ const controlSchemas = {
   'join-pending': z.strictObject({ timeoutMs: z.number().int().positive() }),
   'join-request': z.strictObject({ userId: idSchema, profile: profileSchema }),
   'join-cancelled': z.strictObject({ userId: idSchema }),
+  goodbye: z.strictObject({
+    code: z.number().int().min(1000).max(4999),
+    reason: z.string().max(123),
+  }),
   'role-changed': roleChangeSchema,
   'store-read': z.strictObject({ docId: idSchema }),
   'store-snapshot': z.strictObject({

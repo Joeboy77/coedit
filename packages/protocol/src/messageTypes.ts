@@ -15,6 +15,7 @@ export const SERVER_CONTROL_TYPES = [
   'join-cancelled',
   'role-changed',
   'store-doc',
+  'goodbye',
 ] as const;
 export const ENCRYPTED_TYPES = [
   'sync-step1',

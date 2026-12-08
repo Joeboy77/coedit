@@ -1,4 +1,4 @@
-import { CLOSE_CODES, decodeEnvelope, toBytes } from '@coedit/protocol';
+import { CLOSE_CODES, decodeControlBody, decodeEnvelope, toBytes } from '@coedit/protocol';
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket, { type RawData } from 'ws';
 import { controlFrame, dataFrame, helloFrame } from './support/frames.js';
@@ -161,6 +161,32 @@ describe('WebSocket relay', () => {
       code: CLOSE_CODES.helloTimeout,
       reason: 'helloTimeout',
     });
+  });
+
+  it('says goodbye with the close reason before closing, in case a proxy drops the close frame', async () => {
+    const running = await startRelay();
+    const hostUser = running.user('Host');
+    const room = running.relay.directory.create(hostUser.userId);
+    if (room === null) {
+      throw new Error('room');
+    }
+    const guestUser = running.user('Guest');
+    const guest = await TestSocket.open(running.wsUrl);
+    guest.socket.send(
+      helloFrame({
+        roomId: room.roomId,
+        userId: guestUser.userId,
+        token: guestUser.token,
+        credential: { kind: 'invite', inviteToken: 'wrong' },
+      }),
+    );
+    const goodbye = decodeEnvelope(await guest.nextMessage());
+    expect(goodbye.ok && goodbye.envelope.type).toBe('goodbye');
+    expect(goodbye.ok && decodeControlBody('goodbye', goodbye.envelope.body)).toEqual({
+      code: CLOSE_CODES.unauthorized,
+      reason: 'unauthorized',
+    });
+    expect((await guest.closed).code).toBe(CLOSE_CODES.unauthorized);
   });
 
   it('keeps a guest waiting for approval connected past the hello timeout', async () => {

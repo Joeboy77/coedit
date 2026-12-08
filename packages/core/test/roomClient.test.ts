@@ -430,6 +430,26 @@ describe('RoomClient approval and roles', () => {
     await expect(pending).rejects.toMatchObject({ close: { code: 4402 } });
   });
 
+  it('treats a goodbye from the relay as the close, even if the close frame never arrives', async () => {
+    const { socket, pending } = waiting();
+    socket.deliver(control('join-pending', { timeoutMs: 60_000 }));
+    socket.deliver(control('goodbye', { code: 4402, reason: 'declined' }));
+
+    await expect(pending).rejects.toMatchObject({ close: { code: 4402, reason: 'declined' } });
+    expect(socket.closed).toBe(true);
+  });
+
+  it('ends an open session on goodbye without reconnecting, and ignores goodbyes from peers', async () => {
+    const { socket, client } = await connected();
+    const ended: number[] = [];
+    client.onClose.on((info) => ended.push(info.code));
+    socket.deliver(control('goodbye', { code: 4409, reason: 'duplicateUser' }, { from: 'bob' }));
+    expect(ended).toEqual([]);
+    socket.deliver(control('goodbye', { code: 4409, reason: 'duplicateUser' }));
+    expect(ended).toEqual([4409]);
+    expect(client.isOpen).toBe(false);
+  });
+
   it('passes join requests and cancellations to the host only', async () => {
     const asHost = await connected([[ME, 'host']], 'host');
     const asGuest = await connected();

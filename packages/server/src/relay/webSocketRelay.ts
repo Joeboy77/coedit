@@ -1,6 +1,12 @@
 import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
-import { CLOSE_CODES, toBytes } from '@coedit/protocol';
+import {
+  CLOSE_CODES,
+  decodeEnvelope,
+  encodeControlEnvelope,
+  SERVER_ID,
+  toBytes,
+} from '@coedit/protocol';
 import { remoteAddress, type AddressPolicy } from '../httpServer.js';
 import { WebSocketServer, type RawData, type WebSocket } from 'ws';
 import type { RoomRouter } from './roomRouter.js';
@@ -55,12 +61,24 @@ export function attachRelay(
   };
 
   const serve = (webSocket: WebSocket, address: string): void => {
+    let roomId: string | null = null;
     const connection = router.connect(
       {
         send: (bytes) => {
           webSocket.send(bytes);
         },
         close: (code, reason) => {
+          if (roomId !== null && webSocket.readyState === webSocket.OPEN) {
+            webSocket.send(
+              encodeControlEnvelope({
+                type: 'goodbye',
+                roomId,
+                from: SERVER_ID,
+                seq: 0,
+                body: { code, reason: reason.slice(0, 123) },
+              }),
+            );
+          }
           webSocket.close(code, reason);
         },
       },
@@ -80,7 +98,12 @@ export function attachRelay(
         webSocket.close(UNSUPPORTED_DATA, 'binary_only');
         return;
       }
-      connection.receive(toBytes(data));
+      const bytes = toBytes(data);
+      if (roomId === null) {
+        const decoded = decodeEnvelope(bytes);
+        roomId = decoded.ok ? decoded.envelope.roomId : null;
+      }
+      connection.receive(bytes);
     });
     webSocket.on('error', () => {
       webSocket.terminate();

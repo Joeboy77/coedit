@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.3
+
+- Guests are told right away when they are declined, removed or the session ends, even through hosting proxies that drop WebSocket close messages.
+- Two windows signed in as the same person no longer keep disconnecting each other.
+
 ## 1.0.2
 
 - A guest whose window reloads right after joining rejoins straight away instead of timing out.

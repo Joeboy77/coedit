@@ -493,6 +493,16 @@ export class RoomClient {
       return;
     }
     switch (type) {
+      case 'goodbye': {
+        const body = decodeControlBody('goodbye', envelope.body);
+        if (body === null || envelope.from !== SERVER_ID) {
+          this.drop();
+          return;
+        }
+        this.abandonSocket();
+        this.socketClosed({ code: body.code, reason: body.reason });
+        return;
+      }
       case 'welcome': {
         const body = decodeControlBody('welcome', envelope.body);
         if (body === null || (this.state !== 'connecting' && this.state !== 'reconnecting')) {
