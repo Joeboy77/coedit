@@ -77,6 +77,7 @@ export interface ScanOptions extends ScopePaths {
   readonly patterns: readonly string[];
   readonly protectGitignored: boolean;
   readonly maxEntries?: number;
+  readonly maxTextBytes?: number;
 }
 
 export interface ScanResult {
@@ -92,8 +93,25 @@ export function isBinaryPath(path: string): boolean {
   return dot > 0 && BINARY_EXTENSIONS.has(name.slice(dot + 1).toLowerCase());
 }
 
-export function fileEntry(path: string, size: number): ManifestEntry {
-  const binary = isBinaryPath(path) || size > MAX_TEXT_BYTES;
+export const MIN_TEXT_BYTES_LIMIT = 64 * 1024;
+export const MAX_TEXT_BYTES_LIMIT = 3 * 1024 * 1024;
+
+export function textLimitFromKilobytes(kilobytes: number | undefined): number {
+  if (kilobytes === undefined || !Number.isFinite(kilobytes)) {
+    return MAX_TEXT_BYTES;
+  }
+  return Math.min(
+    MAX_TEXT_BYTES_LIMIT,
+    Math.max(MIN_TEXT_BYTES_LIMIT, Math.round(kilobytes * 1024)),
+  );
+}
+
+export function fileEntry(
+  path: string,
+  size: number,
+  maxTextBytes = MAX_TEXT_BYTES,
+): ManifestEntry {
+  const binary = isBinaryPath(path) || size > maxTextBytes;
   return { path, kind: binary ? 'binary' : 'text', size, readOnly: binary, protected: false };
 }
 
@@ -168,7 +186,7 @@ export async function scanScope(source: ScanSource, options: ScanOptions): Promi
         entries.set(path, directoryEntry(path));
         queue.push(path);
       } else {
-        entries.set(path, fileEntry(path, item.size));
+        entries.set(path, fileEntry(path, item.size, options.maxTextBytes));
       }
     }
   }

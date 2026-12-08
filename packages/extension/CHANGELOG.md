@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.4
+
+- The size above which files are shared read-only is now a setting, `coedit.maxEditableFileSizeKB` (2 MB by default).
+
 ## 1.0.3
 
 - Guests are told right away when they are declined, removed or the session ends, even through hosting proxies that drop WebSocket close messages.

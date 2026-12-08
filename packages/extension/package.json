@@ -2,7 +2,7 @@
   "name": "coedit",
   "displayName": "CoEdit",
   "description": "Real-time collaborative editing for VS Code: share a file, folder or project with a link and edit code together, end-to-end encrypted.",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "private": true,
   "publisher": "Joeboy",
   "license": "MIT",
@@ -652,6 +652,13 @@
           "type": "boolean",
           "default": false,
           "markdownDescription": "Use less data on slow or metered connections: cursors and selections are sent at most once a second, your scroll position is not shared, and edits are sent in larger batches. Takes effect in the next session."
+        },
+        "coedit.maxEditableFileSizeKB": {
+          "type": "number",
+          "default": 2048,
+          "minimum": 64,
+          "maximum": 3072,
+          "markdownDescription": "Files larger than this, in KB, are shared read-only instead of being edited together, as are binary files. The limit is at most 3072 KB because a file is first sent in one message. Takes effect for files shared after you change it."
         },
         "coedit.highlightRecentChanges": {
           "type": "boolean",

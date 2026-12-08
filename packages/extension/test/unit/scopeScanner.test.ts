@@ -3,7 +3,10 @@ import {
   fileEntry,
   isBinaryPath,
   MAX_TEXT_BYTES,
+  MAX_TEXT_BYTES_LIMIT,
+  MIN_TEXT_BYTES_LIMIT,
   scanScope,
+  textLimitFromKilobytes,
   type DirectoryListing,
   type ScanOptions,
   type ScanSource,
@@ -126,6 +129,20 @@ describe('scanScope', () => {
     ]);
     const whole = await scan({ 'a.ts': 'a', 'build/x.js': 'x' }, { excluded: new Set(['build']) });
     expect([...whole.entries.keys()]).toEqual(['a.ts']);
+  });
+
+  it('shares files over the editable size limit read-only, with a configurable limit', async () => {
+    const big = 'x'.repeat(100 * 1024);
+    const normal = await scan({ 'big.txt': big, 'small.txt': 'hi' });
+    expect(normal.entries.get('big.txt')).toMatchObject({ kind: 'text', readOnly: false });
+    const strict = await scan({ 'big.txt': big, 'small.txt': 'hi' }, { maxTextBytes: 64 * 1024 });
+    expect(strict.entries.get('big.txt')).toMatchObject({ kind: 'binary', readOnly: true });
+    expect(strict.entries.get('small.txt')).toMatchObject({ kind: 'text', readOnly: false });
+    expect(textLimitFromKilobytes(undefined)).toBe(MAX_TEXT_BYTES);
+    expect(textLimitFromKilobytes(Number.NaN)).toBe(MAX_TEXT_BYTES);
+    expect(textLimitFromKilobytes(512)).toBe(512 * 1024);
+    expect(textLimitFromKilobytes(1)).toBe(MIN_TEXT_BYTES_LIMIT);
+    expect(textLimitFromKilobytes(100_000)).toBe(MAX_TEXT_BYTES_LIMIT);
   });
 
   it('marks the scan truncated past the entry limit', async () => {

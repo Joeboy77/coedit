@@ -33,9 +33,9 @@ import { isInScope, type ScopePaths } from './scopePaths.js';
 import {
   directoryEntry,
   fileEntry,
-  MAX_TEXT_BYTES,
   protectedEntry,
   scanScope,
+  textLimitFromKilobytes,
   type DirectoryListing,
   type ScanResult,
   type ScanSource,
@@ -84,6 +84,10 @@ interface LoadedFile {
   saveTimer: ReturnType<typeof setTimeout> | null;
   disk: string;
   stamp: string | null;
+}
+
+function maxTextBytes(): number {
+  return textLimitFromKilobytes(settings().get<number>('maxEditableFileSizeKB'));
 }
 
 export function isRuleFile(path: string): boolean {
@@ -184,6 +188,7 @@ export class HostFiles implements vscode.Disposable {
       coeditignore: await source.readText('.coeditignore'),
       patterns: config.get<string[]>('protectedPatterns', []),
       protectGitignored: config.get<boolean>('protectGitignored', true),
+      maxTextBytes: maxTextBytes(),
       ...(scope.onlyPaths === undefined ? {} : { onlyPaths: scope.onlyPaths }),
       ...(scope.excluded === undefined ? {} : { excluded: scope.excluded }),
     });
@@ -591,7 +596,7 @@ export class HostFiles implements vscode.Disposable {
     }
     const document = await vscode.workspace.openTextDocument(uri);
     const content = document.getText();
-    if (content.includes('\u0000') || encoder.encode(content).byteLength > MAX_TEXT_BYTES) {
+    if (content.includes('\u0000') || encoder.encode(content).byteLength > maxTextBytes()) {
       writeManifestEntry(this.options.roomDoc, fileId, {
         ...entry,
         kind: 'binary',
@@ -762,7 +767,11 @@ export class HostFiles implements vscode.Disposable {
       throw new FileServiceError('too_large');
     }
     await vscode.workspace.fs.writeFile(uri, bytes);
-    writeManifestEntry(this.options.roomDoc, randomId(), fileEntry(path, bytes.byteLength));
+    writeManifestEntry(
+      this.options.roomDoc,
+      randomId(),
+      fileEntry(path, bytes.byteLength, maxTextBytes()),
+    );
   }
 
   private async rename(rawFrom: string, rawTo: string): Promise<void> {
@@ -895,7 +904,7 @@ export class HostFiles implements vscode.Disposable {
         ? protectedEntry(path, isDirectory ? 'dir' : 'file')
         : isDirectory
           ? directoryEntry(path)
-          : fileEntry(path, stat.size);
+          : fileEntry(path, stat.size, maxTextBytes());
     writeManifestEntry(this.options.roomDoc, randomId(), entry);
     if (isDirectory && visibility === 'shared') {
       await this.rescan();

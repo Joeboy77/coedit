@@ -22,6 +22,7 @@ To join, open an invite link or run **CoEdit: Join Session** and paste it.
 - **Credit everyone in Git.** Turn on `coedit.autoCoAuthors` to add `Co-authored-by` lines for the people who edited the files you commit.
 - **Replay the session** with **CoEdit: Session History**: a timeline of each file, coloured by who wrote what, and a summary of each person's contribution. Everyone sees when a session is recorded.
 - **Work on slow connections** with `coedit.lowDataMode`.
+- **Large and binary files** are shared read-only. Files over 2 MB count as large; change that with `coedit.maxEditableFileSizeKB`.
 
 ## Privacy and security
 
