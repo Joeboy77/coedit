@@ -163,6 +163,9 @@ export class DocRegistry {
       case 'comment-result':
       case 'history-request':
       case 'history-data':
+      case 'port-open':
+      case 'port-data':
+      case 'port-close':
         return;
     }
   }

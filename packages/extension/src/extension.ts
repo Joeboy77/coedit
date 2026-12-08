@@ -27,6 +27,7 @@ import { join } from 'node:path';
 import { CommentsView } from './comments/commentsView.js';
 import { HistoryPanels } from './history/historyPanel.js';
 import { FileBadges } from './presence/fileBadges.js';
+import { PortNotices } from './ui/portFlow.js';
 import { fileHistoryStore, type HistoryStore } from './history/historyStore.js';
 import { deleteHistory, openHistory, RecordingStatus, toggleRecording } from './ui/historyFlow.js';
 import { COMMAND_IDS } from './ui/commandIds.js';
@@ -113,6 +114,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
   const followStatus = new FollowStatus(sessions);
   const recordingStatus = new RecordingStatus(sessions);
   const fileBadges = new FileBadges(sessions);
+  const portNotices = new PortNotices(sessions);
   const historyPanels = new HistoryPanels();
   const comments = new CommentsView(sessions);
   const undo = new SharedUndo(bindings);
@@ -129,6 +131,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     followStatus,
     recordingStatus,
     fileBadges,
+    portNotices,
     historyPanels,
     comments,
     undo,

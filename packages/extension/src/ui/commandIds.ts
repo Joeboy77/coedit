@@ -37,6 +37,10 @@ export const COMMAND_IDS = {
   openHistory: 'coedit.openHistory',
   toggleRecording: 'coedit.toggleRecording',
   deleteHistory: 'coedit.deleteHistory',
+  sharePort: 'coedit.sharePort',
+  stopSharingPort: 'coedit.stopSharingPort',
+  openSharedPort: 'coedit.openSharedPort',
+  closeSharedPort: 'coedit.closeSharedPort',
   undo: 'coedit.undo',
   redo: 'coedit.redo',
 } as const;

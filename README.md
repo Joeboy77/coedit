@@ -22,6 +22,8 @@ Comment on any line or selection of a shared file with the + in the editor gutte
 
 The Explorer marks files other people have open with their initial, text someone just typed is tinted in their colour for a moment, and the participants view shows everyone's connection. On a slow or metered connection, turn on `coedit.lowDataMode`.
 
+To show guests a web app you are running, use `CoEdit: Share Port…` and enter its port. Guests get it at the same `localhost` address on their own computer, tunnelled through the relay end-to-end encrypted.
+
 Sessions you host are recorded on your computer so you can replay them with `CoEdit: Session History`: a timeline for each file, text coloured by who wrote it, and a summary of what each person added and removed. Everyone in the session sees a recording indicator. Guests can ask to see the history, and you decide each time. Turn recording off with `coedit.recordHistory` or `CoEdit: Record Session History (On/Off)`, and remove it with `CoEdit: Delete Session History…`.
 
 Invite links last 7 days by default. Change that with `coedit.inviteExpiry` (1 hour, 24 hours, 7 days or never), make a fresh link with `CoEdit: New Invite Link…`, and stop links working with `CoEdit: Revoke Invite Link…`. Revoking a link keeps out people who have not joined yet. People you already let in stay until you remove them.

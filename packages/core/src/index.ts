@@ -47,6 +47,9 @@ export {
   encodeFilePayload,
   FILE_ERRORS,
   HISTORY_CHUNK_BYTES,
+  PORT_CHUNK_BYTES,
+  PORT_CLOSE_REASONS,
+  type PortCloseReason,
   HISTORY_ERRORS,
   MAX_SHARED_HISTORY_BYTES,
   type HistoryError,
@@ -130,6 +133,14 @@ export {
   type HistoryFrame,
   type HistoryStep,
 } from './history/historyReplay.js';
+export {
+  MAX_SHARED_PORTS,
+  portNumberSchema,
+  readSharedPorts,
+  sharedPortSchema,
+  writeSharedPorts,
+  type SharedPort,
+} from './ports/portRoom.js';
 export { assignColors, PARTICIPANT_COLORS, preferredColorIndex } from './presence/colors.js';
 export {
   Presence,

@@ -23,6 +23,7 @@ import { joinFailureMessage, sessionEndReason } from './closeReasons.js';
 import { ConnectionStatus } from './connectionStatus.js';
 import { GuestComments } from '../comments/commentService.js';
 import { requestHistory } from '../history/historyShare.js';
+import { PortGuest } from '../ports/portGuest.js';
 import { lowDataMode } from './networkMode.js';
 import type { Invite } from './inviteLink.js';
 import { openRoomConnection, type RoomConnection } from './roomConnection.js';
@@ -67,6 +68,7 @@ export class GuestSession implements Session {
   readonly status = new ConnectionStatus();
   readonly runs: GuestRunner;
   readonly comments: GuestComments;
+  readonly ports: PortGuest;
   readonly onDidChangeRecording = new Emitter<boolean>();
   private recordingNow = false;
   private readonly historyRequests = new Set<() => void>();
@@ -93,6 +95,12 @@ export class GuestSession implements Session {
       client: connection.client,
       userId: environment.userId,
       hostUserId: meta.hostUserId,
+    });
+    this.ports = new PortGuest({
+      roomId,
+      roomDoc: kept.roomDoc,
+      hostUserId: meta.hostUserId,
+      client: connection.client,
     });
     this.comments = new GuestComments(
       {
@@ -345,6 +353,7 @@ export class GuestSession implements Session {
     this.stopWatchingMeta();
     this.runs.dispose();
     this.comments.dispose();
+    this.ports.dispose();
     for (const cancel of this.historyRequests) {
       cancel();
     }

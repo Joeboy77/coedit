@@ -1,6 +1,7 @@
 import { idSchema } from '@coedit/protocol';
 import { z } from 'zod';
 import { COMMENT_ERRORS, commentOperationSchema } from '../comments/commentRoom.js';
+import { portNumberSchema } from '../ports/portRoom.js';
 
 export const MAX_BLOB_BYTES = 2 * 1024 * 1024;
 const MAX_BASE64_LENGTH = Math.ceil(MAX_BLOB_BYTES / 3) * 4;
@@ -11,6 +12,11 @@ const base64Schema = z
   .string()
   .max(MAX_BASE64_LENGTH)
   .regex(/^[A-Za-z0-9+/]*={0,2}$/);
+
+export const PORT_CHUNK_BYTES = 48 * 1024;
+export const PORT_CLOSE_REASONS = ['done', 'refused', 'not_shared', 'too_many', 'failed'] as const;
+export type PortCloseReason = (typeof PORT_CLOSE_REASONS)[number];
+const streamIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,32}$/);
 
 export const HISTORY_CHUNK_BYTES = 1024 * 1024;
 export const MAX_SHARED_HISTORY_BYTES = 64 * 1024 * 1024;
@@ -87,6 +93,15 @@ export const filePayloadSchemas = {
   }),
   'follow-me': z.strictObject({}),
   'history-request': z.strictObject({ requestId: requestIdSchema }),
+  'port-open': z.strictObject({ streamId: streamIdSchema, port: portNumberSchema }),
+  'port-data': z.strictObject({
+    streamId: streamIdSchema,
+    data: z
+      .string()
+      .max(Math.ceil(PORT_CHUNK_BYTES / 3) * 4)
+      .regex(/^[A-Za-z0-9+/]*={0,2}$/),
+  }),
+  'port-close': z.strictObject({ streamId: streamIdSchema, reason: z.enum(PORT_CLOSE_REASONS) }),
   'history-data': z.discriminatedUnion('ok', [
     z.strictObject({
       requestId: requestIdSchema,

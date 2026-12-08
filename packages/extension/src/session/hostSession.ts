@@ -53,6 +53,7 @@ import { formatInviteLink } from './inviteLink.js';
 import { HostComments } from '../comments/commentService.js';
 import { HistoryRecorder } from '../history/historyRecorder.js';
 import { HistorySharer } from '../history/historyShare.js';
+import { PortHost } from '../ports/portHost.js';
 import { labelOf } from '../host/shareRequests.js';
 import { sameScope, type ScopePaths } from '../host/scopePaths.js';
 import { openRoomConnection, type RoomConnection } from './roomConnection.js';
@@ -282,6 +283,7 @@ export class HostSession implements Session {
   private readonly recorder: HistoryRecorder;
   private readonly stopPaths: () => void;
   private readonly sharer: HistorySharer;
+  readonly ports: PortHost;
   private keepAliveOn = false;
   private checkpointTimer: ReturnType<typeof setTimeout> | null = null;
   private keepAliveWork: Promise<void> = Promise.resolve();
@@ -333,6 +335,11 @@ export class HostSession implements Session {
     this.runInputs = parts.runInputs;
     this.recorder = parts.recorder;
     this.stopPaths = parts.stopPaths;
+    this.ports = new PortHost({
+      roomId: room.roomId,
+      roomDoc: room.roomDoc,
+      client: room.connection.client,
+    });
     this.sharer = new HistorySharer(room.roomId, room.connection.client, {
       recording: () => this.recorder.enabled,
       size: () => this.historySize(),
@@ -949,6 +956,7 @@ export class HostSession implements Session {
     this.room.connection.close();
     this.stopPaths();
     this.sharer.dispose();
+    this.ports.dispose();
     const recorded = this.recorder.dispose();
     this.onDidChangeRecording.clear();
     const settle = async (): Promise<void> => {

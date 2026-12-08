@@ -266,6 +266,30 @@
         "title": "Delete Session History…",
         "category": "CoEdit",
         "icon": "$(trash)"
+      },
+      {
+        "command": "coedit.sharePort",
+        "title": "Share Port…",
+        "category": "CoEdit",
+        "icon": "$(plug)"
+      },
+      {
+        "command": "coedit.stopSharingPort",
+        "title": "Stop Sharing Port…",
+        "category": "CoEdit",
+        "icon": "$(debug-disconnect)"
+      },
+      {
+        "command": "coedit.openSharedPort",
+        "title": "Open Shared Port…",
+        "category": "CoEdit",
+        "icon": "$(globe)"
+      },
+      {
+        "command": "coedit.closeSharedPort",
+        "title": "Close Shared Port…",
+        "category": "CoEdit",
+        "icon": "$(close)"
       }
     ],
     "menus": {
@@ -405,6 +429,22 @@
         {
           "command": "coedit.toggleRecording",
           "when": "coedit.isHost"
+        },
+        {
+          "command": "coedit.sharePort",
+          "when": "coedit.isHost"
+        },
+        {
+          "command": "coedit.stopSharingPort",
+          "when": "coedit.isHost"
+        },
+        {
+          "command": "coedit.openSharedPort",
+          "when": "coedit.inSession && !coedit.isHost"
+        },
+        {
+          "command": "coedit.closeSharedPort",
+          "when": "coedit.inSession && !coedit.isHost"
         }
       ],
       "explorer/context": [

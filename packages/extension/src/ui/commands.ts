@@ -19,6 +19,7 @@ import { HostSession, type ShareRequest } from '../session/hostSession.js';
 import type { SessionManager } from '../session/sessionManager.js';
 import { COMMAND_IDS } from './commandIds.js';
 import { bringEveryoneHere, followParticipant } from './followFlow.js';
+import { closeSharedPort, openSharedPort, sharePort, stopSharingPort } from './portFlow.js';
 import { addResourcesToScope, removeResourcesFromScope, urisOf } from './scopeFlow.js';
 import { copyInviteLink, newInviteLink, revokeInviteLinks } from './inviteFlow.js';
 import { configuredServerUrl, joinWithInvite, promptForInvite } from './joinFlow.js';
@@ -354,6 +355,22 @@ export function registerCommands(
     vscode.commands.registerCommand(
       COMMAND_IDS.removeFromScope,
       guarded((resource, resources) => removeResourcesFromScope(sessions, resource, resources)),
+    ),
+    vscode.commands.registerCommand(
+      COMMAND_IDS.sharePort,
+      guarded(() => sharePort(sessions)),
+    ),
+    vscode.commands.registerCommand(
+      COMMAND_IDS.stopSharingPort,
+      guarded(() => stopSharingPort(sessions)),
+    ),
+    vscode.commands.registerCommand(
+      COMMAND_IDS.openSharedPort,
+      guarded((port) => openSharedPort(sessions, typeof port === 'number' ? port : undefined)),
+    ),
+    vscode.commands.registerCommand(
+      COMMAND_IDS.closeSharedPort,
+      guarded(() => closeSharedPort(sessions)),
     ),
     vscode.commands.registerCommand(
       COMMAND_IDS.follow,
