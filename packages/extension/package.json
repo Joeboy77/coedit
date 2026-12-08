@@ -69,6 +69,21 @@
         "category": "CoEdit"
       },
       {
+        "command": "coedit.shareFiles",
+        "title": "Share Files and Folders…",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.addToScope",
+        "title": "Add to Shared Session",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.removeFromScope",
+        "title": "Stop Sharing with Session",
+        "category": "CoEdit"
+      },
+      {
         "command": "coedit.openSharedFile",
         "title": "Open Shared File…",
         "category": "CoEdit"
@@ -212,6 +227,18 @@
           "when": "!coedit.inSession && workspaceFolderCount > 0"
         },
         {
+          "command": "coedit.shareFiles",
+          "when": "!coedit.inSession && workspaceFolderCount > 0"
+        },
+        {
+          "command": "coedit.addToScope",
+          "when": "coedit.isHost"
+        },
+        {
+          "command": "coedit.removeFromScope",
+          "when": "coedit.isHost"
+        },
+        {
           "command": "coedit.openSharedFile",
           "when": "coedit.inSession && !coedit.isHost"
         },
@@ -304,6 +331,16 @@
         {
           "command": "coedit.shareResource",
           "when": "!coedit.inSession && resourceScheme == file",
+          "group": "navigation@99"
+        },
+        {
+          "command": "coedit.addToScope",
+          "when": "coedit.isHost && resourceScheme == file",
+          "group": "navigation@98"
+        },
+        {
+          "command": "coedit.removeFromScope",
+          "when": "coedit.isHost && resourceScheme == file",
           "group": "navigation@99"
         }
       ],

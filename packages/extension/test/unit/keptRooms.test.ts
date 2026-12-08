@@ -52,7 +52,8 @@ function room(roomId: string, savedAt = 1_000): KeptRoom {
     },
     key: generateRoomKey(),
     root: 'file:///work/project',
-    onlyFiles: null,
+    onlyPaths: null,
+    excluded: [],
     savedAt,
   };
 }
@@ -86,10 +87,10 @@ describe('kept rooms', () => {
     const kept = new KeptRooms(secrets, state);
     const first = room('one');
     await kept.save(first);
-    await kept.save({ ...room('two'), onlyFiles: ['a.ts'] });
+    await kept.save({ ...room('two'), onlyPaths: ['a.ts'] });
     const loaded = await kept.load(2_000);
     expect(loaded.map((entry) => entry.roomId)).toEqual(['two', 'one']);
-    expect(loaded[0]?.onlyFiles).toEqual(['a.ts']);
+    expect(loaded[0]?.onlyPaths).toEqual(['a.ts']);
     expect(loaded[1]?.key).toEqual(first.key);
     expect(JSON.stringify(state.values.get(KEPT_ROOMS_STATE))).not.toContain('host-one');
     expect(secrets.values.get(keptRoomSecret('one'))).toContain('host-one');

@@ -14,7 +14,8 @@ export interface KeptRoom {
   readonly invites: InviteState;
   readonly key: Uint8Array;
   readonly root: string;
-  readonly onlyFiles: readonly string[] | null;
+  readonly onlyPaths: readonly string[] | null;
+  readonly excluded: readonly string[];
   readonly savedAt: number;
 }
 
@@ -27,7 +28,8 @@ const entrySchema = z.strictObject({
   serverUrl: z.string().min(1),
   roomId: z.string().min(1),
   root: z.string().min(1),
-  onlyFiles: z.array(z.string()).nullable(),
+  onlyPaths: z.array(z.string()).nullable(),
+  excluded: z.array(z.string()),
   savedAt: z.number().int().nonnegative(),
 });
 
@@ -56,7 +58,8 @@ function entryOf(room: KeptRoom): KeptEntry {
     serverUrl: room.serverUrl,
     roomId: room.roomId,
     root: room.root,
-    onlyFiles: room.onlyFiles === null ? null : [...room.onlyFiles],
+    onlyPaths: room.onlyPaths === null ? null : [...room.onlyPaths],
+    excluded: [...room.excluded],
     savedAt: room.savedAt,
   };
 }

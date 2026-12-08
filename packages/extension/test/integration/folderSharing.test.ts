@@ -24,6 +24,7 @@ import {
 import { encodeRoomKey, initCrypto, randomId } from '@coedit/protocol';
 import * as vscode from 'vscode';
 import * as Y from 'yjs';
+import { pickedShareRequest } from '../../src/host/shareRequests.js';
 import { parseInviteLink } from '../../src/session/inviteLink.js';
 import {
   answerJoinsWith,
@@ -400,13 +401,86 @@ describe('sharing a folder', () => {
     api.setApprovals(answerJoinsWith({ accept: true, role: 'editor' }));
     const root = projectWithSecrets();
     const session = await api.sessions.host(
-      { scope: { root: vscode.Uri.file(root), onlyFiles: new Set(['.env']) } },
+      { scope: { root: vscode.Uri.file(root), onlyPaths: new Set(['.env']) } },
       relay.serverUrl,
     );
     const guest = await joinAsGuest(linkOf(session), 'Single File');
     assert.deepEqual([...guest.manifest().keys()], ['.env']);
     assert.equal(guest.manifest().get('.env')?.protected, true);
     assert.equal(guest.seen.join('\n').includes(MARKER), false);
+    guest.peer.client.close();
+  });
+});
+
+describe('changing the shared scope', () => {
+  it('shares a hand-picked set and adds and removes items during the session', async () => {
+    const api = await coeditApi();
+    api.setApprovals(answerJoinsWith({ accept: true, role: 'editor' }));
+    const root = projectWithSecrets();
+    const uri = (path: string) => vscode.Uri.file(join(root, ...path.split('/')));
+    const request = pickedShareRequest([uri('src/app.ts'), uri('config')]);
+    assert.ok(request);
+    assert.equal(request.scope.root.fsPath, vscode.Uri.file(root).fsPath);
+    const session = await api.sessions.host(request, relay.serverUrl);
+    const guest = await joinAsGuest(linkOf(session), 'Picked Guest');
+    const paths = () => [...guest.manifest().keys()].sort();
+    assert.deepEqual(paths(), [
+      'config',
+      'config/app.json',
+      'config/secrets.json',
+      'src',
+      'src/app.ts',
+    ]);
+    assert.equal(guest.manifest().get('config/secrets.json')?.protected, true);
+
+    await vscode.commands.executeCommand('coedit.addToScope', uri('src/util.ts'), [
+      uri('src/util.ts'),
+      uri('logo.png'),
+    ]);
+    await waitFor(
+      () => guest.manifest().has('src/util.ts') && guest.manifest().has('logo.png'),
+      'the guest to see the added files',
+    );
+    await vscode.commands.executeCommand('coedit.removeFromScope', uri('config'), [uri('config')]);
+    await waitFor(
+      () => paths().every((path) => !path.startsWith('config')),
+      'the guest to lose the removed folder',
+    );
+    assert.deepEqual([...(session.scope.onlyPaths ?? [])].sort(), [
+      'logo.png',
+      'src/app.ts',
+      'src/util.ts',
+    ]);
+    assert.equal(readRoomMeta(guest.roomDoc)?.scopeKind, 'files');
+    guest.peer.client.close();
+  });
+
+  it('leaves a removed folder out of a whole-folder share until it is added back', async () => {
+    const api = await coeditApi();
+    api.setApprovals(answerJoinsWith({ accept: true, role: 'editor' }));
+    const root = projectWithSecrets();
+    const src = vscode.Uri.file(join(root, 'src'));
+    const session = await api.sessions.host(
+      { scope: { root: vscode.Uri.file(root) } },
+      relay.serverUrl,
+    );
+    const guest = await joinAsGuest(linkOf(session), 'Scope Guest');
+    assert.ok(guest.manifest().has('src/app.ts'));
+
+    await vscode.commands.executeCommand('coedit.removeFromScope', src, [src]);
+    await waitFor(() => !guest.manifest().has('src'), 'the guest to lose src');
+    const refused = await guest.fsOp({ op: 'create', path: 'src', kind: 'dir' });
+    assert.deepEqual(refused, { requestId: refused.requestId, ok: false, error: 'forbidden' });
+    write(root, 'src/later.ts', 'export const later = 3;\n');
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.equal(guest.manifest().has('src/later.ts'), false);
+
+    await vscode.commands.executeCommand('coedit.addToScope', src, [src]);
+    await waitFor(
+      () => guest.manifest().has('src/app.ts') && guest.manifest().has('src/later.ts'),
+      'the guest to see src again',
+    );
+    assert.equal(session.scope.excluded, undefined);
     guest.peer.client.close();
   });
 });

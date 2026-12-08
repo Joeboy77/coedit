@@ -4,6 +4,7 @@ import {
   type GitIgnoreFile,
   type ManifestEntry,
 } from '@coedit/core';
+import { leadsIntoScope, type ScopePaths } from './scopePaths.js';
 
 export const MAX_SHARED_ENTRIES = 20_000;
 export const MAX_TEXT_BYTES = 2 * 1024 * 1024;
@@ -71,11 +72,10 @@ export interface ScanSource {
   readonly readText: (path: string) => Promise<string | null>;
 }
 
-export interface ScanOptions {
+export interface ScanOptions extends ScopePaths {
   readonly coeditignore: string | null;
   readonly patterns: readonly string[];
   readonly protectGitignored: boolean;
-  readonly onlyFiles?: ReadonlySet<string>;
   readonly maxEntries?: number;
 }
 
@@ -111,10 +111,6 @@ export function directoryEntry(path: string): ManifestEntry {
   return { path, kind: 'dir', size: 0, readOnly: false, protected: false };
 }
 
-function leadsTo(files: ReadonlySet<string>, path: string, kind: EntryKind): boolean {
-  return kind === 'file' ? files.has(path) : [...files].some((file) => file.startsWith(`${path}/`));
-}
-
 function joinPath(parent: string, name: string): string {
   return parent === '' ? name : `${parent}/${name}`;
 }
@@ -124,7 +120,7 @@ export async function scanScope(source: ScanSource, options: ScanOptions): Promi
   const entries = new Map<string, ManifestEntry>();
   const withheld: string[] = [];
   const maxEntries = options.maxEntries ?? MAX_SHARED_ENTRIES;
-  const { onlyFiles } = options;
+  const { onlyPaths } = options;
   const buildRules = (): ProtectionRules =>
     ProtectionRules.from({
       gitignores,
@@ -156,7 +152,7 @@ export async function scanScope(source: ScanSource, options: ScanOptions): Promi
       if (visibility === 'hidden') {
         continue;
       }
-      if (onlyFiles !== undefined && !leadsTo(onlyFiles, path, item.kind)) {
+      if (!leadsIntoScope(options, path, item.kind === 'dir')) {
         continue;
       }
       if (entries.size >= maxEntries) {
@@ -177,7 +173,7 @@ export async function scanScope(source: ScanSource, options: ScanOptions): Promi
     }
   }
   return {
-    entries: onlyFiles === undefined ? entries : withoutEmptyDirectories(entries),
+    entries: onlyPaths === undefined ? entries : withoutEmptyDirectories(entries),
     rules,
     withheld,
     truncated,

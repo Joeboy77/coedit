@@ -48,6 +48,7 @@ import {
   type IssuedInvite,
 } from './hostInvites.js';
 import { formatInviteLink } from './inviteLink.js';
+import { sameScope, type ScopePaths } from '../host/scopePaths.js';
 import { openRoomConnection, type RoomConnection } from './roomConnection.js';
 import { sessionEndReason } from './closeReasons.js';
 import { ConnectionStatus } from './connectionStatus.js';
@@ -139,10 +140,10 @@ const DELETING_REASONS: ReadonlySet<SessionEnd['reason']> = new Set([
 ]);
 
 function scopeKindOf(scope: HostScope): RoomMeta['scopeKind'] {
-  if (scope.onlyFiles === undefined) {
+  if (scope.onlyPaths === undefined) {
     return 'folder';
   }
-  return scope.onlyFiles.size === 1 ? 'file' : 'files';
+  return scope.onlyPaths.size === 1 ? 'file' : 'files';
 }
 
 function autoSaveEnabled(): boolean {
@@ -160,7 +161,11 @@ export function configuredInviteExpiry(): InviteExpiry {
 
 function scopeOf(kept: KeptRoom): HostScope {
   const root = vscode.Uri.parse(kept.root);
-  return kept.onlyFiles === null ? { root } : { root, onlyFiles: new Set(kept.onlyFiles) };
+  return {
+    root,
+    ...(kept.onlyPaths === null ? {} : { onlyPaths: new Set(kept.onlyPaths) }),
+    ...(kept.excluded.length === 0 ? {} : { excluded: new Set(kept.excluded) }),
+  };
 }
 
 function uriIn(root: vscode.Uri, path: string): vscode.Uri {
@@ -665,7 +670,26 @@ export class HostSession implements Session {
   }
 
   get scope(): HostScope {
-    return this.room.scope;
+    return this.files.scope;
+  }
+
+  async changeScope(edit: (scope: ScopePaths) => ScopePaths | null): Promise<boolean> {
+    const next = edit(this.files.scope);
+    if (next === null || !this.isActive()) {
+      return false;
+    }
+    if (sameScope(next, this.files.scope)) {
+      return true;
+    }
+    await this.files.setScope(next);
+    const { roomDoc } = this.room;
+    const meta = readRoomMeta(roomDoc);
+    const scopeKind = scopeKindOf(this.files.scope);
+    if (meta !== null && meta.scopeKind !== scopeKind) {
+      writeRoomMeta(roomDoc, { ...meta, scopeKind });
+    }
+    await this.rememberIfKept();
+    return true;
   }
 
   get keepAlive(): boolean {
@@ -771,7 +795,8 @@ export class HostSession implements Session {
       invites: this.invites.state(),
       key: room.key,
       root: room.scope.root.toString(),
-      onlyFiles: room.scope.onlyFiles === undefined ? null : [...room.scope.onlyFiles],
+      onlyPaths: this.scope.onlyPaths === undefined ? null : [...this.scope.onlyPaths],
+      excluded: [...(this.scope.excluded ?? [])],
       savedAt: Date.now(),
     });
   }

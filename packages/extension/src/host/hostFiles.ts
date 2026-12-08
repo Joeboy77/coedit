@@ -29,6 +29,7 @@ import type { Logger } from '../log/redactingLog.js';
 import type { RoomConnection } from '../session/roomConnection.js';
 import type { LeftFile } from './returnMerge.js';
 import { isSamePath, pathBelow } from './rootPaths.js';
+import { isInScope, type ScopePaths } from './scopePaths.js';
 import {
   directoryEntry,
   fileEntry,
@@ -46,9 +47,8 @@ export const AUTOSAVE_DELAY_MS = 1_500;
 export const RESCAN_DELAY_MS = 250;
 export const RULE_FILES: ReadonlySet<string> = new Set(['.gitignore', '.coeditignore']);
 
-export interface HostScope {
+export interface HostScope extends ScopePaths {
   readonly root: vscode.Uri;
-  readonly onlyFiles?: ReadonlySet<string>;
 }
 
 export interface HostFilesOptions {
@@ -113,12 +113,14 @@ export class HostFiles implements vscode.Disposable {
   private readonly ruleDecisions = new Map<string, Promise<void>>();
   private rules: ProtectionRules;
   private withheldPaths: readonly string[];
+  private currentScope: HostScope;
   private rescanTimer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
 
   private constructor(private readonly options: HostFilesOptions) {
     this.rules = ProtectionRules.defaults();
     this.withheldPaths = [];
+    this.currentScope = options.scope;
     options.texts.setLoader({
       locate: (fileId) => {
         const entry = this.entryOf(fileId);
@@ -173,7 +175,8 @@ export class HostFiles implements vscode.Disposable {
       coeditignore: await source.readText('.coeditignore'),
       patterns: config.get<string[]>('protectedPatterns', []),
       protectGitignored: config.get<boolean>('protectGitignored', true),
-      ...(scope.onlyFiles === undefined ? {} : { onlyFiles: scope.onlyFiles }),
+      ...(scope.onlyPaths === undefined ? {} : { onlyPaths: scope.onlyPaths }),
+      ...(scope.excluded === undefined ? {} : { excluded: scope.excluded }),
     });
   }
 
@@ -181,8 +184,21 @@ export class HostFiles implements vscode.Disposable {
     return this.withheldPaths;
   }
 
+  get scope(): HostScope {
+    return this.currentScope;
+  }
+
+  async setScope(paths: ScopePaths): Promise<void> {
+    this.currentScope = {
+      root: this.currentScope.root,
+      ...(paths.onlyPaths === undefined ? {} : { onlyPaths: new Set(paths.onlyPaths) }),
+      ...(paths.excluded === undefined ? {} : { excluded: new Set(paths.excluded) }),
+    };
+    await this.rescan();
+  }
+
   get isFileScope(): boolean {
-    return this.options.scope.onlyFiles !== undefined;
+    return this.currentScope.onlyPaths !== undefined;
   }
 
   fileIdOf(path: string): string | null {
@@ -192,6 +208,13 @@ export class HostFiles implements vscode.Disposable {
       }
     }
     return null;
+  }
+
+  sharedPaths(): string[] {
+    return [...this.manifest().values()]
+      .filter((entry) => !entry.protected)
+      .map((entry) => entry.path)
+      .sort((left, right) => left.localeCompare(right));
   }
 
   protectedFilePaths(): string[] {
@@ -206,7 +229,7 @@ export class HostFiles implements vscode.Disposable {
   }
 
   uriOf(path: string): vscode.Uri {
-    return vscode.Uri.joinPath(this.options.scope.root, ...path.split('/'));
+    return vscode.Uri.joinPath(this.currentScope.root, ...path.split('/'));
   }
 
   async open(fileId: string): Promise<void> {
@@ -289,7 +312,7 @@ export class HostFiles implements vscode.Disposable {
   }
 
   async rescan(): Promise<void> {
-    const scan = await HostFiles.scan(this.options.scope, this.ruleAwareSource());
+    const scan = await HostFiles.scan(this.currentScope, this.ruleAwareSource());
     if (this.disposed) {
       return;
     }
@@ -358,7 +381,7 @@ export class HostFiles implements vscode.Disposable {
   }
 
   private ruleAwareSource(): ScanSource {
-    const disk = diskSource(this.options.scope.root);
+    const disk = diskSource(this.currentScope.root);
     return {
       list: disk.list,
       readText: async (path) => {
@@ -389,7 +412,7 @@ export class HostFiles implements vscode.Disposable {
       return;
     }
     if (this.declinedRules.has(path)) {
-      const onDisk = await diskSource(this.options.scope.root).readText(path);
+      const onDisk = await diskSource(this.currentScope.root).readText(path);
       if (onDisk === this.declinedRules.get(path)) {
         return;
       }
@@ -403,7 +426,7 @@ export class HostFiles implements vscode.Disposable {
     this.holdRules(path);
     const accepted = await this.options.confirmRuleChange(path);
     if (!accepted) {
-      this.declinedRules.set(path, await diskSource(this.options.scope.root).readText(path));
+      this.declinedRules.set(path, await diskSource(this.currentScope.root).readText(path));
       return;
     }
     this.declinedRules.delete(path);
@@ -653,6 +676,9 @@ export class HostFiles implements vscode.Disposable {
     if (visibility === 'hidden') {
       throw new FileServiceError('forbidden');
     }
+    if (!isInScope(this.currentScope, path)) {
+      throw new FileServiceError('forbidden');
+    }
     if (this.fileIdOf(path) !== null) {
       throw new FileServiceError('exists');
     }
@@ -776,7 +802,7 @@ export class HostFiles implements vscode.Disposable {
   }
 
   private roots(): vscode.Uri[] {
-    return [this.options.scope.root, ...(this.options.rootAliases ?? [])];
+    return [this.currentScope.root, ...(this.options.rootAliases ?? [])];
   }
 
   private isRoot(uri: vscode.Uri): boolean {
@@ -816,8 +842,7 @@ export class HostFiles implements vscode.Disposable {
       }
       return;
     }
-    const { onlyFiles } = this.options.scope;
-    if (onlyFiles !== undefined) {
+    if (!isInScope(this.currentScope, path)) {
       return;
     }
     const stat = await vscode.workspace.fs.stat(uri).then(

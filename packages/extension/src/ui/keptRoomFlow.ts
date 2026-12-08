@@ -34,7 +34,7 @@ function labelOf(kept: KeptRoom): string {
       .split('/')
       .filter((part) => part.length > 0)
       .pop() ?? root.path;
-  return kept.onlyFiles?.length === 1 ? (kept.onlyFiles[0] ?? name) : name;
+  return kept.onlyPaths?.length === 1 ? (kept.onlyPaths[0] ?? name) : name;
 }
 
 function belongsHere(kept: KeptRoom): boolean {

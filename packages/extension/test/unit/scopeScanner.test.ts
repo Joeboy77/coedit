@@ -101,9 +101,31 @@ describe('scanScope', () => {
   it('limits a file share to the chosen files and their folders', async () => {
     const result = await scan(
       { 'src/a.ts': 'a', 'src/b.ts': 'b', 'docs/c.md': 'c', 'top.ts': 't' },
-      { onlyFiles: new Set(['src/a.ts']) },
+      { onlyPaths: new Set(['src/a.ts']) },
     );
     expect([...result.entries.keys()].sort()).toEqual(['src', 'src/a.ts']);
+  });
+
+  it('shares picked folders with their contents and leaves out excluded paths', async () => {
+    const result = await scan(
+      {
+        'src/a.ts': 'a',
+        'src/gen/out.js': 'o',
+        'src/lib/b.ts': 'b',
+        'docs/c.md': 'c',
+        'top.ts': 't',
+      },
+      { onlyPaths: new Set(['src', 'top.ts']), excluded: new Set(['src/gen']) },
+    );
+    expect([...result.entries.keys()].sort()).toEqual([
+      'src',
+      'src/a.ts',
+      'src/lib',
+      'src/lib/b.ts',
+      'top.ts',
+    ]);
+    const whole = await scan({ 'a.ts': 'a', 'build/x.js': 'x' }, { excluded: new Set(['build']) });
+    expect([...whole.entries.keys()]).toEqual(['a.ts']);
   });
 
   it('marks the scan truncated past the entry limit', async () => {

@@ -7,13 +7,19 @@ import type { ProfileStore } from '../identity/profile.js';
 import type { RedactingLog } from '../log/redactingLog.js';
 import { HostFiles } from '../host/hostFiles.js';
 import { describeScope, summariseScope } from '../host/scopeSummary.js';
-import { fileShareRequest, folderShareRequest, labelOf } from '../host/shareRequests.js';
+import {
+  fileShareRequest,
+  folderShareRequest,
+  labelOf,
+  pickedShareRequest,
+} from '../host/shareRequests.js';
 import type { Person } from '../presence/person.js';
 import { GuestSession } from '../session/guestSession.js';
 import { HostSession, type ShareRequest } from '../session/hostSession.js';
 import type { SessionManager } from '../session/sessionManager.js';
 import { COMMAND_IDS } from './commandIds.js';
 import { followParticipant } from './followFlow.js';
+import { addResourcesToScope, removeResourcesFromScope, urisOf } from './scopeFlow.js';
 import { copyInviteLink, newInviteLink, revokeInviteLinks } from './inviteFlow.js';
 import { configuredServerUrl, joinWithInvite, promptForInvite } from './joinFlow.js';
 import { endHostSession, pickKeptRoom, toggleKeepAlive } from './keptRoomFlow.js';
@@ -52,7 +58,20 @@ async function requestFor(uri: vscode.Uri): Promise<ShareRequest | null> {
   return request;
 }
 
-async function shareRequestFor(resource: unknown): Promise<ShareRequest | null> {
+async function shareRequestFor(
+  resource: unknown,
+  resources?: unknown,
+): Promise<ShareRequest | null> {
+  const picked = urisOf(resource, resources);
+  if (picked.length > 1) {
+    const request = pickedShareRequest(picked);
+    if (request === null) {
+      void vscode.window.showErrorMessage(
+        'Pick files and folders from one workspace folder to share them together.',
+      );
+    }
+    return request;
+  }
   if (resource instanceof vscode.Uri) {
     return requestFor(resource);
   }
@@ -70,10 +89,10 @@ async function shareRequestFor(resource: unknown): Promise<ShareRequest | null> 
 
 async function confirmShare(request: ShareRequest): Promise<boolean> {
   const scan = await HostFiles.scan(request.scope);
-  const focusPath = [...(request.scope.onlyFiles ?? [])][0];
-  if (focusPath !== undefined && scan.entries.get(focusPath)?.protected === true) {
+  const picked = [...(request.scope.onlyPaths ?? [])];
+  if (picked.length > 0 && picked.every((path) => scan.entries.get(path)?.protected === true)) {
     void vscode.window.showErrorMessage(
-      `${focusPath} matches your protection rules, so CoEdit will not share it.`,
+      `${picked.join(', ')} ${picked.length === 1 ? 'matches' : 'match'} your protection rules, so CoEdit will not share ${picked.length === 1 ? 'it' : 'them'}.`,
     );
     return false;
   }
@@ -94,8 +113,12 @@ async function confirmShare(request: ShareRequest): Promise<boolean> {
   return choice === start;
 }
 
-async function share(sessions: SessionManager, resource: unknown): Promise<void> {
-  const request = await shareRequestFor(resource);
+async function share(
+  sessions: SessionManager,
+  resource: unknown,
+  resources?: unknown,
+): Promise<void> {
+  const request = await shareRequestFor(resource, resources);
   if (request === null || !(await confirmShare(request))) {
     return;
   }
@@ -243,7 +266,24 @@ export function registerCommands(
   return [
     vscode.commands.registerCommand(
       COMMAND_IDS.shareResource,
-      guarded((resource) => share(sessions, resource)),
+      guarded((resource, resources) => share(sessions, resource, resources)),
+    ),
+    vscode.commands.registerCommand(
+      COMMAND_IDS.shareFiles,
+      guarded(async () => {
+        const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
+        const picked = await vscode.window.showOpenDialog({
+          title: 'Share files and folders with CoEdit',
+          ...(folder === undefined ? {} : { defaultUri: folder }),
+          canSelectFiles: true,
+          canSelectFolders: true,
+          canSelectMany: true,
+          openLabel: 'Share',
+        });
+        if (picked !== undefined && picked.length > 0) {
+          await share(sessions, picked[0], picked);
+        }
+      }),
     ),
     vscode.commands.registerCommand(
       COMMAND_IDS.shareFolder,
@@ -306,6 +346,14 @@ export function registerCommands(
     vscode.commands.registerCommand(
       COMMAND_IDS.jumpToParticipant,
       guarded((userId) => jumpToParticipant(sessions, userId)),
+    ),
+    vscode.commands.registerCommand(
+      COMMAND_IDS.addToScope,
+      guarded((resource, resources) => addResourcesToScope(sessions, resource, resources)),
+    ),
+    vscode.commands.registerCommand(
+      COMMAND_IDS.removeFromScope,
+      guarded((resource, resources) => removeResourcesFromScope(sessions, resource, resources)),
     ),
     vscode.commands.registerCommand(
       COMMAND_IDS.follow,

@@ -360,7 +360,7 @@ Gate
 Tasks
 - [ ] Continuous follow and bring everyone here.
 - [ ] Comment threads anchored by relative positions.
-- [ ] Adding and removing scope during a session, and sharing a hand-picked set of files.
+- [x] Adding and removing scope during a session, and sharing a hand-picked set of files.
 - [x] Invite expiry and revocation.
 
 Gate
