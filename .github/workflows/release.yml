@@ -51,4 +51,4 @@ jobs:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
         if: env.OVSX_PAT != ''
         working-directory: packages/extension
-        run: npx --yes ovsx@0 publish "coedit-${VERSION}.vsix" --pat "$OVSX_PAT"
+        run: npx --yes ovsx@1 publish "coedit-${VERSION}.vsix" --pat "$OVSX_PAT"
