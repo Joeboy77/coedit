@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Line locks.** Select lines and run **CoEdit: Lock Selected Lines…** to stop everyone else editing them for a chosen time. Everyone sees the lock as a coloured band with the owner's name. The host's copy undoes any edit inside a lock that arrives anyway, so a modified client cannot get around it. Locks follow their code as it changes, and end when their time runs out or their owner leaves. The owner or the host can end one early with **CoEdit: Release Line Lock…**.
+
 ## 1.2.0
 
 - Guests can review the host's uncommitted changes with **CoEdit: Review Host's Changes**. The host approves each request; only shared files are included, never protected ones, and secret values are masked.

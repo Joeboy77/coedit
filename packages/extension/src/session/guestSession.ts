@@ -28,6 +28,7 @@ import {
 } from './closeReasons.js';
 import { ConnectionStatus } from './connectionStatus.js';
 import { GuestComments } from '../comments/commentService.js';
+import { GuestLocks } from '../locks/lockService.js';
 import { requestChanges } from '../review/changesShare.js';
 import { requestHistory } from '../history/historyShare.js';
 import { PortGuest } from '../ports/portGuest.js';
@@ -85,6 +86,7 @@ export class GuestSession implements Session {
   readonly status = new ConnectionStatus();
   readonly runs: GuestRunner;
   readonly comments: GuestComments;
+  readonly locks: GuestLocks;
   readonly ports: PortGuest;
   readonly onDidChangeRecording = new Emitter<boolean>();
   readonly onDidChangeShared = new Emitter<undefined>();
@@ -127,6 +129,17 @@ export class GuestSession implements Session {
         client: connection.client,
         userId: environment.userId,
         displayName: environment.displayName,
+      },
+      meta.hostUserId,
+    );
+    this.locks = new GuestLocks(
+      {
+        roomId,
+        roomDoc: kept.roomDoc,
+        client: connection.client,
+        userId: environment.userId,
+        displayName: environment.displayName,
+        textOf: (fileId) => texts.get(fileId)?.text ?? null,
       },
       meta.hostUserId,
     );
@@ -410,6 +423,7 @@ export class GuestSession implements Session {
     this.stopWatchingMeta();
     this.runs.dispose();
     this.comments.dispose();
+    this.locks.dispose();
     this.ports.dispose();
     for (const cancel of this.historyRequests) {
       cancel();

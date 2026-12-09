@@ -353,6 +353,18 @@
         "title": "Post Comments as a Pull Request Review…",
         "category": "CoEdit",
         "icon": "$(github)"
+      },
+      {
+        "command": "coedit.lockLines",
+        "title": "Lock Selected Lines…",
+        "category": "CoEdit",
+        "icon": "$(lock)"
+      },
+      {
+        "command": "coedit.releaseLock",
+        "title": "Release Line Lock…",
+        "category": "CoEdit",
+        "icon": "$(unlock)"
       }
     ],
     "menus": {
@@ -524,6 +536,14 @@
         {
           "command": "coedit.postReview",
           "when": "coedit.isHost"
+        },
+        {
+          "command": "coedit.lockLines",
+          "when": "coedit.inSession"
+        },
+        {
+          "command": "coedit.releaseLock",
+          "when": "coedit.inSession"
         }
       ],
       "explorer/context": [
@@ -668,6 +688,18 @@
           "command": "coedit.reviewHostChanges",
           "when": "view == coedit.session && coedit.inSession && !coedit.isHost",
           "group": "navigation@1"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "coedit.lockLines",
+          "when": "coedit.inSession && resourceScheme != output",
+          "group": "coedit@1"
+        },
+        {
+          "command": "coedit.releaseLock",
+          "when": "coedit.inSession && resourceScheme != output",
+          "group": "coedit@2"
         }
       ]
     },

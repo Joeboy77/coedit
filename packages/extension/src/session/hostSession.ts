@@ -52,6 +52,7 @@ import {
 import { lowDataMode } from './networkMode.js';
 import { formatInviteLink } from './inviteLink.js';
 import { HostComments } from '../comments/commentService.js';
+import { HostLocks } from '../locks/lockService.js';
 import { HistoryRecorder } from '../history/historyRecorder.js';
 import { HistorySharer } from '../history/historyShare.js';
 import { PortHost } from '../ports/portHost.js';
@@ -305,6 +306,7 @@ export class HostSession implements Session {
   private readonly stopFollowing: () => void;
   private readonly invites: HostInvites;
   readonly comments: HostComments;
+  readonly locks: HostLocks;
   readonly onDidChangeRecording = new Emitter<boolean>();
   readonly onDidChangeShared = new Emitter<undefined>();
   readonly onDidChangeInvites = new Emitter<undefined>();
@@ -333,6 +335,26 @@ export class HostSession implements Session {
       displayName: environment.displayName,
       flush: () => {
         room.connection.registry.flush();
+      },
+    });
+    this.locks = new HostLocks({
+      roomId: room.roomId,
+      roomDoc: room.roomDoc,
+      client: room.connection.client,
+      userId: environment.userId,
+      displayName: environment.displayName,
+      textOf: (fileId) => parts.texts.get(fileId)?.text ?? null,
+      load: async (fileId) => (await parts.texts.ensure(fileId))?.text ?? null,
+      applied: room.connection.registry.onApplied,
+      textChanged: parts.texts.onDidChangeText,
+      flush: () => {
+        room.connection.registry.flush();
+      },
+      onReverted: (lock, from) => {
+        const name = room.connection.client.profileOf(from)?.name ?? 'A guest';
+        environment.log.warn(
+          `Reverted an edit by ${name} inside a line lock held by ${lock.name}.`,
+        );
       },
     });
     this.invites = new HostInvites(
@@ -1024,6 +1046,7 @@ export class HostSession implements Session {
     this.runInputs.dispose();
     this.runner.dispose();
     this.comments.dispose();
+    this.locks.dispose();
     this.status.dispose();
     this.compactor.dispose();
     this.room.stored.dispose();

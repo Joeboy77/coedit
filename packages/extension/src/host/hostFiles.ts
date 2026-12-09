@@ -553,6 +553,8 @@ export class HostFiles implements vscode.Disposable {
       case 'history-data':
       case 'changes-request':
       case 'changes-data':
+      case 'lock-op':
+      case 'lock-result':
       case 'port-open':
       case 'port-data':
       case 'port-close':

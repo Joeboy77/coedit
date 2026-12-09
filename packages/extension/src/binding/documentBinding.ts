@@ -16,8 +16,14 @@ export interface BoundDocument {
 
 export type DriftReason = 'not_converging';
 
+export interface EditExtent {
+  readonly offset: number;
+  readonly deleteLength: number;
+}
+
 export interface DocumentBindingOptions {
   readonly maxRounds?: number;
+  readonly isLocked?: (edit: EditExtent) => boolean;
   readonly onDrift?: (reason: DriftReason) => void;
   readonly onTrace?: (event: string) => void;
 }
@@ -78,7 +84,14 @@ export class DocumentBinding {
     switch (this.state.kind) {
       case 'idle':
         if (this.document.getText() !== this.text.toJSON()) {
-          this.applyLocalChanges(changes);
+          const allowed = changes.filter(
+            (change) =>
+              !this.isLocked({ offset: change.rangeOffset, deleteLength: change.rangeLength }),
+          );
+          this.applyLocalChanges(allowed);
+          if (allowed.length !== changes.length) {
+            this.startApplying();
+          }
         }
         return;
       case 'awaiting-echo':
@@ -180,7 +193,7 @@ export class DocumentBinding {
     this.trace(`finish with ${String(userEdits.length)} user edits`);
     if (userEdits.length > 0) {
       const remoteEdits = diffEdits(base, this.text.toJSON());
-      this.applyToText(mapEdits(userEdits, remoteEdits));
+      this.applyToText(mapEdits(userEdits, remoteEdits).filter((edit) => !this.isLocked(edit)));
     }
     this.startApplying();
   }
@@ -205,6 +218,10 @@ export class DocumentBinding {
       return;
     }
     doc.transact(change, LOCAL_ORIGIN);
+  }
+
+  private isLocked(edit: EditExtent): boolean {
+    return this.options.isLocked?.(edit) ?? false;
   }
 
   private trace(event: string): void {

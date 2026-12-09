@@ -335,6 +335,10 @@ export class SessionPresence implements vscode.Disposable {
     return roleOrGuest(this.options.connection.client.roleOf(userId));
   }
 
+  colorOf(userId: string): number {
+    return this.colors(this.presence.participants()).get(userId) ?? 0;
+  }
+
   private colors(participants: readonly Participant[]): Map<string, number> {
     return assignColors([
       this.options.userId,

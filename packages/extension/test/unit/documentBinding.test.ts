@@ -37,6 +37,50 @@ function bind(
 }
 
 describe('DocumentBinding', () => {
+  it('refuses typing inside a lock and puts the shared text back in the editor', async () => {
+    const locked = { from: 4, to: 8 };
+    const { ytext, document } = bind(
+      'aaa\nbbb\nccc\n',
+      {},
+      {
+        isLocked: (edit) =>
+          edit.deleteLength > 0
+            ? edit.offset < locked.to && edit.offset + edit.deleteLength > locked.from
+            : edit.offset > locked.from && edit.offset < locked.to,
+      },
+    );
+    document.typeMany([
+      { offset: 0, deleteLength: 0, insertText: 'X' },
+      { offset: 5, deleteLength: 0, insertText: 'Y' },
+    ]);
+    await settleDocument(document);
+
+    expect(ytext.toJSON()).toBe('Xaaa\nbbb\nccc\n');
+    expect(document.getText()).toBe('Xaaa\nbbb\nccc\n');
+
+    document.type(9, 0, 'Z');
+    await settleDocument(document);
+    expect(ytext.toJSON()).toBe('Xaaa\nbbb\nZccc\n');
+  });
+
+  it('drops locked typing that arrives while a remote change is being applied', async () => {
+    const { ytext, document, remote } = bind(
+      'aaa\nbbb\n',
+      {},
+      { isLocked: (edit) => edit.offset > 4 && edit.offset < 8 },
+    );
+    remote((text) => {
+      text.insert(0, '!');
+    });
+    document.type(6, 0, 'Q');
+    document.type(1, 0, 'W');
+    await settleDocument(document);
+
+    expect(ytext.toJSON()).toBe(document.getText());
+    expect(ytext.toJSON().includes('Q')).toBe(false);
+    expect(ytext.toJSON().includes('W')).toBe(true);
+  });
+
   it('sends local typing into the shared text as a local edit', () => {
     const { ytext, document, localOrigins } = bind('hello');
     document.type(5, 0, ' world');

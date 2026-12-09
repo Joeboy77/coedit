@@ -8,6 +8,7 @@ import type { SessionPresence } from '../presence/sessionPresence.js';
 import type { SharedTexts } from '../files/sharedTexts.js';
 import type { PendingStore } from '../guest/offlineEdits.js';
 import type { CommentService } from '../comments/commentService.js';
+import type { LockService } from '../locks/lockService.js';
 import type { HistoryStore } from '../history/historyStore.js';
 import type { KeptRooms } from '../host/keptRooms.js';
 import type { LeaveStore } from '../host/leaveFiles.js';
@@ -51,6 +52,7 @@ export interface Session {
   readonly status: ConnectionStatus;
   readonly runs: RunService;
   readonly comments: CommentService;
+  readonly locks: LockService;
   readonly recording: boolean;
   readonly onDidChangeRecording: Emitter<boolean>;
   readonly onDidChangeShared: Emitter<undefined>;

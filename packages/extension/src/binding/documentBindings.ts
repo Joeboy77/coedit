@@ -2,7 +2,7 @@ import { Emitter, UserUndo } from '@coedit/core';
 import * as vscode from 'vscode';
 import type * as Y from 'yjs';
 import type { Logger } from '../log/redactingLog.js';
-import { DocumentBinding } from './documentBinding.js';
+import { DocumentBinding, type EditExtent } from './documentBinding.js';
 import { VscodeBoundDocument } from './vscodeDocument.js';
 
 export interface BoundText {
@@ -11,11 +11,14 @@ export interface BoundText {
   readonly undo: UserUndo;
 }
 
+export type EditGuard = (uri: vscode.Uri, edit: EditExtent) => boolean;
+
 export class DocumentBindings implements vscode.Disposable {
   readonly onDidChange = new Emitter<undefined>();
   private readonly tracked = new Map<string, Y.Text>();
   private readonly active = new Map<string, BoundText>();
   private readonly subscriptions: vscode.Disposable[];
+  private guard: EditGuard | null = null;
 
   constructor(private readonly log: Logger) {
     this.subscriptions = [
@@ -48,6 +51,10 @@ export class DocumentBindings implements vscode.Disposable {
     this.unbind(key);
   }
 
+  setGuard(guard: EditGuard | null): void {
+    this.guard = guard;
+  }
+
   bindingFor(uri: vscode.Uri): DocumentBinding | undefined {
     return this.active.get(uri.toString())?.binding;
   }
@@ -74,6 +81,7 @@ export class DocumentBindings implements vscode.Disposable {
       return;
     }
     const binding = new DocumentBinding(text, new VscodeBoundDocument(document), {
+      isLocked: (edit) => this.guard?.(document.uri, edit) ?? false,
       onTrace: (event) => {
         this.log.debug(`Binding ${document.uri.path}: ${event}`);
       },

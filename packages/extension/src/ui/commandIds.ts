@@ -47,6 +47,8 @@ export const COMMAND_IDS = {
   stopSharingPort: 'coedit.stopSharingPort',
   openSharedPort: 'coedit.openSharedPort',
   closeSharedPort: 'coedit.closeSharedPort',
+  lockLines: 'coedit.lockLines',
+  releaseLock: 'coedit.releaseLock',
   undo: 'coedit.undo',
   redo: 'coedit.redo',
 } as const;

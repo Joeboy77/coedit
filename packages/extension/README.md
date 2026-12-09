@@ -19,6 +19,7 @@ New to CoEdit? Run **CoEdit: Get Started** for a short walkthrough.
 - **Run the app for everyone.** Guests you allow can run the project's npm scripts and tasks on your machine and watch the output, with secret values masked.
 - **Share a web app.** **CoEdit: Share Port…** lets guests open a server you are running at the same `localhost` address on their own computer.
 - **Follow someone** across files with the eye button in the Participants view, or **Bring Everyone Here** as the host.
+- **Lock lines you are working on.** Select them and run **CoEdit: Lock Selected Lines…** to keep everyone else out for 15 minutes to 2 hours. Others see a coloured band with your name, and their typing there is refused. A lock ends when its time is up, when you leave, or when you or the host release it.
 - **Comment** on any line of a shared file. Threads stay attached to their code as it changes.
 - **Review the host's work.** Guests run **CoEdit: Review Host's Changes** to see the host's uncommitted changes to the shared files side by side with the live files, once the host agrees. Protected files are never included, and secret values are masked.
 - **Turn comments into a review** with **CoEdit: Export Comments to Markdown**, or, as the host, **CoEdit: Post Comments as a Pull Request Review…** to post open threads on your branch's GitHub pull request from your own GitHub account.

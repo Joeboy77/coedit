@@ -1,10 +1,10 @@
 import { relativePositionSchema, type RelativePositionJson } from '@coedit/core';
 import * as Y from 'yjs';
 
-export function toRelativePosition(text: Y.Text, index: number): RelativePositionJson {
+export function toRelativePosition(text: Y.Text, index: number, assoc = 0): RelativePositionJson {
   const clamped = Math.max(0, Math.min(index, text.length));
   const json: unknown = Y.relativePositionToJSON(
-    Y.createRelativePositionFromTypeIndex(text, clamped),
+    Y.createRelativePositionFromTypeIndex(text, clamped, assoc),
   );
   return relativePositionSchema.parse(json);
 }

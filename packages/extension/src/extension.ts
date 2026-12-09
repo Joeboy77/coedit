@@ -29,6 +29,7 @@ import { followSessions } from './run/runTerminals.js';
 import { SharedUndo } from './undo/sharedUndo.js';
 import { join } from 'node:path';
 import { CommentsView } from './comments/commentsView.js';
+import { LocksView } from './locks/locksView.js';
 import { HistoryPanels } from './history/historyPanel.js';
 import { FileBadges } from './presence/fileBadges.js';
 import { PortNotices } from './ui/portFlow.js';
@@ -45,6 +46,7 @@ export interface CoEditApi {
   readonly followStatus: FollowStatus;
   readonly sidebar: Sidebar;
   readonly comments: CommentsView;
+  readonly locks: LocksView;
   readonly recordingStatus: RecordingStatus;
   readonly fileBadges: FileBadges;
   readonly historyPanels: HistoryPanels;
@@ -131,6 +133,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
   const historyPanels = new HistoryPanels();
   const comments = new CommentsView(sessions);
   const undo = new SharedUndo(bindings);
+  const locks = new LocksView(sessions, bindings, (error) => {
+    void problems.showError(log.clean(error instanceof Error ? error.message : String(error)));
+  });
   context.subscriptions.push(
     channel,
     credit,
@@ -147,6 +152,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     portNotices,
     historyPanels,
     comments,
+    locks,
     undo,
     vscode.commands.registerCommand(COMMAND_IDS.openHistory, async () => {
       await openHistory(sessions, historyStore, historyPanels).catch((error: unknown) => {
@@ -235,6 +241,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     historyStore,
     reviews: reviewBases,
     comments,
+    locks,
     profiles,
     log,
     credit,

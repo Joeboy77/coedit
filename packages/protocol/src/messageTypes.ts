@@ -35,6 +35,8 @@ export const ENCRYPTED_TYPES = [
   'follow-me',
   'comment-op',
   'comment-result',
+  'lock-op',
+  'lock-result',
   'history-request',
   'history-data',
   'changes-request',

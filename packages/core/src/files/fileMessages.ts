@@ -1,6 +1,7 @@
 import { idSchema } from '@coedit/protocol';
 import { z } from 'zod';
 import { COMMENT_ERRORS, commentOperationSchema } from '../comments/commentRoom.js';
+import { LOCK_ERRORS, lockOperationSchema } from '../locks/lockRoom.js';
 import { portNumberSchema } from '../ports/portRoom.js';
 import {
   CHANGES_CHUNK_BYTES,
@@ -157,6 +158,15 @@ export const filePayloadSchemas = {
       requestId: requestIdSchema,
       ok: z.literal(false),
       error: z.enum(COMMENT_ERRORS),
+    }),
+  ]),
+  'lock-op': z.strictObject({ requestId: requestIdSchema, operation: lockOperationSchema }),
+  'lock-result': z.discriminatedUnion('ok', [
+    z.strictObject({ requestId: requestIdSchema, ok: z.literal(true), lockId: idSchema }),
+    z.strictObject({
+      requestId: requestIdSchema,
+      ok: z.literal(false),
+      error: z.enum(LOCK_ERRORS),
     }),
   ]),
   'run-state': z.strictObject({
