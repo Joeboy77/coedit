@@ -85,7 +85,7 @@ importers:
         specifier: ^1.3.0
         version: 1.3.0
       qrcode-generator:
-        specifier: ^2
+        specifier: ^2.0.4
         version: 2.0.4
       ws:
         specifier: ^8.23.1
