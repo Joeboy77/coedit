@@ -12,6 +12,7 @@ import {
   type Unsubscribe,
 } from '@coedit/core';
 import { randomId } from '@coedit/protocol';
+import { joinChunks, splitChunks } from '../session/chunks.js';
 
 export const HISTORY_REQUEST_TIMEOUT_MS = 120_000;
 
@@ -99,14 +100,13 @@ export class HistorySharer {
       fail('too_large');
       return;
     }
-    const total = Math.max(1, Math.ceil(bytes.length / HISTORY_CHUNK_BYTES));
-    for (let index = 0; index < total; index += 1) {
-      const chunk = bytes.subarray(index * HISTORY_CHUNK_BYTES, (index + 1) * HISTORY_CHUNK_BYTES);
+    const chunks = splitChunks(bytes, HISTORY_CHUNK_BYTES);
+    for (const [index, chunk] of chunks.entries()) {
       this.send(message.from, {
         requestId: payload.requestId,
         ok: true,
         index,
-        total,
+        total: chunks.length,
         data: toBase64(chunk),
       });
     }
@@ -165,19 +165,10 @@ export function requestHistory(
       }, timeoutMs);
       chunks.set(payload.index, fromBase64(payload.data));
       if (chunks.size === payload.total) {
-        const parts = Array.from({ length: payload.total }, (_, index) => chunks.get(index));
-        if (parts.some((part) => part === undefined)) {
+        const bytes = joinChunks(chunks, payload.total);
+        if (bytes === null) {
           finish(new HistoryRequestError('failed'));
           return;
-        }
-        const size = parts.reduce((total, part) => total + (part?.length ?? 0), 0);
-        const bytes = new Uint8Array(size);
-        let offset = 0;
-        for (const part of parts) {
-          if (part !== undefined) {
-            bytes.set(part, offset);
-            offset += part.length;
-          }
         }
         finish(new TextDecoder().decode(bytes));
       }

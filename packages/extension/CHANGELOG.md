@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0
+
+- Guests can review the host's uncommitted changes with **CoEdit: Review Host's Changes**. The host approves each request; only shared files are included, never protected ones, and secret values are masked.
+- **CoEdit: Export Comments to Markdown** writes every open comment thread, with file, lines and replies, to a new Markdown document.
+- Hosts can post open comment threads as a review on the current branch's GitHub pull request with **CoEdit: Post Comments as a Pull Request Review…**. Comments on lines the pull request changes go on those lines; the rest go in the review summary.
+
 ## 1.1.0
 
 - A Getting Started walkthrough covers sharing, inviting, joining, following and commenting. Open it any time with **CoEdit: Get Started**.

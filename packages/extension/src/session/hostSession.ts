@@ -10,6 +10,7 @@ import {
   writeRoomMeta,
   type Contributor,
   type RoomClient,
+  type ReviewChanges,
   type RoomMeta,
   type Unsubscribe,
 } from '@coedit/core';
@@ -25,7 +26,7 @@ import * as vscode from 'vscode';
 import * as Y from 'yjs';
 import { SharedTexts } from '../files/sharedTexts.js';
 import { canonicalRoot } from '../host/canonicalRoot.js';
-import { HostFiles, type DocTracker, type HostScope } from '../host/hostFiles.js';
+import { HostFiles, maxTextBytes, type DocTracker, type HostScope } from '../host/hostFiles.js';
 import type { KeptRoom } from '../host/keptRooms.js';
 import {
   mergeOnReturn,
@@ -56,6 +57,10 @@ import { HistorySharer } from '../history/historyShare.js';
 import { PortHost } from '../ports/portHost.js';
 import { labelOf } from '../host/shareRequests.js';
 import { sameScope, type ScopePaths } from '../host/scopePaths.js';
+import { loadGitApi } from '../git/gitApi.js';
+import { ChangesSharer } from '../review/changesShare.js';
+import { collectChanges } from '../review/collectChanges.js';
+import { repositoryChanges } from '../review/gitChanges.js';
 import { openRoomConnection, type RoomConnection } from './roomConnection.js';
 import { sessionEndReason } from './closeReasons.js';
 import { ConnectionStatus } from './connectionStatus.js';
@@ -292,6 +297,7 @@ export class HostSession implements Session {
   private readonly recorder: HistoryRecorder;
   private readonly stopPaths: () => void;
   private readonly sharer: HistorySharer;
+  private readonly changesSharer: ChangesSharer;
   readonly ports: PortHost;
   private keepAliveOn = false;
   private checkpointTimer: ReturnType<typeof setTimeout> | null = null;
@@ -354,6 +360,10 @@ export class HostSession implements Session {
       size: () => this.historySize(),
       text: () => this.historyText(),
       confirm: (name) => environment.approvals.confirmHistoryShare(name),
+    });
+    this.changesSharer = new ChangesSharer(room.roomId, room.connection.client, {
+      confirm: (name) => environment.approvals.confirmChangesShare(name),
+      collect: () => this.collectChanges(),
     });
     this.stopFollowing = this.status.follow(room.connection.client);
     const manifest = room.roomDoc.getMap<unknown>(ROOM_MAPS.manifest);
@@ -781,6 +791,23 @@ export class HostSession implements Session {
     this.onDidChangeRecording.emit(recording);
   }
 
+  async collectChanges(): Promise<ReviewChanges | null> {
+    const root = this.files.scope.root;
+    const found = await repositoryChanges(await loadGitApi(), root);
+    if (found === null) {
+      return null;
+    }
+    const masker = await readMasker(root, this.files.protectedFilePaths(), () => undefined);
+    return collectChanges({
+      branch: found.branch,
+      changes: found.changes,
+      reviewable: (path, exists) => this.files.reviewable(path, exists),
+      readOriginal: found.readOriginal,
+      textLimit: maxTextBytes(),
+      mask: (text) => masker.mask(text),
+    });
+  }
+
   async loadHistory(): Promise<string> {
     return (await this.historyText()) ?? '';
   }
@@ -994,6 +1021,7 @@ export class HostSession implements Session {
     this.onDidChangeShared.clear();
     this.onDidChangeInvites.clear();
     this.sharer.dispose();
+    this.changesSharer.dispose();
     this.ports.dispose();
     const recorded = this.recorder.dispose();
     this.onDidChangeRecording.clear();

@@ -2,7 +2,18 @@ import * as vscode from 'vscode';
 
 export interface GitChange {
   readonly uri: vscode.Uri;
+  readonly originalUri?: vscode.Uri;
+  readonly renameUri?: vscode.Uri;
+  readonly status?: number;
 }
+
+export interface GitRemote {
+  readonly name: string;
+  readonly fetchUrl?: string;
+  readonly pushUrl?: string;
+}
+
+export const GIT_STATUS_UNTRACKED = 7;
 
 export interface GitCommit {
   readonly hash: string;
@@ -10,8 +21,10 @@ export interface GitCommit {
 }
 
 export interface GitRepositoryState {
-  readonly HEAD: { readonly commit?: string } | undefined;
+  readonly HEAD: { readonly commit?: string; readonly name?: string } | undefined;
   readonly indexChanges: readonly GitChange[];
+  readonly workingTreeChanges: readonly GitChange[];
+  readonly remotes: readonly GitRemote[];
   readonly onDidChange: vscode.Event<void>;
 }
 
@@ -21,6 +34,8 @@ export interface GitRepository {
   readonly state: GitRepositoryState;
   getCommit(ref: string): Promise<GitCommit>;
   diffBetween(ref1: string, ref2: string): Promise<GitChange[]>;
+  diffWithHEAD(): Promise<GitChange[]>;
+  buffer(ref: string, path: string): Promise<Uint8Array>;
   status(): Promise<void>;
 }
 

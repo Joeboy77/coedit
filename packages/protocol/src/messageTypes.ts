@@ -37,6 +37,8 @@ export const ENCRYPTED_TYPES = [
   'comment-result',
   'history-request',
   'history-data',
+  'changes-request',
+  'changes-data',
   'port-open',
   'port-data',
   'port-close',

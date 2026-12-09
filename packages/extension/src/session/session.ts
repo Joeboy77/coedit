@@ -74,6 +74,7 @@ export interface ApprovalPrompt {
   reviewReturn(review: ReturnReview): Promise<boolean>;
   confirmRun(request: RunRequest): Promise<RunAnswer | null>;
   confirmHistoryShare(name: string): Promise<boolean>;
+  confirmChangesShare(name: string): Promise<boolean>;
 }
 
 export interface Authorship {

@@ -12,6 +12,9 @@ import { loadDeviceKeys } from './identity/deviceKeys.js';
 import { GitHubLink } from './identity/githubLink.js';
 import { ProfileStore } from './identity/profile.js';
 import { ProblemReporter } from './log/problemReporter.js';
+import { ReviewBaseProvider, reviewHostChanges } from './review/reviewFlow.js';
+import { postPullReview, type PullReviewDependencies } from './review/pullReviewFlow.js';
+import { exportComments } from './comments/exportFlow.js';
 import { RedactingLog } from './log/redactingLog.js';
 import { nodeFetch, RelaySessions } from './net/relaySessions.js';
 import { connectWebSocket } from './net/webSocketConnector.js';
@@ -46,12 +49,14 @@ export interface CoEditApi {
   readonly fileBadges: FileBadges;
   readonly historyPanels: HistoryPanels;
   readonly historyStore: HistoryStore;
+  readonly reviews: ReviewBaseProvider;
   readonly profiles: ProfileStore;
   readonly log: RedactingLog;
   readonly credit: GitCredit;
   readonly undo: SharedUndo;
   readonly activationMs: number;
   setApprovals(prompt: ApprovalPrompt | null): void;
+  setPullReviews(dependencies: PullReviewDependencies | null): void;
 }
 
 function clientVersionOf(context: vscode.ExtensionContext): string {
@@ -73,6 +78,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
   const channel = vscode.window.createOutputChannel(OUTPUT_CHANNEL_NAME, { log: true });
   const log = new RedactingLog(channel);
   const problems = new ProblemReporter(log, clientVersionOf(context));
+  const reviewBases = new ReviewBaseProvider();
+  const defaultPullReviews: PullReviewDependencies = { fetch: nodeFetch };
+  let pullReviews = defaultPullReviews;
   const fileSystem = new CoEditFileSystemProvider();
   const bindings = new DocumentBindings(log);
   const profiles = new ProfileStore(context.globalState);
@@ -109,6 +117,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
       reviewReturn: (review) => approvals.reviewReturn(review),
       confirmRun: (request) => approvals.confirmRun(request),
       confirmHistoryShare: (name) => approvals.confirmHistoryShare(name),
+      confirmChangesShare: (name) => approvals.confirmChangesShare(name),
     },
     log,
   });
@@ -144,6 +153,22 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
         void vscode.window.showErrorMessage(
           log.clean(error instanceof Error ? error.message : String(error)),
         );
+      });
+    }),
+    reviewBases,
+    vscode.commands.registerCommand(COMMAND_IDS.reviewHostChanges, async () => {
+      await reviewHostChanges(sessions, reviewBases).catch((error: unknown) => {
+        void problems.showError(log.clean(error instanceof Error ? error.message : String(error)));
+      });
+    }),
+    vscode.commands.registerCommand(COMMAND_IDS.exportComments, async () => {
+      await exportComments(sessions).catch((error: unknown) => {
+        void problems.showError(log.clean(error instanceof Error ? error.message : String(error)));
+      });
+    }),
+    vscode.commands.registerCommand(COMMAND_IDS.postReview, async () => {
+      await postPullReview(sessions, pullReviews).catch((error: unknown) => {
+        void problems.showError(log.clean(error instanceof Error ? error.message : String(error)));
       });
     }),
     vscode.commands.registerCommand(COMMAND_IDS.toggleRecording, () => {
@@ -208,6 +233,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     fileBadges,
     historyPanels,
     historyStore,
+    reviews: reviewBases,
     comments,
     profiles,
     log,
@@ -215,6 +241,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     undo,
     setApprovals: (prompt) => {
       approvals = prompt ?? notifications;
+    },
+    setPullReviews: (dependencies) => {
+      pullReviews = dependencies ?? defaultPullReviews;
     },
   };
 }

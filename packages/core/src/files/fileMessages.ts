@@ -2,6 +2,11 @@ import { idSchema } from '@coedit/protocol';
 import { z } from 'zod';
 import { COMMENT_ERRORS, commentOperationSchema } from '../comments/commentRoom.js';
 import { portNumberSchema } from '../ports/portRoom.js';
+import {
+  CHANGES_CHUNK_BYTES,
+  CHANGES_ERRORS,
+  MAX_SHARED_CHANGES_BYTES,
+} from '../review/reviewChanges.js';
 
 export const MAX_BLOB_BYTES = 2 * 1024 * 1024;
 const MAX_BASE64_LENGTH = Math.ceil(MAX_BLOB_BYTES / 3) * 4;
@@ -102,6 +107,28 @@ export const filePayloadSchemas = {
       .regex(/^[A-Za-z0-9+/]*={0,2}$/),
   }),
   'port-close': z.strictObject({ streamId: streamIdSchema, reason: z.enum(PORT_CLOSE_REASONS) }),
+  'changes-request': z.strictObject({ requestId: requestIdSchema }),
+  'changes-data': z.discriminatedUnion('ok', [
+    z.strictObject({
+      requestId: requestIdSchema,
+      ok: z.literal(true),
+      index: z.number().int().nonnegative(),
+      total: z
+        .number()
+        .int()
+        .positive()
+        .max(MAX_SHARED_CHANGES_BYTES / CHANGES_CHUNK_BYTES),
+      data: z
+        .string()
+        .max(Math.ceil(CHANGES_CHUNK_BYTES / 3) * 4)
+        .regex(/^[A-Za-z0-9+/]*={0,2}$/),
+    }),
+    z.strictObject({
+      requestId: requestIdSchema,
+      ok: z.literal(false),
+      error: z.enum(CHANGES_ERRORS),
+    }),
+  ]),
   'history-data': z.discriminatedUnion('ok', [
     z.strictObject({
       requestId: requestIdSchema,

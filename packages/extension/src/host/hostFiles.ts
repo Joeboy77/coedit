@@ -41,7 +41,7 @@ import {
   type ScanSource,
 } from './scopeScanner.js';
 
-const IGNORE_PATH_CASE = process.platform === 'win32';
+export const IGNORE_PATH_CASE = process.platform === 'win32';
 
 export const AUTOSAVE_DELAY_MS = 1_500;
 export const RESCAN_DELAY_MS = 250;
@@ -86,7 +86,7 @@ interface LoadedFile {
   stamp: string | null;
 }
 
-function maxTextBytes(): number {
+export function maxTextBytes(): number {
   return textLimitFromKilobytes(settings().get<number>('maxEditableFileSizeKB'));
 }
 
@@ -229,6 +229,17 @@ export class HostFiles implements vscode.Disposable {
       .filter((entry) => !entry.protected)
       .map((entry) => entry.path)
       .sort((left, right) => left.localeCompare(right));
+  }
+
+  reviewable(path: string, exists: boolean): 'text' | 'binary' | null {
+    if (!isInScope(this.currentScope, path)) {
+      return null;
+    }
+    const entry = this.entryAt(path);
+    if (entry !== null) {
+      return entry.protected || entry.kind === 'dir' ? null : entry.kind;
+    }
+    return !exists && this.rules.isShared(path) ? 'text' : null;
   }
 
   protectedFilePaths(): string[] {
@@ -540,6 +551,8 @@ export class HostFiles implements vscode.Disposable {
       case 'comment-result':
       case 'history-request':
       case 'history-data':
+      case 'changes-request':
+      case 'changes-data':
       case 'port-open':
       case 'port-data':
       case 'port-close':

@@ -2,7 +2,7 @@
   "name": "coedit",
   "displayName": "CoEdit",
   "description": "Real-time collaborative editing for VS Code: share a file, folder or project with a link and edit code together, end-to-end encrypted.",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "publisher": "Joeboy",
   "license": "MIT",
@@ -335,6 +335,24 @@
         "title": "Report a Problem…",
         "category": "CoEdit",
         "icon": "$(report)"
+      },
+      {
+        "command": "coedit.reviewHostChanges",
+        "title": "Review Host's Changes",
+        "category": "CoEdit",
+        "icon": "$(diff-multiple)"
+      },
+      {
+        "command": "coedit.exportComments",
+        "title": "Export Comments to Markdown",
+        "category": "CoEdit",
+        "icon": "$(markdown)"
+      },
+      {
+        "command": "coedit.postReview",
+        "title": "Post Comments as a Pull Request Review…",
+        "category": "CoEdit",
+        "icon": "$(github)"
       }
     ],
     "menus": {
@@ -494,6 +512,18 @@
         {
           "command": "coedit.closeSharedPort",
           "when": "coedit.inSession && !coedit.isHost"
+        },
+        {
+          "command": "coedit.reviewHostChanges",
+          "when": "coedit.inSession && !coedit.isHost"
+        },
+        {
+          "command": "coedit.exportComments",
+          "when": "coedit.inSession"
+        },
+        {
+          "command": "coedit.postReview",
+          "when": "coedit.isHost"
         }
       ],
       "explorer/context": [
@@ -633,6 +663,11 @@
           "command": "coedit.showInviteQrCode",
           "when": "view == coedit.session && coedit.isHost",
           "group": "navigation@2"
+        },
+        {
+          "command": "coedit.reviewHostChanges",
+          "when": "view == coedit.session && coedit.inSession && !coedit.isHost",
+          "group": "navigation@1"
         }
       ]
     },

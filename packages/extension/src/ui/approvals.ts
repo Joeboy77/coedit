@@ -35,6 +35,16 @@ export class NotificationApprovals implements ApprovalPrompt {
     return choice === share;
   }
 
+  async confirmChangesShare(name: string): Promise<boolean> {
+    const share = 'Show Changes';
+    const choice = await vscode.window.showInformationMessage(
+      `${name} asks to see your uncommitted changes to the shared files. Protected files are never included. Show them?`,
+      share,
+      'Not Now',
+    );
+    return choice === share;
+  }
+
   async ask(request: JoinRequest): Promise<JoinDecision | null> {
     this.cancelled.delete(request.userId);
     const choice = await vscode.window.showInformationMessage(

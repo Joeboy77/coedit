@@ -134,6 +134,22 @@ export {
   type HistoryStep,
 } from './history/historyReplay.js';
 export {
+  CHANGE_STATUSES,
+  CHANGES_CHUNK_BYTES,
+  CHANGES_ERRORS,
+  decodeReviewChanges,
+  encodeReviewChanges,
+  MAX_CHANGED_FILES,
+  MAX_SHARED_CHANGES_BYTES,
+  reviewChangesSchema,
+  SKIPPED_REASONS,
+  type ChangedFile,
+  type ChangesError,
+  type ChangeStatus,
+  type ReviewChanges,
+  type SkippedReason,
+} from './review/reviewChanges.js';
+export {
   MAX_SHARED_PORTS,
   portNumberSchema,
   readSharedPorts,

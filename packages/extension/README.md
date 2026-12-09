@@ -20,6 +20,8 @@ New to CoEdit? Run **CoEdit: Get Started** for a short walkthrough.
 - **Share a web app.** **CoEdit: Share Port…** lets guests open a server you are running at the same `localhost` address on their own computer.
 - **Follow someone** across files with the eye button in the Participants view, or **Bring Everyone Here** as the host.
 - **Comment** on any line of a shared file. Threads stay attached to their code as it changes.
+- **Review the host's work.** Guests run **CoEdit: Review Host's Changes** to see the host's uncommitted changes to the shared files side by side with the live files, once the host agrees. Protected files are never included, and secret values are masked.
+- **Turn comments into a review** with **CoEdit: Export Comments to Markdown**, or, as the host, **CoEdit: Post Comments as a Pull Request Review…** to post open threads on your branch's GitHub pull request from your own GitHub account.
 - **Keep a room alive** while you are away. Guests keep editing, and you review their changes before anything reaches your disk.
 - **Credit everyone in Git.** Turn on `coedit.autoCoAuthors` to add `Co-authored-by` lines for the people who edited the files you commit.
 - **Replay the session** with **CoEdit: Session History**: a timeline of each file, coloured by who wrote what, and a summary of each person's contribution. Everyone sees when a session is recorded.

@@ -7,6 +7,7 @@ import {
   RoomClientError,
   StoredDocs,
   writeCredit,
+  type ReviewChanges,
   type RoomMeta,
 } from '@coedit/core';
 import { canEdit, encodeRoomKey, initCrypto, type Role } from '@coedit/protocol';
@@ -27,6 +28,7 @@ import {
 } from './closeReasons.js';
 import { ConnectionStatus } from './connectionStatus.js';
 import { GuestComments } from '../comments/commentService.js';
+import { requestChanges } from '../review/changesShare.js';
 import { requestHistory } from '../history/historyShare.js';
 import { PortGuest } from '../ports/portGuest.js';
 import { lowDataMode } from './networkMode.js';
@@ -342,6 +344,16 @@ export class GuestSession implements Session {
 
   async loadHistory(): Promise<string> {
     const request = requestHistory(this.roomId, this.meta.hostUserId, this.connection.client);
+    this.historyRequests.add(request.cancel);
+    try {
+      return await request.result;
+    } finally {
+      this.historyRequests.delete(request.cancel);
+    }
+  }
+
+  async loadChanges(): Promise<ReviewChanges> {
+    const request = requestChanges(this.roomId, this.meta.hostUserId, this.connection.client);
     this.historyRequests.add(request.cancel);
     try {
       return await request.result;
