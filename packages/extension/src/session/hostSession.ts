@@ -253,18 +253,33 @@ async function mergeKeptFiles(
   return { files, updates, senders, fileSenders };
 }
 
+const MERGED_WRITE_ATTEMPTS = 10;
+const MERGED_WRITE_RETRY_MS = 100;
+
+async function replaceDocumentText(document: vscode.TextDocument, text: string): Promise<boolean> {
+  for (let attempt = 0; attempt < MERGED_WRITE_ATTEMPTS; attempt += 1) {
+    if (attempt > 0) {
+      await new Promise((resolve) => setTimeout(resolve, MERGED_WRITE_RETRY_MS));
+    }
+    const edit = new vscode.WorkspaceEdit();
+    edit.replace(
+      document.uri,
+      new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)),
+      text,
+    );
+    if (await vscode.workspace.applyEdit(edit)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 async function writeMerged(root: vscode.Uri, files: readonly MergedFile[]): Promise<void> {
   for (const file of files) {
     const uri = uriIn(root, file.path);
     const document = openDocument(uri);
     if (document !== null) {
-      const edit = new vscode.WorkspaceEdit();
-      edit.replace(
-        uri,
-        new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)),
-        file.merged,
-      );
-      if (!(await vscode.workspace.applyEdit(edit))) {
+      if (!(await replaceDocumentText(document, file.merged))) {
         throw new Error(`Could not update ${file.path}. Close it and resume again.`);
       }
       if (await document.save()) {

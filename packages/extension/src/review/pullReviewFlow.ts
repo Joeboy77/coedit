@@ -61,6 +61,7 @@ export async function postPullReview(
   if (repository === null) {
     throw new Error('The shared files are not in a Git repository.');
   }
+  await repository.status();
   const repo = remoteRepo(repository);
   if (repo === null) {
     throw new Error('This repository has no GitHub remote.');
