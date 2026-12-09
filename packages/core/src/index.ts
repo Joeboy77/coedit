@@ -254,3 +254,14 @@ export {
   type LockResolver,
   type OffsetRange,
 } from './locks/lockRoom.js';
+export {
+  MAX_TERMINAL_LINE,
+  MAX_TERMINAL_WRITERS,
+  mayType,
+  readTerminal,
+  TERMINAL_BACKLOG_CHARS,
+  terminalLineSchema,
+  terminalStateSchema,
+  writeTerminal,
+  type TerminalState,
+} from './terminal/terminalRoom.js';

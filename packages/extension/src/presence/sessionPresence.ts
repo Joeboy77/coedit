@@ -6,6 +6,7 @@ import {
   LOCAL_ORIGIN,
   Presence,
   readRunners,
+  readTerminal,
   ROOM_MAPS,
   type Participant,
   type Unsubscribe,
@@ -128,8 +129,11 @@ export class SessionPresence implements vscode.Disposable {
       this.onChange.emit(undefined);
     };
     runnersMap.observe(onRunners);
+    const terminalMap = roomDoc.getMap<unknown>(ROOM_MAPS.terminal);
+    terminalMap.observe(onRunners);
     this.unsubscribes.push(() => {
       runnersMap.unobserve(onRunners);
+      terminalMap.unobserve(onRunners);
     });
     this.unsubscribes.push(
       texts.onDidChangeText.on((change) => {
@@ -172,6 +176,7 @@ export class SessionPresence implements vscode.Disposable {
     const colors = this.colors(participants);
     const now = Date.now();
     const runners = readRunners(this.options.roomDoc);
+    const writers = new Set(readTerminal(this.options.roomDoc)?.writers ?? []);
     const self: Person = {
       userId: this.options.userId,
       name: this.options.displayName,
@@ -183,6 +188,7 @@ export class SessionPresence implements vscode.Disposable {
       typing: false,
       rttMs: this.options.connection.client.rttMs,
       canRun: runners.has(this.options.userId),
+      canType: writers.has(this.options.userId),
       followedByYou: false,
       followsYou: false,
     };
@@ -206,6 +212,7 @@ export class SessionPresence implements vscode.Disposable {
         typing: isTyping(participant.state.typingAt, now),
         rttMs: participant.state.rttMs ?? null,
         canRun: runners.has(participant.userId),
+        canType: writers.has(participant.userId),
         followedByYou: this.follow.following === participant.userId,
         followsYou: participant.state.following === this.options.userId,
       });

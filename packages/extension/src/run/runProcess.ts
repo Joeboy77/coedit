@@ -24,6 +24,7 @@ export interface RunProcessOptions {
   readonly onExit: (exit: RunExit) => void;
   readonly spawn?: (command: string, options: SpawnOptions) => ChildProcess;
   readonly platform?: NodeJS.Platform;
+  readonly input?: boolean;
   readonly now?: () => number;
 }
 
@@ -110,7 +111,7 @@ export class RunProcess {
       cwd: options.cwd,
       env: options.env,
       shell: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: [options.input === true ? 'pipe' : 'ignore', 'pipe', 'pipe'],
       detached: platform !== 'win32',
       windowsHide: true,
     });
@@ -120,6 +121,7 @@ export class RunProcess {
     this.child.stderr?.on('data', (data: Buffer) => {
       this.receive('stderr', data);
     });
+    this.child.stdin?.on('error', () => undefined);
     this.child.on('error', () => {
       this.failure = true;
       this.finish(null);
@@ -131,6 +133,15 @@ export class RunProcess {
 
   get isRunning(): boolean {
     return !this.exited;
+  }
+
+  write(text: string): boolean {
+    const stdin = this.child.stdin;
+    if (this.exited || stdin === null || stdin.destroyed) {
+      return false;
+    }
+    stdin.write(text);
+    return true;
   }
 
   stop(): void {

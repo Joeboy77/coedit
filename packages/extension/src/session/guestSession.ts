@@ -29,6 +29,7 @@ import {
 import { ConnectionStatus } from './connectionStatus.js';
 import { GuestComments } from '../comments/commentService.js';
 import { GuestLocks } from '../locks/lockService.js';
+import { GuestTerminal } from '../terminal/terminalService.js';
 import { requestChanges } from '../review/changesShare.js';
 import { requestHistory } from '../history/historyShare.js';
 import { PortGuest } from '../ports/portGuest.js';
@@ -87,6 +88,7 @@ export class GuestSession implements Session {
   readonly runs: GuestRunner;
   readonly comments: GuestComments;
   readonly locks: GuestLocks;
+  readonly terminal: GuestTerminal;
   readonly ports: PortGuest;
   readonly onDidChangeRecording = new Emitter<boolean>();
   readonly onDidChangeShared = new Emitter<undefined>();
@@ -143,6 +145,13 @@ export class GuestSession implements Session {
       },
       meta.hostUserId,
     );
+    this.terminal = new GuestTerminal({
+      roomId,
+      roomDoc: kept.roomDoc,
+      client: connection.client,
+      userId: environment.userId,
+      hostUserId: meta.hostUserId,
+    });
     const metaMap = kept.roomDoc.getMap<unknown>(ROOM_MAPS.meta);
     files.onDidChangePaths.on(() => {
       this.onDidChangeShared.emit(undefined);
@@ -424,6 +433,7 @@ export class GuestSession implements Session {
     this.runs.dispose();
     this.comments.dispose();
     this.locks.dispose();
+    this.terminal.dispose();
     this.ports.dispose();
     for (const cancel of this.historyRequests) {
       cancel();

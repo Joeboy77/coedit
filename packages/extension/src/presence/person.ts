@@ -20,6 +20,7 @@ export interface Person {
   readonly github: GitHubAccount | null;
   readonly rttMs: number | null;
   readonly canRun: boolean;
+  readonly canType: boolean;
   readonly followedByYou: boolean;
   readonly followsYou: boolean;
 }
@@ -28,7 +29,7 @@ export function contextValueOf(person: Person): string {
   if (person.isSelf) {
     return 'coedit.self';
   }
-  return `coedit.participant.${person.role}${person.canRun ? '.runner' : ''}`;
+  return `coedit.participant.${person.role}${person.canRun ? '.runner' : ''}${person.canType ? '.terminal' : ''}`;
 }
 
 export function isTyping(typingAt: number | null, now: number): boolean {
@@ -48,6 +49,9 @@ export function describePerson(person: Person): string {
   }
   if (person.canRun && person.role !== 'host') {
     parts.push('can run');
+  }
+  if (person.canType && person.role !== 'host') {
+    parts.push('can use terminal');
   }
   if (!person.isSelf) {
     parts.push(person.filePath === null ? 'elsewhere' : `in ${person.filePath}`);

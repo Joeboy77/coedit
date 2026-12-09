@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Shared terminal.** Hosts run **CoEdit: Open Shared Terminal** to share a shell everyone can watch. Guests type into it only after the host allows them, which comes with a clear warning, and the host can take control back or close it at any time. Each line shows who typed it, secret values are masked, and people who join late see the recent output. Commands run line by line in one shell, so the working folder and variables carry over; full-screen programs are not supported.
 - **Line locks.** Select lines and run **CoEdit: Lock Selected Lines…** to stop everyone else editing them for a chosen time. Everyone sees the lock as a coloured band with the owner's name. The host's copy undoes any edit inside a lock that arrives anyway, so a modified client cannot get around it. Locks follow their code as it changes, and end when their time runs out or their owner leaves. The owner or the host can end one early with **CoEdit: Release Line Lock…**.
 
 ## 1.2.0

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { COMMENT_ERRORS, commentOperationSchema } from '../comments/commentRoom.js';
 import { LOCK_ERRORS, lockOperationSchema } from '../locks/lockRoom.js';
 import { portNumberSchema } from '../ports/portRoom.js';
+import { terminalLineSchema } from '../terminal/terminalRoom.js';
 import {
   CHANGES_CHUNK_BYTES,
   CHANGES_ERRORS,
@@ -160,6 +161,12 @@ export const filePayloadSchemas = {
       error: z.enum(COMMENT_ERRORS),
     }),
   ]),
+  'terminal-input': z.strictObject({ terminalId: idSchema, line: terminalLineSchema }),
+  'terminal-output': z.strictObject({
+    terminalId: idSchema,
+    seq: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+    chunk: z.string().max(MAX_RUN_CHUNK_LENGTH),
+  }),
   'lock-op': z.strictObject({ requestId: requestIdSchema, operation: lockOperationSchema }),
   'lock-result': z.discriminatedUnion('ok', [
     z.strictObject({ requestId: requestIdSchema, ok: z.literal(true), lockId: idSchema }),

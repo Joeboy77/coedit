@@ -10,6 +10,7 @@ export const ROOM_MAPS = {
   comments: 'comments',
   ports: 'ports',
   locks: 'locks',
+  terminal: 'terminal',
 } as const;
 
 const scopeKindSchema = z.enum(['file', 'files', 'folder', 'workspace']);

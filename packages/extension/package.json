@@ -365,6 +365,42 @@
         "title": "Release Line Lock…",
         "category": "CoEdit",
         "icon": "$(unlock)"
+      },
+      {
+        "command": "coedit.openSharedTerminal",
+        "title": "Open Shared Terminal",
+        "category": "CoEdit",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "coedit.closeSharedTerminal",
+        "title": "Close Shared Terminal",
+        "category": "CoEdit",
+        "icon": "$(close)"
+      },
+      {
+        "command": "coedit.allowTerminal",
+        "title": "Allow Typing in the Shared Terminal…",
+        "category": "CoEdit",
+        "icon": "$(unlock)"
+      },
+      {
+        "command": "coedit.disallowTerminal",
+        "title": "Stop Typing in the Shared Terminal…",
+        "category": "CoEdit",
+        "icon": "$(lock)"
+      },
+      {
+        "command": "coedit.takeTerminalControl",
+        "title": "Take Control of the Shared Terminal",
+        "category": "CoEdit",
+        "icon": "$(debug-pause)"
+      },
+      {
+        "command": "coedit.giveTerminalControl",
+        "title": "Give Back Control of the Shared Terminal",
+        "category": "CoEdit",
+        "icon": "$(play)"
       }
     ],
     "menus": {
@@ -544,6 +580,30 @@
         {
           "command": "coedit.releaseLock",
           "when": "coedit.inSession"
+        },
+        {
+          "command": "coedit.openSharedTerminal",
+          "when": "coedit.inSession"
+        },
+        {
+          "command": "coedit.closeSharedTerminal",
+          "when": "coedit.isHost"
+        },
+        {
+          "command": "coedit.allowTerminal",
+          "when": "coedit.isHost"
+        },
+        {
+          "command": "coedit.disallowTerminal",
+          "when": "coedit.isHost"
+        },
+        {
+          "command": "coedit.takeTerminalControl",
+          "when": "coedit.isHost"
+        },
+        {
+          "command": "coedit.giveTerminalControl",
+          "when": "coedit.isHost"
         }
       ],
       "explorer/context": [
@@ -593,12 +653,12 @@
         },
         {
           "command": "coedit.allowRun",
-          "when": "view == coedit.participants && coedit.isHost && viewItem =~ /^coedit\\.participant\\.(editor|viewer)$/",
+          "when": "view == coedit.participants && coedit.isHost && viewItem =~ /^coedit\\.participant\\.(editor|viewer)(\\.terminal)?$/",
           "group": "1_role@2"
         },
         {
           "command": "coedit.disallowRun",
-          "when": "view == coedit.participants && coedit.isHost && viewItem =~ /\\.runner$/",
+          "when": "view == coedit.participants && coedit.isHost && viewItem =~ /\\.runner(\\.terminal)?$/",
           "group": "1_role@2"
         },
         {
@@ -630,6 +690,16 @@
           "command": "coedit.showInviteQrCode",
           "when": "view == coedit.participants && viewItem == coedit.invite",
           "group": "inline@0"
+        },
+        {
+          "command": "coedit.allowTerminal",
+          "when": "view == coedit.participants && coedit.isHost && viewItem =~ /^coedit\\.participant\\.editor(\\.runner)?$/",
+          "group": "1_role@3"
+        },
+        {
+          "command": "coedit.disallowTerminal",
+          "when": "view == coedit.participants && coedit.isHost && viewItem =~ /\\.terminal$/",
+          "group": "1_role@3"
         }
       ],
       "comments/commentThread/context": [

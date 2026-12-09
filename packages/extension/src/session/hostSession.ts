@@ -53,6 +53,8 @@ import { lowDataMode } from './networkMode.js';
 import { formatInviteLink } from './inviteLink.js';
 import { HostComments } from '../comments/commentService.js';
 import { HostLocks } from '../locks/lockService.js';
+import { HostTerminal } from '../terminal/terminalService.js';
+import { startShell, shellName } from '../terminal/shell.js';
 import { HistoryRecorder } from '../history/historyRecorder.js';
 import { HistorySharer } from '../history/historyShare.js';
 import { PortHost } from '../ports/portHost.js';
@@ -307,6 +309,7 @@ export class HostSession implements Session {
   private readonly invites: HostInvites;
   readonly comments: HostComments;
   readonly locks: HostLocks;
+  readonly terminal: HostTerminal;
   readonly onDidChangeRecording = new Emitter<boolean>();
   readonly onDidChangeShared = new Emitter<undefined>();
   readonly onDidChangeInvites = new Emitter<undefined>();
@@ -356,6 +359,18 @@ export class HostSession implements Session {
           `Reverted an edit by ${name} inside a line lock held by ${lock.name}.`,
         );
       },
+    });
+    this.terminal = new HostTerminal({
+      roomId: room.roomId,
+      roomDoc: room.roomDoc,
+      client: room.connection.client,
+      userId: environment.userId,
+      hostUserId: environment.userId,
+      displayName: environment.displayName,
+      shellName: shellName(),
+      readMasker: () =>
+        readMasker(room.scope.root, parts.files.protectedFilePaths(), () => undefined),
+      startShell: (handlers) => startShell(room.scope.root.fsPath, handlers),
     });
     this.invites = new HostInvites(
       {
@@ -1047,6 +1062,7 @@ export class HostSession implements Session {
     this.runner.dispose();
     this.comments.dispose();
     this.locks.dispose();
+    this.terminal.dispose();
     this.status.dispose();
     this.compactor.dispose();
     this.room.stored.dispose();

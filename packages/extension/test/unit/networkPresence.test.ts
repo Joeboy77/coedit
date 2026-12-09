@@ -16,6 +16,7 @@ const person: Person = {
   github: null,
   rttMs: null,
   canRun: false,
+  canType: false,
   followedByYou: false,
   followsYou: false,
 };
