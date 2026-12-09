@@ -15,6 +15,7 @@ export default defineConfig({
       project('server', 'packages/server', ['test/**/*.test.ts']),
       project('test-utils', 'packages/test-utils', ['test/**/*.test.ts']),
       project('extension', 'packages/extension', ['test/unit/**/*.test.ts']),
+      project('web', 'packages/web', ['test/**/*.test.ts']),
       project('scripts', 'scripts', ['**/*.test.ts']),
     ],
     coverage: {

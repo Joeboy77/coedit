@@ -119,6 +119,14 @@ export {
   type CommentThread,
 } from './comments/commentRoom.js';
 export {
+  COMMENT_TIMEOUT_MS,
+  GuestComments,
+  HostComments,
+  type CommentClient,
+  type CommentOptions,
+  type CommentService,
+} from './comments/commentService.js';
+export {
   decodeHistory,
   encodeHistoryRecord,
   MAX_HISTORY_LINE_LENGTH,
@@ -173,6 +181,7 @@ export {
   type PresenceState,
   type RelativePositionJson,
 } from './presence/presenceState.js';
+export { toAbsoluteIndex, toRelativePosition } from './presence/positions.js';
 export type { ConnectRelaySocket, RelaySocket, RelaySocketHandlers } from './relaySocket.js';
 export {
   ABNORMAL_CLOSURE,

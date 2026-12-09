@@ -56,6 +56,9 @@ async function main(): Promise<void> {
   });
   const response = await fetch(`http://127.0.0.1:${String(port)}/v1/health`);
   const body: unknown = await response.json();
+  const page = await fetch(`http://127.0.0.1:${String(port)}/w/smoke_room`);
+  const pageText = await page.text();
+  const script = await fetch(`http://127.0.0.1:${String(port)}/w/assets/app.js`);
   relay.kill('SIGTERM');
   const code = await exited;
   const stoppedAsExpected = gracefulExit ? code === 0 : relay.killed;
@@ -64,8 +67,20 @@ async function main(): Promise<void> {
       `Relay smoke test failed: status ${String(response.status)}, exit ${String(code)}.`,
     );
   }
+  if (
+    page.status !== 200 ||
+    !pageText.includes('/w/assets/app.js') ||
+    pageText.includes('__COEDIT_NONCE__') ||
+    script.status !== 200
+  ) {
+    throw new Error(
+      `Relay smoke test failed: the browser page answered ${String(page.status)} and its script ${String(script.status)}.`,
+    );
+  }
   const stop = gracefulExit ? 'stopped cleanly' : 'was stopped';
-  console.log(`Relay bundle answered health on port ${String(port)} and ${stop}.`);
+  console.log(
+    `Relay bundle answered health and served the browser page on port ${String(port)}, and ${stop}.`,
+  );
 }
 
 main().catch((error: unknown) => {

@@ -1,7 +1,17 @@
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { ConfigError, loadConfig } from './config.js';
 import { createLogger } from './logger.js';
 import { loadPolicy, PolicyError } from './policy.js';
 import { createRelayServer } from './relayServer.js';
+
+function defaultWebClientDir(): string {
+  const bundleDir = dirname(process.argv[1] ?? '.');
+  const bundled = join(bundleDir, 'web');
+  return existsSync(join(bundled, 'index.html'))
+    ? bundled
+    : join(bundleDir, '..', '..', 'web', 'dist');
+}
 
 async function main(): Promise<void> {
   const logger = createLogger((line) => process.stdout.write(`${line}\n`));
@@ -32,7 +42,8 @@ async function main(): Promise<void> {
   if (policy.sso !== undefined) {
     logger.info('sso_enabled', { issuer: policy.sso.issuer });
   }
-  const relay = await createRelayServer({ ...config, policy }, logger);
+  const webClientDir = config.webClientDir ?? defaultWebClientDir();
+  const relay = await createRelayServer({ ...config, policy, webClientDir }, logger);
   const server = relay.http;
   server.on('error', (error: NodeJS.ErrnoException) => {
     logger.error('server_failed', { code: error.code ?? 'unknown' });

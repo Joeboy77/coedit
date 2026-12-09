@@ -4,6 +4,7 @@ import type { ServerResponse } from 'node:http';
 export interface LandingPageOptions {
   readonly publicUrl: string;
   readonly extensionId: string;
+  readonly webClient?: boolean;
 }
 
 function escapeHtml(text: string): string {
@@ -32,6 +33,7 @@ p.note{font-size:.9rem;opacity:.75}
 <h1>Join a CoEdit session</h1>
 <p id="status">Opening VS Code…</p>
 <p><a class="button" id="open" href="#">Open in VS Code</a></p>
+${options.webClient === true ? '<p><a id="web" href="#">Join in this browser instead</a></p>' : ''}
 <p class="note">You need VS Code with the CoEdit extension installed. The session key stays in this page and is passed straight to VS Code. It is never sent to the server.</p>
 <script nonce="${nonce}">
 (function () {
@@ -48,6 +50,10 @@ p.note{font-size:.9rem;opacity:.75}
     return;
   }
   var target = 'vscode://' + config.extension + '/join?' + new URLSearchParams({ s: config.server, r: room, i: invite }).toString() + '#' + fragment;
+  var web = document.getElementById('web');
+  if (web) {
+    web.href = '/w/' + room + '?' + new URLSearchParams({ i: invite }).toString() + '#' + fragment;
+  }
   history.replaceState(null, '', location.pathname);
   link.href = target;
   location.href = target;

@@ -37,11 +37,15 @@ pnpm build
 PUBLIC_URL=https://relay.example.com node packages/server/dist/main.cjs
 ```
 
-Settings are environment variables: `PORT`, `PUBLIC_URL`, `MAX_PARTICIPANTS`, `MAX_MESSAGE_BYTES`, `MAX_ROOMS`, `HOST_GRACE_SECONDS`, `TRUST_PROXY`, `CLIENT_IP_HEADER`, `TRUSTED_PROXY_HOPS`, `SERVER_SECRET`, `EXTENSION_ID`, `DATABASE_URL`, `DB_PATH`, `ROOM_RETENTION_DAYS`, `KEEP_ALIVE_MAX_ROOM_MB`, `POLICY_FILE`, `SSO_CLIENT_SECRET` and `AUDIT_EXPORT_TOKEN`. `packages/server/.env.example` lists them with placeholder values.
+Settings are environment variables: `PORT`, `PUBLIC_URL`, `MAX_PARTICIPANTS`, `MAX_MESSAGE_BYTES`, `MAX_ROOMS`, `HOST_GRACE_SECONDS`, `TRUST_PROXY`, `CLIENT_IP_HEADER`, `TRUSTED_PROXY_HOPS`, `SERVER_SECRET`, `EXTENSION_ID`, `DATABASE_URL`, `DB_PATH`, `ROOM_RETENTION_DAYS`, `KEEP_ALIVE_MAX_ROOM_MB`, `POLICY_FILE`, `SSO_CLIENT_SECRET`, `AUDIT_EXPORT_TOKEN` and `WEB_CLIENT_DIR`. `packages/server/.env.example` lists them with placeholder values.
 
 To host on Render, create a Blueprint from this repository. `render.yaml` builds the relay's Docker image and checks `/v1/health`. In the dashboard, set `PUBLIC_URL` to the service's `https://….onrender.com` address, `SERVER_SECRET` to the output of `openssl rand -base64 32 | tr '+/' '-_' | tr -d '='`, and `DATABASE_URL` to your Postgres connection string. Behind a proxy, set `TRUST_PROXY=true` and either `CLIENT_IP_HEADER` to the header your platform sets with the client's address (`cf-connecting-ip` on Render and other Cloudflare-fronted hosts, `fly-client-ip` on Fly.io) or `TRUSTED_PROXY_HOPS` to the number of proxies that append to `X-Forwarded-For`. The relay never trusts the first `X-Forwarded-For` entry, which clients can forge. The blueprint uses Render's free plan. A free instance sleeps after 15 minutes without traffic and takes up to a minute to wake, and it restarts now and then, so open sessions reconnect and rooms that are not kept alive in Postgres end. Switch `plan` to `starter` for a relay that stays up.
 
 Keep-alive rooms store encrypted state. When `DATABASE_URL` is set to a `postgres://` or `postgresql://` URL, such as a Neon connection string, the relay uses Postgres. Otherwise it uses the SQLite file at `DB_PATH`, built into Node 22. Set `DATABASE_URL` in your platform's secret settings, never in a committed file. The relay only ever stores ciphertext.
+
+### Joining from a browser
+
+Guests without VS Code can open the invite link and choose **Join in this browser instead**. The relay serves a small static page at `/w/<room>` that runs the same encryption as the extension: the session key stays in the link fragment and in the page's memory and is never sent to the server. Browser guests ask to join like anyone else, then see the shared files, live cursors, people, follow mode and comments, and edit with syntax highlighting. Protected files never leave the host, and binary files, files over the size limit and viewer access are read-only, as in VS Code. Browser guests cannot run commands, use the shared terminal, forward ports or open files while the host is away. Set `WEB_CLIENT_DIR` to serve the page from somewhere other than the `web` folder next to the relay bundle.
 
 ### Team policy
 

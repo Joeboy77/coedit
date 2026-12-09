@@ -1,3 +1,4 @@
+import { WebClient } from './http/webClient.js';
 import { randomBytes } from 'node:crypto';
 import type { Server } from 'node:http';
 import { authAudience, initCrypto } from '@coedit/protocol';
@@ -49,6 +50,7 @@ export type RelayServerConfig = Pick<
       | 'keepAliveMaxRoomBytes'
       | 'ssoClientSecret'
       | 'auditExportToken'
+      | 'webClientDir'
     >
   > & { readonly policy?: RelayPolicy };
 
@@ -107,6 +109,10 @@ export async function createRelayServer(
     authAudience(config.publicUrl),
   );
   const hostGraceMs = timeouts.hostGraceMs ?? (config.hostGraceSeconds ?? 300) * 1_000;
+  const webClient =
+    config.webClientDir === undefined
+      ? null
+      : await WebClient.load(config.webClientDir, config.publicUrl);
   const store = await storeFor(config, timeouts);
   let keepAlive: KeepAlive | null = null;
   const directory = new RoomDirectory({
@@ -170,7 +176,12 @@ export async function createRelayServer(
         router.keepAliveChanged(roomId);
         return true;
       },
-      landing: { publicUrl: config.publicUrl, extensionId: config.extensionId },
+      landing: {
+        publicUrl: config.publicUrl,
+        extensionId: config.extensionId,
+        webClient: webClient !== null,
+      },
+      webClient,
       policy,
       audit,
       auditLog,

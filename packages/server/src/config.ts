@@ -35,6 +35,7 @@ const configSchema = z.object({
     .regex(/^[A-Za-z0-9_-]{43,}$/)
     .optional(),
   POLICY_FILE: z.string().min(1).max(1_024).optional(),
+  WEB_CLIENT_DIR: z.string().min(1).max(1_024).optional(),
   SSO_CLIENT_SECRET: z.string().min(1).max(1_024).optional(),
   AUDIT_EXPORT_TOKEN: z
     .string()
@@ -63,6 +64,7 @@ export interface ServerConfig {
   readonly policyFile?: string;
   readonly ssoClientSecret?: string;
   readonly auditExportToken?: string;
+  readonly webClientDir?: string;
 }
 
 export class ConfigError extends Error {
@@ -104,6 +106,7 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): S
       ? {}
       : { serverSecret: Buffer.from(values.SERVER_SECRET, 'base64url') }),
     ...(values.POLICY_FILE === undefined ? {} : { policyFile: values.POLICY_FILE }),
+    ...(values.WEB_CLIENT_DIR === undefined ? {} : { webClientDir: values.WEB_CLIENT_DIR }),
     ...(values.SSO_CLIENT_SECRET === undefined
       ? {}
       : { ssoClientSecret: values.SSO_CLIENT_SECRET }),

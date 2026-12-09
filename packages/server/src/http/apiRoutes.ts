@@ -12,6 +12,7 @@ import type { RoomDirectory } from '../rooms/roomDirectory.js';
 import { sendLandingPage, type LandingPageOptions } from './landingPage.js';
 import { HttpError, readJson, sendJson, type RequestContext, type Route } from './routing.js';
 import { sendNdjson, sendRedirect, sendSsoPage } from './ssoPages.js';
+import type { WebClient } from './webClient.js';
 
 export const MAX_INVITE_TTL_SECONDS = 30 * 24 * 60 * 60;
 
@@ -24,6 +25,7 @@ export interface ApiDependencies {
   readonly onRoomDeleted: (roomId: string) => void;
   readonly setKeepAlive: (roomId: string, keepAlive: boolean) => Promise<boolean>;
   readonly landing: LandingPageOptions;
+  readonly webClient: WebClient | null;
   readonly policy: RelayPolicy;
   readonly audit: AuditSink;
   readonly auditLog: AuditLog | null;
@@ -97,6 +99,13 @@ export function apiRoutes(dependencies: ApiDependencies): Route[] {
       throw new HttpError(404, 'sso_unavailable');
     }
     return dependencies.oidc;
+  };
+
+  const requireWebClient = (): WebClient => {
+    if (dependencies.webClient === null) {
+      throw new HttpError(404, 'web_client_unavailable');
+    }
+    return dependencies.webClient;
   };
 
   const requireHost = (context: RequestContext): string => {
@@ -363,6 +372,27 @@ export function apiRoutes(dependencies: ApiDependencies): Route[] {
           response,
           await log.entries(timeParam(query.get('since')), timeParam(query.get('until'))),
         );
+      },
+    },
+    {
+      method: 'GET',
+      path: '/w/:roomId',
+      handle: ({ response }) => {
+        requireWebClient().sendPage(response);
+      },
+    },
+    {
+      method: 'GET',
+      path: '/w/assets/app.js',
+      handle: ({ request, response }) => {
+        requireWebClient().sendAsset(request, response, 'app.js');
+      },
+    },
+    {
+      method: 'GET',
+      path: '/w/assets/app.css',
+      handle: ({ request, response }) => {
+        requireWebClient().sendAsset(request, response, 'app.css');
       },
     },
     {

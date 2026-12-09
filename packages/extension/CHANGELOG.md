@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Join from a browser.** Invite links now offer **Join in this browser instead**, so people without VS Code can edit with you from a web page with live cursors, follow mode and comments. The session key never leaves the link, and you still approve everyone.
 - **Team controls.** People who run their own relay can require GitHub or single sign-on, admit only certain GitHub organizations or email domains, set limits and keep an audit log of sign-ins and join decisions. CoEdit signs you in through your browser when a relay asks for single sign-on.
 - **Restrict who can join.** Hosts run **CoEdit: Restrict Who Can Join…** to admit only certain GitHub accounts or email domains. The relay turns everyone else away before the host is asked.
 - **Shared terminal.** Hosts run **CoEdit: Open Shared Terminal** to share a shell everyone can watch. Guests type into it only after the host allows them, which comes with a clear warning, and the host can take control back or close it at any time. Each line shows who typed it, secret values are masked, and people who join late see the recent output. Commands run line by line in one shell, so the working folder and variables carry over; full-screen programs are not supported.

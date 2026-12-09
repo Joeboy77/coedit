@@ -89,12 +89,12 @@
       },
       {
         "command": "coedit.shareFolder",
-        "title": "Share Folder…",
+        "title": "Share Folder\u2026",
         "category": "CoEdit"
       },
       {
         "command": "coedit.shareFiles",
-        "title": "Share Files and Folders…",
+        "title": "Share Files and Folders\u2026",
         "category": "CoEdit"
       },
       {
@@ -109,12 +109,12 @@
       },
       {
         "command": "coedit.openSharedFile",
-        "title": "Open Shared File…",
+        "title": "Open Shared File\u2026",
         "category": "CoEdit"
       },
       {
         "command": "coedit.join",
-        "title": "Join Session from Invite Link…",
+        "title": "Join Session from Invite Link\u2026",
         "category": "CoEdit"
       },
       {
@@ -131,13 +131,13 @@
       },
       {
         "command": "coedit.newInviteLink",
-        "title": "New Invite Link…",
+        "title": "New Invite Link\u2026",
         "category": "CoEdit",
         "icon": "$(add)"
       },
       {
         "command": "coedit.revokeInviteLink",
-        "title": "Revoke Invite Link…",
+        "title": "Revoke Invite Link\u2026",
         "category": "CoEdit",
         "icon": "$(trash)"
       },
@@ -153,12 +153,12 @@
       },
       {
         "command": "coedit.jumpToParticipant",
-        "title": "Jump to Participant…",
+        "title": "Jump to Participant\u2026",
         "category": "CoEdit"
       },
       {
         "command": "coedit.follow",
-        "title": "Follow Participant…",
+        "title": "Follow Participant\u2026",
         "category": "CoEdit",
         "icon": "$(eye)"
       },
@@ -196,12 +196,12 @@
       },
       {
         "command": "coedit.editProfile",
-        "title": "Edit Profile…",
+        "title": "Edit Profile\u2026",
         "category": "CoEdit"
       },
       {
         "command": "coedit.linkGitHub",
-        "title": "Link GitHub Account (Optional)…",
+        "title": "Link GitHub Account (Optional)\u2026",
         "category": "CoEdit"
       },
       {
@@ -216,7 +216,7 @@
       },
       {
         "command": "coedit.restrictJoining",
-        "title": "Restrict Who Can Join…",
+        "title": "Restrict Who Can Join\u2026",
         "category": "CoEdit"
       },
       {
@@ -231,12 +231,12 @@
       },
       {
         "command": "coedit.run",
-        "title": "Run Shared Command…",
+        "title": "Run Shared Command\u2026",
         "category": "CoEdit"
       },
       {
         "command": "coedit.stopRun",
-        "title": "Stop Shared Command…",
+        "title": "Stop Shared Command\u2026",
         "category": "CoEdit"
       },
       {
@@ -301,31 +301,31 @@
       },
       {
         "command": "coedit.deleteHistory",
-        "title": "Delete Session History…",
+        "title": "Delete Session History\u2026",
         "category": "CoEdit",
         "icon": "$(trash)"
       },
       {
         "command": "coedit.sharePort",
-        "title": "Share Port…",
+        "title": "Share Port\u2026",
         "category": "CoEdit",
         "icon": "$(plug)"
       },
       {
         "command": "coedit.stopSharingPort",
-        "title": "Stop Sharing Port…",
+        "title": "Stop Sharing Port\u2026",
         "category": "CoEdit",
         "icon": "$(debug-disconnect)"
       },
       {
         "command": "coedit.openSharedPort",
-        "title": "Open Shared Port…",
+        "title": "Open Shared Port\u2026",
         "category": "CoEdit",
         "icon": "$(globe)"
       },
       {
         "command": "coedit.closeSharedPort",
-        "title": "Close Shared Port…",
+        "title": "Close Shared Port\u2026",
         "category": "CoEdit",
         "icon": "$(close)"
       },
@@ -337,7 +337,7 @@
       },
       {
         "command": "coedit.reportProblem",
-        "title": "Report a Problem…",
+        "title": "Report a Problem\u2026",
         "category": "CoEdit",
         "icon": "$(report)"
       },
@@ -355,19 +355,19 @@
       },
       {
         "command": "coedit.postReview",
-        "title": "Post Comments as a Pull Request Review…",
+        "title": "Post Comments as a Pull Request Review\u2026",
         "category": "CoEdit",
         "icon": "$(github)"
       },
       {
         "command": "coedit.lockLines",
-        "title": "Lock Selected Lines…",
+        "title": "Lock Selected Lines\u2026",
         "category": "CoEdit",
         "icon": "$(lock)"
       },
       {
         "command": "coedit.releaseLock",
-        "title": "Release Line Lock…",
+        "title": "Release Line Lock\u2026",
         "category": "CoEdit",
         "icon": "$(unlock)"
       },
@@ -385,13 +385,13 @@
       },
       {
         "command": "coedit.allowTerminal",
-        "title": "Allow Typing in the Shared Terminal…",
+        "title": "Allow Typing in the Shared Terminal\u2026",
         "category": "CoEdit",
         "icon": "$(unlock)"
       },
       {
         "command": "coedit.disallowTerminal",
-        "title": "Stop Typing in the Shared Terminal…",
+        "title": "Stop Typing in the Shared Terminal\u2026",
         "category": "CoEdit",
         "icon": "$(lock)"
       },
@@ -868,7 +868,7 @@
             "The link works until you revoke it or the room ends."
           ],
           "default": "7d",
-          "markdownDescription": "How long new invite links work. Revoke a link at any time with **CoEdit: Revoke Invite Link…**. People already in the room stay when their link expires."
+          "markdownDescription": "How long new invite links work. Revoke a link at any time with **CoEdit: Revoke Invite Link\u2026**. People already in the room stay when their link expires."
         },
         "coedit.autoCoAuthors": {
           "type": "boolean",
@@ -913,7 +913,7 @@
         "coedit.perUserUndo": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "In shared files, undo and redo only your own changes, never someone else’s. Turn off to use VS Code’s normal undo, which can undo other people’s typing."
+          "markdownDescription": "In shared files, undo and redo only your own changes, never someone else\u2019s. Turn off to use VS Code\u2019s normal undo, which can undo other people\u2019s typing."
         },
         "coedit.offerProblemReports": {
           "type": "boolean",
@@ -1270,7 +1270,8 @@
     "@vscode/test-electron": "^3.1.0",
     "esbuild": "^0.28.2",
     "fast-check": "^4.11.0",
-    "typescript": "~6.0.3"
+    "typescript": "~6.0.3",
+    "@coedit/web": "workspace:^"
   },
   "dependencies": {
     "@coedit/core": "workspace:^",

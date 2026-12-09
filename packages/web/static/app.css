@@ -1,0 +1,362 @@
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --fg: #1f2328;
+  --muted: #59636e;
+  --panel: #f6f8fa;
+  --border: #d1d9e0;
+  --accent: #1c7edf;
+  --danger: #cf222e;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  font-size: 14px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1117;
+    --fg: #e6edf3;
+    --muted: #9198a1;
+    --panel: #151b23;
+    --border: #3d444d;
+    --accent: #4493f8;
+    --danger: #f85149;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+}
+
+h1 {
+  font-size: 1.6rem;
+}
+
+h2 {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin: 1rem 0 0.4rem;
+}
+
+.join {
+  max-width: 30rem;
+  margin: 12vh auto;
+  padding: 0 1.5rem;
+  line-height: 1.5;
+}
+
+.join label {
+  display: block;
+  margin: 1.2rem 0 0.8rem;
+  font-weight: 600;
+}
+
+.join input {
+  display: block;
+  width: 100%;
+  margin-top: 0.4rem;
+  padding: 0.55rem 0.7rem;
+  font: inherit;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+}
+
+.note {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.error {
+  color: var(--danger);
+  min-height: 1.2em;
+}
+
+.button {
+  font: inherit;
+  padding: 0.4rem 0.9rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+
+.link {
+  font: inherit;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  cursor: pointer;
+  padding: 0;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+
+header .status {
+  color: var(--muted);
+  margin-right: auto;
+}
+
+.body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.sidebar,
+.comments {
+  width: 17rem;
+  flex: none;
+  overflow: auto;
+  padding: 0 0.9rem 1rem;
+  background: var(--panel);
+}
+
+.sidebar {
+  border-right: 1px solid var(--border);
+}
+
+.comments {
+  border-left: 1px solid var(--border);
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.file-title {
+  padding: 0.45rem 1rem;
+  border-bottom: 1px solid var(--border);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85rem;
+  min-height: 2rem;
+}
+
+.notice {
+  padding: 2rem 1rem;
+  color: var(--muted);
+}
+
+.editor {
+  flex: 1;
+  min-height: 0;
+}
+
+.editor .cm-editor {
+  height: 100%;
+}
+
+.editor .cm-editor.cm-focused {
+  outline: none;
+}
+
+.editor .cm-content {
+  padding-top: 1rem;
+}
+
+.editor .cm-scroller {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.people,
+.tree {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.tree .tree {
+  padding-left: 0.9rem;
+}
+
+.people li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.25rem 0;
+}
+
+.people li.following .person {
+  font-weight: 700;
+}
+
+.people .where {
+  flex-basis: 100%;
+  padding-left: 1.1rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.badge {
+  font-size: 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0 0.4rem;
+  color: var(--muted);
+}
+
+.dot {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+}
+
+.tree-dir,
+.tree-file {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  padding: 0.15rem 0.3rem;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tree-file.current {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.tree-file.protected,
+.tree-file.binary {
+  color: var(--muted);
+}
+
+.new-comment textarea {
+  width: 100%;
+  min-height: 4rem;
+  font: inherit;
+  padding: 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+  margin-bottom: 0.4rem;
+}
+
+.thread {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.5rem;
+  margin: 0.6rem 0;
+  background: var(--bg);
+}
+
+.thread.resolved {
+  opacity: 0.6;
+}
+
+.comment p {
+  margin: 0.2rem 0 0.5rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.thread .reply {
+  width: 100%;
+  font: inherit;
+  padding: 0.3rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--fg);
+  margin-bottom: 0.4rem;
+}
+
+.cm-remote-caret {
+  position: relative;
+  border-left: 2px solid var(--coedit-color);
+  margin-left: -1px;
+  margin-right: -1px;
+}
+
+.cm-remote-label {
+  position: absolute;
+  bottom: 100%;
+  left: -2px;
+  padding: 0 0.3rem;
+  font-size: 0.7rem;
+  line-height: 1.3;
+  white-space: nowrap;
+  color: #fff;
+  background: var(--coedit-color);
+  border-radius: 3px 3px 3px 0;
+  pointer-events: none;
+}
+
+.cm-remote-selection {
+  background: color-mix(in srgb, var(--coedit-color) 25%, transparent);
+}
+
+.cm-locked-line {
+  background: color-mix(in srgb, var(--coedit-color) 12%, transparent);
+}
+
+.cm-lock-label {
+  margin-left: 1.5rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+  font-style: italic;
+}
+
+.cm-commented-line {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+@media (max-width: 900px) {
+  .comments {
+    display: none;
+  }
+
+  .sidebar {
+    width: 13rem;
+  }
+}
