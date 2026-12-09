@@ -50,6 +50,11 @@ export class FakeDocument implements BoundDocument {
     this.change([{ offset: 0, deleteLength: this.text.length, insertText: text }]);
   }
 
+  typeAgainst(edit: (text: string) => TextEdit): void {
+    this.deliverEchoes();
+    this.change([edit(this.text)]);
+  }
+
   type(offset: number, deleteLength: number, insert: string): void {
     this.typeMany([{ offset, deleteLength, insertText: insert }]);
   }

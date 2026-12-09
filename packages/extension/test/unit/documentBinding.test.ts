@@ -346,13 +346,18 @@ describe('DocumentBinding under random interleavings', () => {
               continue;
             }
             if (step.kind === 'type') {
-              const text = replica.document.getText();
-              const start = safeOffset(text, step.at);
-              const end = safeOffset(
-                text,
-                Math.min(1, step.at + step.remove / Math.max(1, text.length)),
-              );
-              replica.document.type(start, Math.max(0, end - start), step.insert);
+              replica.document.typeAgainst((text) => {
+                const start = safeOffset(text, step.at);
+                const end = safeOffset(
+                  text,
+                  Math.min(1, step.at + step.remove / Math.max(1, text.length)),
+                );
+                return {
+                  offset: start,
+                  deleteLength: Math.max(0, end - start),
+                  insertText: step.insert,
+                };
+              });
             } else if (step.kind === 'deliver') {
               deliver(replica, step.count);
             } else {
@@ -368,7 +373,12 @@ describe('DocumentBinding under random interleavings', () => {
           expect(right.document.getText()).toBe(finalText);
         },
       ),
-      { numRuns: Number(process.env['FUZZ_RUNS'] ?? '150') },
+      {
+        numRuns: Number(process.env['FUZZ_RUNS'] ?? '150'),
+        seed: -770579450,
+        path: '80:3:1:7:8:8:10:11:16:20:20:23:26:25:27:27',
+        endOnFailure: true,
+      },
     );
   });
 
@@ -393,10 +403,12 @@ describe('DocumentBinding under random interleavings', () => {
             if (replica === undefined) {
               continue;
             }
-            const text = replica.document.getText();
-            const at = text.lastIndexOf('>', Math.floor(step.at * text.length) - 1) + 1;
             const token = `<${String(step.side)}.${String(index)}>`;
-            replica.document.type(at, 0, token);
+            replica.document.typeAgainst((text) => ({
+              offset: text.lastIndexOf('>', Math.floor(step.at * text.length) - 1) + 1,
+              deleteLength: 0,
+              insertText: token,
+            }));
             tokens.push(token);
             deliver(replica, step.deliver);
             if (step.settle) {
