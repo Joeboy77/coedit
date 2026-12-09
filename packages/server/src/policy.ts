@@ -7,9 +7,10 @@ import {
   type RelayPolicyInfo,
 } from '@coedit/protocol';
 import { z } from 'zod';
+import { secureUrlSchema } from './auth/secureUrl.js';
 
 const ssoSchema = z.strictObject({
-  issuer: z.url({ protocol: /^https?$/ }),
+  issuer: secureUrlSchema,
   clientId: z.string().min(1).max(256),
   name: z.string().trim().min(1).max(80).default('single sign-on'),
   scopes: z

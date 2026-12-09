@@ -19,7 +19,7 @@
     "check:comments": "tsx scripts/checkComments.ts",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm check:comments && pnpm test:coverage && pnpm build && pnpm smoke:server",
     "smoke:server": "tsx scripts/smokeServer.ts",
-    "bench": "pnpm --filter @coedit/test-utils bench"
+    "bench": "pnpm --filter @coedit/test-utils bench && pnpm --filter @coedit/web bench"
   },
   "devDependencies": {
     "@eslint/js": "^10",

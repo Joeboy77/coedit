@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { domainOf, type SsoSettings } from '../policy.js';
+import { secureUrlSchema } from './secureUrl.js';
 import type { SsoIdentity } from './authService.js';
 
 export const SSO_FLOW_TTL_MS = 10 * 60_000;
@@ -10,8 +11,8 @@ export const OIDC_TIMEOUT_MS = 10_000;
 const discoverySchema = z
   .object({
     issuer: z.string(),
-    authorization_endpoint: z.url({ protocol: /^https?$/ }),
-    token_endpoint: z.url({ protocol: /^https?$/ }),
+    authorization_endpoint: secureUrlSchema,
+    token_endpoint: secureUrlSchema,
   })
   .loose();
 

@@ -1,3 +1,4 @@
+import { isSecureEndpoint } from '../src/auth/secureUrl.js';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -122,6 +123,23 @@ describe('the relay policy file', () => {
     await expect(loadPolicy(join(dir, 'sso.json'))).rejects.toThrow('needs an "sso" section');
     writeFileSync(join(dir, 'extra.json'), JSON.stringify({ signin: 'open' }));
     await expect(loadPolicy(join(dir, 'extra.json'))).rejects.toThrow('Invalid policy file');
+  });
+});
+
+describe('single sign-on addresses', () => {
+  it('accepts only https, or plain http on this computer', () => {
+    expect(isSecureEndpoint('https://id.example.com/token')).toBe(true);
+    expect(isSecureEndpoint('http://127.0.0.1:9000/token')).toBe(true);
+    expect(isSecureEndpoint('http://localhost/token')).toBe(true);
+    expect(isSecureEndpoint('http://id.example.com/token')).toBe(false);
+    expect(isSecureEndpoint('ftp://id.example.com')).toBe(false);
+    expect(isSecureEndpoint('not a url')).toBe(false);
+    expect(() =>
+      policySchema.parse({
+        signIn: 'sso',
+        sso: { issuer: 'http://id.example.com', clientId: 'c' },
+      }),
+    ).toThrow(/https/);
   });
 });
 

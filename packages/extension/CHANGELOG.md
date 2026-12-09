@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.0.0
 
 - **Join from a browser.** Invite links now offer **Join in this browser instead**, so people without VS Code can edit with you from a web page with live cursors, follow mode and comments. The session key never leaves the link, and you still approve everyone.
 - **Team controls.** People who run their own relay can require GitHub or single sign-on, admit only certain GitHub organizations or email domains, set limits and keep an audit log of sign-ins and join decisions. CoEdit signs you in through your browser when a relay asks for single sign-on.

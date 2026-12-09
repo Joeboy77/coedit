@@ -63,7 +63,7 @@ export default defineConfig(
     rules: restrictImports(['vscode'], 'Only the extension package may import vscode.'),
   },
   {
-    files: ['scripts/**', 'packages/test-utils/bench/**'],
+    files: ['scripts/**', 'packages/test-utils/bench/**', 'packages/web/bench/**'],
     rules: {
       'no-console': 'off',
     },
