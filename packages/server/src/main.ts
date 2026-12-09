@@ -1,5 +1,6 @@
 import { ConfigError, loadConfig } from './config.js';
 import { createLogger } from './logger.js';
+import { loadPolicy, PolicyError } from './policy.js';
 import { createRelayServer } from './relayServer.js';
 
 async function main(): Promise<void> {
@@ -17,7 +18,21 @@ async function main(): Promise<void> {
     throw error;
   }
 
-  const relay = await createRelayServer(config, logger);
+  let policy;
+  try {
+    policy = await loadPolicy(config.policyFile);
+  } catch (error) {
+    if (error instanceof PolicyError) {
+      logger.error('policy_invalid', { issues: error.message });
+      process.exitCode = 1;
+      return;
+    }
+    throw error;
+  }
+  if (policy.sso !== undefined) {
+    logger.info('sso_enabled', { issuer: policy.sso.issuer });
+  }
+  const relay = await createRelayServer({ ...config, policy }, logger);
   const server = relay.http;
   server.on('error', (error: NodeJS.ErrnoException) => {
     logger.error('server_failed', { code: error.code ?? 'unknown' });

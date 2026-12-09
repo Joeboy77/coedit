@@ -14,6 +14,8 @@ const joinFailures: Partial<Record<CloseReason, string>> = {
   rateLimited: 'Too many attempts to join. Wait a minute and try again.',
   helloTimeout: 'The CoEdit server did not answer in time. Try again.',
   duplicateUser: 'You are already in this session in another VS Code window.',
+  notAllowed:
+    'The host only lets certain people join this session. If you should be one of them, run "CoEdit: Link GitHub Account" and try again, or ask the host to add you.',
 };
 
 export type JoinNextStep = 'retry' | 'newLink' | 'none';
@@ -31,6 +33,7 @@ const nextSteps: Partial<Record<CloseReason, JoinNextStep>> = {
   removed: 'none',
   roomFull: 'retry',
   unsupportedProtocol: 'none',
+  notAllowed: 'none',
 };
 
 function reasonOf(code: number): CloseReason | null {

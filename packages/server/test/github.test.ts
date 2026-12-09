@@ -37,18 +37,46 @@ describe('githubVerifier', () => {
     const seen: (string | undefined)[] = [];
     const url = await fakeGitHub((request, response) => {
       seen.push(request.url, request.headers.authorization, request.headers['user-agent']);
-      json(response, 200, {
-        login: 'ada-l',
-        avatar_url: 'https://avatars.example.com/u/1',
-        id: 1,
-      });
+      if (request.url === '/user') {
+        json(response, 200, {
+          login: 'ada-l',
+          avatar_url: 'https://avatars.example.com/u/1',
+          id: 1,
+        });
+      } else {
+        json(response, 403, { message: 'Missing scope' });
+      }
     });
 
     await expect(githubVerifier(url)('token-1')).resolves.toEqual({
-      login: 'ada-l',
-      avatarUrl: 'https://avatars.example.com/u/1',
+      account: { login: 'ada-l', avatarUrl: 'https://avatars.example.com/u/1' },
+      emailDomains: [],
+      orgs: [],
     });
-    expect(seen).toEqual(['/user', 'Bearer token-1', 'coedit-relay']);
+    expect(seen.slice(0, 3)).toEqual(['/user', 'Bearer token-1', 'coedit-relay']);
+  });
+
+  it('reads verified email domains and organisations when the token allows', async () => {
+    const url = await fakeGitHub((request, response) => {
+      if (request.url === '/user') {
+        json(response, 200, { login: 'ada-l', avatar_url: 'https://avatars.example.com/u/1' });
+      } else if (request.url === '/user/emails') {
+        json(response, 200, [
+          { email: 'ada@Example.com', verified: true, primary: true },
+          { email: 'ada@other.example.org', verified: false },
+          { email: 'second@example.com', verified: true },
+          { email: 'broken', verified: true },
+        ]);
+      } else {
+        json(response, 200, [{ login: 'Acme' }, { login: 'tools-team' }]);
+      }
+    });
+
+    await expect(githubVerifier(url)('token-1')).resolves.toEqual({
+      account: { login: 'ada-l', avatarUrl: 'https://avatars.example.com/u/1' },
+      emailDomains: ['example.com'],
+      orgs: ['acme', 'tools-team'],
+    });
   });
 
   it.each([

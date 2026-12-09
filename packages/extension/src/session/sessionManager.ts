@@ -6,7 +6,7 @@ import type { SecretStore } from '../identity/deviceKeys.js';
 import type { Profile } from '../identity/profile.js';
 import type { RedactingLog } from '../log/redactingLog.js';
 import { relayUrl } from '../net/webSocketConnector.js';
-import type { RelaySessions } from '../net/relaySessions.js';
+import type { RelaySessions, SignInPurpose } from '../net/relaySessions.js';
 import type { PendingStore } from '../guest/offlineEdits.js';
 import type { HistoryStore } from '../history/historyStore.js';
 import type { KeptRoom, KeptRooms } from '../host/keptRooms.js';
@@ -44,7 +44,6 @@ export interface SessionManagerOptions {
   readonly fileSystem: CoEditFileSystemProvider;
   readonly relays: RelaySessions;
   readonly profile: () => Promise<Profile>;
-  readonly githubToken: () => Promise<string | undefined>;
   readonly secrets: SecretStore;
   readonly pendingStore: PendingStore;
   readonly leaveStore: LeaveStore;
@@ -86,14 +85,16 @@ export class SessionManager implements vscode.Disposable {
   }
 
   async host(request: ShareRequest, serverUrl: string): Promise<HostSession> {
-    return this.begin(async () => HostSession.start(request, await this.environment(serverUrl)));
+    return this.begin(async () =>
+      HostSession.start(request, await this.environment(serverUrl, 'host')),
+    );
   }
 
   async join(invite: Invite, callbacks: JoinCallbacks = {}): Promise<GuestSession> {
     const session = await this.begin(async () =>
       GuestSession.join(
         invite,
-        await this.environment(invite.serverUrl),
+        await this.environment(invite.serverUrl, 'join'),
         this.options.fileSystem,
         callbacks,
       ),
@@ -128,7 +129,7 @@ export class SessionManager implements vscode.Disposable {
     let resumed: HostSession | null = null;
     try {
       await this.begin(async () => {
-        resumed = await HostSession.resume(kept, await this.environment(kept.serverUrl));
+        resumed = await HostSession.resume(kept, await this.environment(kept.serverUrl, 'host'));
         if (resumed === null) {
           throw new ResumeCancelled();
         }
@@ -148,7 +149,7 @@ export class SessionManager implements vscode.Disposable {
   }
 
   async endKeptRoom(kept: KeptRoom): Promise<void> {
-    const environment = await this.environment(kept.serverUrl);
+    const environment = await this.environment(kept.serverUrl, 'host');
     await environment.api.deleteRoom(environment.token, kept.roomId).catch(() => undefined);
     await this.forgetKept(kept.roomId);
   }
@@ -190,25 +191,23 @@ export class SessionManager implements vscode.Disposable {
     }
   }
 
-  private async environment(serverUrl: string): Promise<SessionEnvironment> {
+  private async environment(
+    serverUrl: string,
+    purpose: SignInPurpose,
+  ): Promise<SessionEnvironment> {
     const url = relayUrl(serverUrl);
     if (url === null) {
       throw new Error(`The CoEdit server address "${serverUrl}" is not a valid http or https URL.`);
     }
     const profile = await this.options.profile();
-    const githubToken = await this.options.githubToken();
     const { api, session } = await this.options.relays.signIn(
       serverUrl,
       profile.displayName,
-      githubToken,
+      purpose,
     );
     this.options.log.protect(session.token);
     const refreshToken = async (): Promise<string> => {
-      const refreshed = await this.options.relays.signIn(
-        serverUrl,
-        profile.displayName,
-        githubToken,
-      );
+      const refreshed = await this.options.relays.signIn(serverUrl, profile.displayName, purpose);
       this.options.log.protect(refreshed.session.token);
       return refreshed.session.token;
     };

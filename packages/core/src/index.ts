@@ -205,9 +205,11 @@ export {
 export {
   decodeDeviceKeyPair,
   httpBaseUrl,
+  OPEN_RELAY_POLICY,
   RelayApi,
   RelayApiError,
   type CreatedRoom,
+  type RelayCredentials,
   type HttpFetch,
   type HttpRequest,
   type HttpResponse,

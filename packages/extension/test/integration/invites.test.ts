@@ -177,6 +177,31 @@ describe('invite links', () => {
     host.client.close();
   });
 
+  it('lets the host turn away everyone not on a list before they can ask to join', async () => {
+    const host = await share();
+    const invite = inviteOf(linkOf(host));
+    await host.setRestriction({ githubLogins: ['someone-else'], emailDomains: ['example.com'] });
+    assert.deepEqual(host.restriction, {
+      githubLogins: ['someone-else'],
+      emailDomains: ['example.com'],
+    });
+    const api = await coeditApi();
+    assert.match(
+      String(api.sidebar.session.current.find((row) => row.id === 'restriction')?.label),
+      /Only someone-else, @example.com can ask to join/,
+    );
+
+    await assert.rejects(
+      joinWith(invite, 'Bea'),
+      (error: unknown) =>
+        error instanceof RoomClientError && error.close?.code === CLOSE_CODES.notAllowed,
+    );
+
+    await host.setRestriction(null);
+    const bea = await joinWith(invite, 'Bea');
+    bea.client.close();
+  });
+
   it('shows the invite link as a QR code without exposing it as text', async () => {
     const host = await share();
     const link = linkOf(host);

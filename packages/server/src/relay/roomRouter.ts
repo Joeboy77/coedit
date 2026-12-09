@@ -13,6 +13,7 @@ import {
   MAX_STORE_UPDATES_PER_MESSAGE,
   NONCE_BYTES,
   PROTOCOL_VERSION,
+  restrictionAllows,
   SERVER_ID,
   type ClientControlType,
   type CloseReason,
@@ -23,7 +24,9 @@ import {
   type ServerControlType,
   toBase64Url,
 } from '@coedit/protocol';
+import type { AuditEvent, AuditSink } from '../audit.js';
 import type { Identity } from '../auth/authService.js';
+import type { VerifiedClaims } from '../policy.js';
 import type { Logger } from '../logger.js';
 import type { RateLimiter } from '../rateLimiter.js';
 import type { RoomDirectory } from '../rooms/roomDirectory.js';
@@ -54,6 +57,7 @@ export interface RouterLimits {
 }
 
 export interface RouterDependencies {
+  readonly audit?: AuditSink;
   readonly identify: (token: string) => Identity | null;
   readonly directory: RoomDirectory;
   readonly joinLimiter: RateLimiter;
@@ -84,6 +88,7 @@ interface PendingGuest {
   readonly userId: string;
   readonly peer: Peer;
   readonly profile: Profile;
+  readonly claims: VerifiedClaims;
   readonly cancelTimeout: () => void;
   readonly admitted: (member: Member) => void;
 }
@@ -253,6 +258,23 @@ export class RoomRouter {
     if (!directory.isValidInvite(roomId, credential.inviteToken)) {
       return closeWith(peer, 'unauthorized');
     }
+    const restriction = directory.restrictionOf(roomId);
+    if (
+      restriction !== null &&
+      !restrictionAllows(restriction, {
+        githubLogin: identity.claims.github,
+        emailDomains: identity.claims.emailDomains,
+      })
+    ) {
+      this.audit({
+        event: 'join_refused',
+        roomId,
+        userId,
+        claims: identity.claims,
+        reason: 'room_restriction',
+      });
+      return closeWith(peer, 'notAllowed');
+    }
     if (!this.dependencies.joinLimiter.takeAll([`user:${userId}`, `ip:${info.address}`])) {
       return closeWith(peer, 'rateLimited');
     }
@@ -269,6 +291,7 @@ export class RoomRouter {
       userId,
       peer,
       profile: identity.profile,
+      claims: identity.claims,
       cancelTimeout: this.schedule(() => {
         if (room.pending.get(userId) === guest) {
           closeWith(peer, 'approvalTimeout');
@@ -285,7 +308,12 @@ export class RoomRouter {
       profile: identity.profile,
     });
     this.logger.info('join_requested', { roomId, pending: room.pending.size });
+    this.audit({ event: 'join_requested', roomId, userId, claims: identity.claims });
     return { kind: 'pending', roomId, guest };
+  }
+
+  private audit(event: AuditEvent): void {
+    this.dependencies.audit?.record(event);
   }
 
   private admit(
@@ -416,8 +444,21 @@ export class RoomRouter {
         if (!body.accept) {
           closeWith(guest.peer, 'declined');
           this.logger.info('join_declined', { roomId });
+          this.audit({
+            event: 'join_declined',
+            roomId,
+            userId: guest.userId,
+            claims: guest.claims,
+          });
           return;
         }
+        this.audit({
+          event: 'join_approved',
+          roomId,
+          userId: guest.userId,
+          claims: guest.claims,
+          reason: body.role,
+        });
         this.dependencies.directory.admit(roomId, guest.userId, body.role);
         guest.admitted(
           this.admit(roomId, room, guest.userId, body.role, guest.peer, guest.profile),
@@ -457,6 +498,7 @@ export class RoomRouter {
           closeWith(target.peer, 'removed');
         }
         this.logger.info('participant_removed', { roomId });
+        this.audit({ event: 'participant_removed', roomId, userId: body.userId });
         return;
       }
       case 'hello':

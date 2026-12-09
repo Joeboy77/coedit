@@ -2,9 +2,16 @@ import {
   authAudience,
   fromBase64Url,
   idSchema,
+  relayPolicyInfoSchema,
   signChallenge,
+  ssoFlowSchema,
+  ssoFlowStatusSchema,
   toBase64Url,
   type DeviceKeyPair,
+  type RelayPolicyInfo,
+  type RoomRestriction,
+  type SsoFlow,
+  type SsoFlowStatus,
 } from '@coedit/protocol';
 import { z } from 'zod';
 
@@ -39,6 +46,19 @@ const roomSchema = z.object({
   invite: inviteSchema,
 });
 const errorSchema = z.object({ error: z.string() });
+const restrictionResultSchema = z.object({});
+
+export const OPEN_RELAY_POLICY: RelayPolicyInfo = {
+  signIn: 'open',
+  createRooms: 'anyone',
+  sso: null,
+  githubScopes: [],
+};
+
+export interface RelayCredentials {
+  readonly githubToken?: string | undefined;
+  readonly ssoToken?: string | undefined;
+}
 
 export type RelaySession = z.infer<typeof sessionSchema>;
 export type RelayInvite = z.infer<typeof inviteSchema>;
@@ -67,8 +87,9 @@ export class RelayApi {
   async authenticate(
     keys: DeviceKeyPair,
     name: string,
-    githubToken?: string,
+    credentials: RelayCredentials = {},
   ): Promise<RelaySession> {
+    const { githubToken, ssoToken } = credentials;
     const { challenge } = await this.call('POST', '/v1/auth/challenge', challengeSchema, null);
     return this.call('POST', '/v1/auth', sessionSchema, null, {
       publicKey: toBase64Url(keys.publicKey),
@@ -78,6 +99,43 @@ export class RelayApi {
       ),
       name,
       ...(githubToken === undefined ? {} : { githubToken }),
+      ...(ssoToken === undefined ? {} : { ssoToken }),
+    });
+  }
+
+  async policy(): Promise<RelayPolicyInfo> {
+    try {
+      return await this.call('GET', '/v1/policy', relayPolicyInfoSchema, null);
+    } catch (error) {
+      if (error instanceof RelayApiError && error.status === 404) {
+        return OPEN_RELAY_POLICY;
+      }
+      throw error;
+    }
+  }
+
+  beginSso(publicKey: Uint8Array): Promise<SsoFlow> {
+    return this.call('POST', '/v1/sso/begin', ssoFlowSchema, null, {
+      publicKey: toBase64Url(publicKey),
+    });
+  }
+
+  ssoStatus(flowId: string): Promise<SsoFlowStatus> {
+    return this.call(
+      'GET',
+      `/v1/sso/flows/${encodeURIComponent(flowId)}`,
+      ssoFlowStatusSchema,
+      null,
+    );
+  }
+
+  async setRestriction(
+    token: string,
+    roomId: string,
+    restriction: RoomRestriction | null,
+  ): Promise<void> {
+    await this.call('PATCH', `/v1/rooms/${roomId}`, restrictionResultSchema, token, {
+      restriction,
     });
   }
 

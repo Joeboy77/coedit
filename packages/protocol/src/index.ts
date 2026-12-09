@@ -80,3 +80,21 @@ export {
 } from './secureEnvelope.js';
 export { canEdit, guestRoleSchema, roleSchema, type GuestRole, type Role } from './roles.js';
 export { PROTOCOL_VERSION } from './version.js';
+export {
+  CREATE_ROOM_MODES,
+  emailDomainSchema,
+  githubLoginSchema,
+  MAX_RESTRICTION_ENTRIES,
+  relayPolicyInfoSchema,
+  restrictionAllows,
+  roomRestrictionSchema,
+  SIGN_IN_MODES,
+  ssoFlowSchema,
+  ssoFlowStatusSchema,
+  type CreateRoomMode,
+  type RelayPolicyInfo,
+  type RoomRestriction,
+  type SignInMode,
+  type SsoFlow,
+  type SsoFlowStatus,
+} from './relayPolicy.js';

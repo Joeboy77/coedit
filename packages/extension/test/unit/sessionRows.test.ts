@@ -21,6 +21,7 @@ describe('sessionRows', () => {
       'status',
       'invite',
       'keepAlive',
+      'restriction',
       'recording',
       'ports',
       'history',
@@ -33,8 +34,12 @@ describe('sessionRows', () => {
       command: 'coedit.copyInviteLink',
     });
     expect(rows[2]?.label).toBe('Room ends when you leave');
-    expect(rows[3]?.label).toBe('Recording session history');
-    expect(rows[4]?.children?.map((row) => row.label)).toEqual([
+    expect(rows[3]).toMatchObject({
+      label: 'Anyone with the link can ask to join',
+      command: 'coedit.restrictJoining',
+    });
+    expect(rows[4]?.label).toBe('Recording session history');
+    expect(rows[5]?.children?.map((row) => row.label)).toEqual([
       'web (port 3000)',
       'Share a port…',
     ]);
@@ -45,6 +50,7 @@ describe('sessionRows', () => {
       ...host,
       invite: null,
       keepAlive: true,
+      restriction: { githubLogins: ['ada'], emailDomains: ['example.com'] },
       recording: false,
       people: 1,
       ports: [],
@@ -55,8 +61,9 @@ describe('sessionRows', () => {
       command: 'coedit.newInviteLink',
     });
     expect(rows[2]?.label).toBe('Room stays open when you leave');
-    expect(rows[3]?.label).toBe('Not recording history');
-    expect(rows[4]?.description).toBe('none');
+    expect(rows[3]?.label).toBe('Only ada, @example.com can ask to join');
+    expect(rows[4]?.label).toBe('Not recording history');
+    expect(rows[5]?.description).toBe('none');
   });
 
   it('shows a guest their role, the recording and the ports they can open', () => {

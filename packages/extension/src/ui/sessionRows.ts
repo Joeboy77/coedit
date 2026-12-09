@@ -1,5 +1,7 @@
 import type { LinkState } from '../session/connectionStatus.js';
+import type { RoomRestriction } from '@coedit/protocol';
 import { timeLeft } from './inviteText.js';
+import { restrictionSummary } from './restrictionText.js';
 
 export interface SessionRow {
   readonly id: string;
@@ -27,6 +29,7 @@ export interface SessionSnapshot {
   readonly guestRole?: 'editor' | 'viewer';
   readonly invite?: { readonly expiresAt: number | null } | null;
   readonly keepAlive?: boolean;
+  readonly restriction?: RoomRestriction | null;
   readonly recording: boolean;
   readonly ports: readonly PortSnapshot[];
   readonly now: number;
@@ -82,6 +85,13 @@ export function sessionRows(snapshot: SessionSnapshot): SessionRow[] {
         description: 'click to change',
         icon: snapshot.keepAlive === true ? 'pinned' : 'pin',
         command: 'coedit.toggleKeepAlive',
+      },
+      {
+        id: 'restriction',
+        label: restrictionSummary(snapshot.restriction ?? null),
+        description: 'click to change',
+        icon: (snapshot.restriction ?? null) === null ? 'unlock' : 'shield',
+        command: 'coedit.restrictJoining',
       },
       {
         id: 'recording',

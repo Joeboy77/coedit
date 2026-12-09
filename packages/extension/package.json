@@ -215,6 +215,11 @@
         "category": "CoEdit"
       },
       {
+        "command": "coedit.restrictJoining",
+        "title": "Restrict Who Can Join…",
+        "category": "CoEdit"
+      },
+      {
         "command": "coedit.resumeKeptRoom",
         "title": "Resume a Kept Room",
         "category": "CoEdit"
@@ -491,6 +496,10 @@
         },
         {
           "command": "coedit.toggleKeepAlive",
+          "when": "coedit.isHost"
+        },
+        {
+          "command": "coedit.restrictJoining",
           "when": "coedit.isHost"
         },
         {

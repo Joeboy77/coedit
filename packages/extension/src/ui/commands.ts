@@ -30,6 +30,7 @@ import {
 } from './inviteFlow.js';
 import { configuredServerUrl, joinWithInvite, promptForInvite } from './joinFlow.js';
 import { endHostSession, pickKeptRoom, toggleKeepAlive } from './keptRoomFlow.js';
+import { restrictJoining } from './restrictFlow.js';
 import { allowRun, disallowRun, runSharedCommand, stopSharedCommand } from './runFlow.js';
 
 function messageOf(error: unknown): string {
@@ -362,6 +363,10 @@ export function registerCommands(
     vscode.commands.registerCommand(
       COMMAND_IDS.toggleKeepAlive,
       guarded(() => toggleKeepAlive(sessions)),
+    ),
+    vscode.commands.registerCommand(
+      COMMAND_IDS.restrictJoining,
+      guarded(() => restrictJoining(sessions)),
     ),
     vscode.commands.registerCommand(
       COMMAND_IDS.resumeKeptRoom,

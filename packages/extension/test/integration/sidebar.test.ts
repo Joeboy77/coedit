@@ -74,6 +74,7 @@ describe('sidebar', () => {
       'status',
       'invite',
       'keepAlive',
+      'restriction',
       'recording',
       'ports',
       'history',

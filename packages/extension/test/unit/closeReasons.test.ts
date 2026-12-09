@@ -16,6 +16,7 @@ describe('close reasons', () => {
     [1006, /Could not connect to the CoEdit server \(code 1006\)/],
     [CLOSE_CODES.helloTimeout, /did not answer in time/],
     [CLOSE_CODES.duplicateUser, /another VS Code window/],
+    [CLOSE_CODES.notAllowed, /only lets certain people join/],
   ])('explain code %i', (code, message) => {
     expect(joinFailureMessage(code)).toMatch(message);
   });
@@ -32,6 +33,7 @@ describe('close reasons', () => {
     [CLOSE_CODES.hostOffline, 'retry'],
     [CLOSE_CODES.declined, 'none'],
     [CLOSE_CODES.duplicateUser, 'none'],
+    [CLOSE_CODES.notAllowed, 'none'],
     [1006, 'retry'],
   ])('suggest a next step for code %i', (code, step) => {
     expect(joinNextStep(code)).toBe(step);

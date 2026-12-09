@@ -6,6 +6,7 @@ export const CLOSE_CODES = {
   roomNotFound: 4404,
   removed: 4405,
   approvalTimeout: 4406,
+  notAllowed: 4407,
   helloTimeout: 4408,
   duplicateUser: 4409,
   hostOffline: 4410,

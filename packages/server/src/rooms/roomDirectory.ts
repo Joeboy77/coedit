@@ -1,5 +1,12 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { guestRoleSchema, idSchema, type GuestRole, type Role } from '@coedit/protocol';
+import {
+  guestRoleSchema,
+  idSchema,
+  roomRestrictionSchema,
+  type GuestRole,
+  type Role,
+  type RoomRestriction,
+} from '@coedit/protocol';
 import { z } from 'zod';
 
 export const DEFAULT_INVITE_TTL_MS = 7 * 24 * 60 * 60_000;
@@ -34,6 +41,7 @@ interface RoomRecord {
   idleSince: number;
   hostAwaySince: number | null;
   keepAlive: boolean;
+  restriction: RoomRestriction | null;
 }
 
 export interface SavedRoom {
@@ -57,6 +65,7 @@ const savedStateSchema = z.strictObject({
     .max(MAX_INVITES_PER_ROOM),
   members: z.record(idSchema, guestRoleSchema),
   banned: z.array(idSchema),
+  restriction: roomRestrictionSchema.nullable().optional(),
 });
 
 export type HostCheck = 'ok' | 'not_found' | 'forbidden';
@@ -114,6 +123,7 @@ export class RoomDirectory {
       idleSince: this.now(),
       hostAwaySince: null,
       keepAlive: false,
+      restriction: null,
     };
     this.rooms.set(roomId, record);
     return { roomId, hostToken, invite: this.addInvite(record, DEFAULT_INVITE_TTL_MS) };
@@ -278,6 +288,20 @@ export class RoomDirectory {
     return true;
   }
 
+  restrictionOf(roomId: string): RoomRestriction | null {
+    return this.rooms.get(roomId)?.restriction ?? null;
+  }
+
+  setRestriction(roomId: string, restriction: RoomRestriction | null): boolean {
+    const record = this.rooms.get(roomId);
+    if (record === undefined) {
+      return false;
+    }
+    record.restriction = restriction;
+    this.changed(record);
+    return true;
+  }
+
   save(roomId: string): SavedRoom | null {
     const record = this.rooms.get(roomId);
     if (record === undefined) {
@@ -292,6 +316,7 @@ export class RoomDirectory {
       })),
       members: Object.fromEntries(record.members),
       banned: [...record.banned],
+      restriction: record.restriction,
     };
     return { roomId, hostUserId: record.hostUserId, state: JSON.stringify(state) };
   }
@@ -331,6 +356,7 @@ export class RoomDirectory {
       idleSince: this.now(),
       hostAwaySince: this.now(),
       keepAlive: true,
+      restriction: state.restriction ?? null,
     });
     return true;
   }

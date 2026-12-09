@@ -11,6 +11,8 @@ import { COEDIT_SCHEME, CoEditFileSystemProvider } from './fs/coeditFileSystemPr
 import { loadDeviceKeys } from './identity/deviceKeys.js';
 import { GitHubLink } from './identity/githubLink.js';
 import { ProfileStore } from './identity/profile.js';
+import { vscodeSsoPrompt } from './identity/ssoPrompt.js';
+import { SsoSignIn } from './identity/ssoSignIn.js';
 import { ProblemReporter } from './log/problemReporter.js';
 import { ReviewBaseProvider, reviewHostChanges } from './review/reviewFlow.js';
 import { postPullReview, type PullReviewDependencies } from './review/pullReviewFlow.js';
@@ -89,6 +91,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
   const bindings = new DocumentBindings(log);
   const profiles = new ProfileStore(context.globalState);
   const github = new GitHubLink(context.globalState);
+  const sso = new SsoSignIn(context.secrets, vscodeSsoPrompt);
   const credit = new GitCredit({
     store: fileLedgerStore(context.globalStorageUri),
     fetch: nodeFetch,
@@ -103,9 +106,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     connect: connectWebSocket,
     bindings,
     fileSystem,
-    relays: new RelaySessions(() => loadDeviceKeys(context.secrets), nodeFetch),
+    relays: new RelaySessions(() => loadDeviceKeys(context.secrets), nodeFetch, Date.now, {
+      github: (scopes, required) => github.token(scopes, required),
+      sso: (request) => sso.token(request),
+      forgetSso: (serverUrl) => sso.forget(serverUrl),
+    }),
     profile: () => profiles.ensure(),
-    githubToken: () => github.token(),
     secrets: context.secrets,
     pendingStore: filePendingStore(context.globalStorageUri),
     leaveStore: fileLeaveStore(context.globalStorageUri),

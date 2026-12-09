@@ -26,6 +26,7 @@ export function snapshotOf(session: Session, now: number): SessionSnapshot {
       role: 'host',
       invite: current === undefined ? null : { expiresAt: current.expiresAt },
       keepAlive: session.keepAlive,
+      restriction: session.restriction,
       ports: session.ports.shared(),
     };
   }
@@ -119,6 +120,7 @@ export class SessionView implements vscode.TreeDataProvider<SessionRow>, vscode.
       if (session instanceof HostSession) {
         stops.push(
           session.onKeepAliveChanged.on(refresh),
+          session.onRestrictionChanged.on(refresh),
           session.onDidChangeInvites.on(refresh),
           session.ports.onDidChange.on(refresh),
         );

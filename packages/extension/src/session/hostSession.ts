@@ -21,6 +21,7 @@ import {
   PROTOCOL_VERSION,
   type GuestRole,
   type Role,
+  type RoomRestriction,
 } from '@coedit/protocol';
 import * as vscode from 'vscode';
 import * as Y from 'yjs';
@@ -297,6 +298,7 @@ export class HostSession implements Session {
   readonly role = 'host';
   readonly onEnded = new Emitter<SessionEnd>();
   readonly onKeepAliveChanged = new Emitter<boolean>();
+  readonly onRestrictionChanged = new Emitter<RoomRestriction | null>();
   readonly status = new ConnectionStatus();
   readonly files: HostFiles;
   readonly texts: SharedTexts;
@@ -320,6 +322,7 @@ export class HostSession implements Session {
   private readonly changesSharer: ChangesSharer;
   readonly ports: PortHost;
   private keepAliveOn = false;
+  private restrictionValue: RoomRestriction | null = null;
   private checkpointTimer: ReturnType<typeof setTimeout> | null = null;
   private keepAliveWork: Promise<void> = Promise.resolve();
   private settling: Promise<void> = Promise.resolve();
@@ -923,6 +926,26 @@ export class HostSession implements Session {
     return this.keepAliveOn;
   }
 
+  get restriction(): RoomRestriction | null {
+    return this.restrictionValue;
+  }
+
+  async setRestriction(restriction: RoomRestriction | null): Promise<void> {
+    if (this.ended) {
+      return;
+    }
+    const { environment } = this;
+    await environment.api.setRestriction(
+      await environment.refreshToken(),
+      this.roomId,
+      restriction,
+    );
+    if (this.isActive()) {
+      this.restrictionValue = restriction;
+      this.onRestrictionChanged.emit(restriction);
+    }
+  }
+
   get settled(): Promise<void> {
     return this.settling;
   }
@@ -1112,5 +1135,6 @@ export class HostSession implements Session {
     this.onEnded.emit(end);
     this.onEnded.clear();
     this.onKeepAliveChanged.clear();
+    this.onRestrictionChanged.clear();
   }
 }

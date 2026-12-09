@@ -1,13 +1,16 @@
 import { randomBytes } from 'node:crypto';
 import type { Server } from 'node:http';
 import { authAudience, initCrypto } from '@coedit/protocol';
+import { AuditLog, NO_AUDIT, type AuditSink } from './audit.js';
 import { AuthService } from './auth/authService.js';
 import { githubVerifier, type VerifyGitHub } from './auth/github.js';
+import { OidcClient, type OidcFetch } from './auth/oidc.js';
 import { TokenSigner } from './auth/signedToken.js';
 import type { ServerConfig } from './config.js';
 import { apiRoutes } from './http/apiRoutes.js';
 import { createHttpServer } from './httpServer.js';
 import type { Logger } from './logger.js';
+import { OPEN_POLICY, type RelayPolicy } from './policy.js';
 import { RateLimiter, type RateLimit } from './rateLimiter.js';
 import { RoomRouter } from './relay/roomRouter.js';
 import { attachRelay } from './relay/webSocketRelay.js';
@@ -44,8 +47,10 @@ export type RelayServerConfig = Pick<
       | 'databaseUrl'
       | 'roomRetentionDays'
       | 'keepAliveMaxRoomBytes'
+      | 'ssoClientSecret'
+      | 'auditExportToken'
     >
-  >;
+  > & { readonly policy?: RelayPolicy };
 
 export interface RelayTimeouts {
   readonly helloTimeoutMs?: number;
@@ -54,6 +59,7 @@ export interface RelayTimeouts {
   readonly heartbeatMs?: number;
   readonly verifyGitHub?: VerifyGitHub;
   readonly store?: KeepAliveStore;
+  readonly oidcFetch?: OidcFetch;
 }
 
 async function storeFor(
@@ -78,6 +84,7 @@ export interface RelayServer {
   readonly auth: AuthService;
   readonly directory: RoomDirectory;
   readonly keepAlive: KeepAlive | null;
+  readonly audit: AuditLog | null;
   close(): Promise<void>;
 }
 
@@ -87,6 +94,14 @@ export async function createRelayServer(
   timeouts: RelayTimeouts = {},
 ): Promise<RelayServer> {
   await initCrypto();
+  const policy = config.policy ?? OPEN_POLICY;
+  const auditLog =
+    policy.audit === undefined
+      ? null
+      : new AuditLog(policy.audit.path, policy.audit.retentionDays, () => {
+          logger.error('audit_write_failed');
+        });
+  const audit: AuditSink = auditLog ?? NO_AUDIT;
   const auth = new AuthService(
     new TokenSigner(config.serverSecret ?? randomBytes(32)),
     authAudience(config.publicUrl),
@@ -107,14 +122,14 @@ export async function createRelayServer(
       directory,
       logger,
       maxRoomBytes: config.keepAliveMaxRoomBytes ?? DEFAULT_KEEP_ALIVE_MAX_ROOM_BYTES,
-      retentionMs: (config.roomRetentionDays ?? 30) * DAY_MS,
+      retentionMs: (policy.retentionDays ?? config.roomRetentionDays ?? 30) * DAY_MS,
     });
     const restored = await keepAlive.restore();
     logger.info('keep_alive_ready', { store: store.kind, restored });
   }
   const router = new RoomRouter(
     {
-      maxParticipants: config.maxParticipants,
+      maxParticipants: policy.maxParticipants ?? config.maxParticipants,
       hostGraceMs,
       maxMessageBytes: config.maxMessageBytes,
       ...(timeouts.approvalTimeoutMs === undefined
@@ -123,6 +138,7 @@ export async function createRelayServer(
     },
     logger,
     {
+      audit,
       identify: (token) => auth.identify(token),
       directory,
       joinLimiter: new RateLimiter(RATE_LIMITS.joins),
@@ -155,6 +171,19 @@ export async function createRelayServer(
         return true;
       },
       landing: { publicUrl: config.publicUrl, extensionId: config.extensionId },
+      policy,
+      audit,
+      auditLog,
+      auditExportToken: config.auditExportToken ?? null,
+      oidc:
+        policy.sso === undefined
+          ? null
+          : new OidcClient(
+              policy.sso,
+              config.ssoClientSecret,
+              config.publicUrl,
+              ...(timeouts.oidcFetch === undefined ? [] : [timeouts.oidcFetch]),
+            ),
     }),
     addressPolicy,
     (error) => {
@@ -171,6 +200,9 @@ export async function createRelayServer(
   });
   const sweeper = setInterval(() => {
     const removed = directory.sweep();
+    for (const roomId of removed) {
+      audit.record({ event: 'room_expired', roomId });
+    }
     if (removed.length > 0) {
       logger.info('rooms_expired', { count: removed.length });
     }
@@ -184,6 +216,7 @@ export async function createRelayServer(
     for (const roomId of removed) {
       router.endRoom(roomId);
       directory.delete(roomId);
+      audit.record({ event: 'room_expired', roomId });
     }
     if (removed.length > 0) {
       logger.info('keep_alive_rooms_expired', { count: removed.length });
@@ -193,6 +226,7 @@ export async function createRelayServer(
     expireStored().catch(() => {
       logger.error('keep_alive_expiry_failed');
     });
+    void auditLog?.prune();
   }, RETENTION_INTERVAL_MS);
   retention.unref();
   let closing: Promise<void> | null = null;
@@ -210,6 +244,7 @@ export async function createRelayServer(
       });
     });
     await keepAlive?.close();
+    await auditLog?.flush();
   };
   return {
     http,
@@ -217,6 +252,7 @@ export async function createRelayServer(
     auth,
     directory,
     keepAlive,
+    audit: auditLog,
     close: () => {
       closing ??= shutDown();
       return closing;

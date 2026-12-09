@@ -34,6 +34,12 @@ const configSchema = z.object({
     .string()
     .regex(/^[A-Za-z0-9_-]{43,}$/)
     .optional(),
+  POLICY_FILE: z.string().min(1).max(1_024).optional(),
+  SSO_CLIENT_SECRET: z.string().min(1).max(1_024).optional(),
+  AUDIT_EXPORT_TOKEN: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{32,256}$/)
+    .optional(),
 });
 
 export interface ServerConfig {
@@ -54,6 +60,9 @@ export interface ServerConfig {
   readonly proxyHops: number;
   readonly extensionId: string;
   readonly serverSecret?: Uint8Array;
+  readonly policyFile?: string;
+  readonly ssoClientSecret?: string;
+  readonly auditExportToken?: string;
 }
 
 export class ConfigError extends Error {
@@ -94,5 +103,12 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): S
     ...(values.SERVER_SECRET === undefined
       ? {}
       : { serverSecret: Buffer.from(values.SERVER_SECRET, 'base64url') }),
+    ...(values.POLICY_FILE === undefined ? {} : { policyFile: values.POLICY_FILE }),
+    ...(values.SSO_CLIENT_SECRET === undefined
+      ? {}
+      : { ssoClientSecret: values.SSO_CLIENT_SECRET }),
+    ...(values.AUDIT_EXPORT_TOKEN === undefined
+      ? {}
+      : { auditExportToken: values.AUDIT_EXPORT_TOKEN }),
   };
 }

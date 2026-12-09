@@ -91,6 +91,7 @@ describe('device authentication', () => {
     expect(relay.relay.auth.identify(body.token)).toEqual({
       userId: body.userId,
       profile: { name: 'Ada', github: null },
+      claims: { github: null, orgs: [], emailDomains: [], sso: null },
     });
   });
 
@@ -187,7 +188,12 @@ describe('GitHub linking', () => {
   it('adds the verified GitHub account to the session profile', async () => {
     const relay = await startRelay(
       {},
-      { verifyGitHub: (token) => Promise.resolve(token === 'good' ? account : null) },
+      {
+        verifyGitHub: (token) =>
+          Promise.resolve(
+            token === 'good' ? { account, emailDomains: ['example.com'], orgs: ['acme'] } : null,
+          ),
+      },
     );
     const response = await signInWithGitHub(relay, 'good');
     const body = (await response.json()) as { token: string };

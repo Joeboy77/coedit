@@ -9,6 +9,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import {
   decodeDeviceKeyPair,
   httpBaseUrl,
+  OPEN_RELAY_POLICY,
   RelayApi,
   RelayApiError,
   type HttpRequest,
@@ -77,7 +78,7 @@ describe('RelayApi', () => {
       [200, { challenge: 'c', expiresAt: 1 }],
       [200, { token: 't', userId: 'user', expiresAt: 2 }],
     ]);
-    await api.authenticate(generateDeviceKeyPair(), 'Ada', 'gh-token');
+    await api.authenticate(generateDeviceKeyPair(), 'Ada', { githubToken: 'gh-token' });
 
     expect(JSON.parse(calls[1]?.request.body ?? '{}')).toMatchObject({ githubToken: 'gh-token' });
   });
@@ -113,6 +114,77 @@ describe('RelayApi', () => {
       status: 429,
       code: 'rate_limited',
     });
+  });
+
+  it('reads the relay policy and treats an older relay as open', async () => {
+    const policy = {
+      signIn: 'sso',
+      createRooms: 'sso',
+      sso: { name: 'Acme' },
+      githubScopes: ['read:org'],
+    };
+    const { api, calls } = fakeServer([
+      [200, policy],
+      [404, { error: 'not_found' }],
+      [503, { error: 'down' }],
+    ]);
+
+    expect(await api.policy()).toEqual(policy);
+    expect(await api.policy()).toEqual(OPEN_RELAY_POLICY);
+    await expect(api.policy()).rejects.toMatchObject({ status: 503 });
+    expect(calls[0]?.url).toBe('https://relay.example.com/v1/policy');
+  });
+
+  it('starts and follows a single sign-on flow with the public key only', async () => {
+    const keys = generateDeviceKeyPair();
+    const flow = {
+      flowId: 'abcdefghijklmnop',
+      url: 'https://relay.example.com/v1/sso/start/abcdefghijklmnop',
+      expiresAt: 5,
+    };
+    const { api, calls } = fakeServer([
+      [201, flow],
+      [200, { status: 'pending' }],
+      [200, { status: 'done', ssoToken: 'grant', expiresAt: 9 }],
+    ]);
+
+    expect(await api.beginSso(keys.publicKey)).toEqual(flow);
+    expect(await api.ssoStatus(flow.flowId)).toEqual({ status: 'pending' });
+    expect(await api.ssoStatus(flow.flowId)).toEqual({
+      status: 'done',
+      ssoToken: 'grant',
+      expiresAt: 9,
+    });
+    expect(JSON.parse(calls[0]?.request.body ?? '{}')).toEqual({
+      publicKey: toBase64Url(keys.publicKey),
+    });
+    expect(JSON.stringify(calls)).not.toContain(toBase64Url(keys.secretKey));
+    expect(calls[1]?.url).toBe('https://relay.example.com/v1/sso/flows/abcdefghijklmnop');
+  });
+
+  it('sends the single sign-on grant with the sign-in', async () => {
+    const { api, calls } = fakeServer([
+      [200, { challenge: 'c', expiresAt: 1 }],
+      [200, { token: 't', userId: 'user', expiresAt: 2 }],
+    ]);
+    await api.authenticate(generateDeviceKeyPair(), 'Ada', { ssoToken: 'grant' });
+
+    expect(JSON.parse(calls[1]?.request.body ?? '{}')).toMatchObject({ ssoToken: 'grant' });
+  });
+
+  it('sets and clears who may join a room', async () => {
+    const restriction = { githubLogins: ['ada'], emailDomains: ['example.com'] };
+    const { api, calls } = fakeServer([
+      [200, { restriction }],
+      [200, { restriction: null }],
+    ]);
+
+    await api.setRestriction('session', 'room', restriction);
+    await api.setRestriction('session', 'room', null);
+    expect(calls.map((call) => [call.request.method, call.url, call.request.body])).toEqual([
+      ['PATCH', 'https://relay.example.com/v1/rooms/room', JSON.stringify({ restriction })],
+      ['PATCH', 'https://relay.example.com/v1/rooms/room', '{"restriction":null}'],
+    ]);
   });
 
   it('rejects answers that do not match the expected shape', async () => {
