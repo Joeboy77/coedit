@@ -566,6 +566,16 @@
         "command": "coedit.ai.reviewFileChanges",
         "title": "Review File Changes from the AI\u2026",
         "category": "CoEdit"
+      },
+      {
+        "command": "coedit.ai.connectProvider",
+        "title": "Connect an AI with Your Own Key\u2026",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.ai.disconnectProvider",
+        "title": "Disconnect an AI and Forget Its Key\u2026",
+        "category": "CoEdit"
       }
     ],
     "menus": {

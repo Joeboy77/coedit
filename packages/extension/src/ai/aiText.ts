@@ -57,8 +57,8 @@ export function aiErrorText(error: AiError): string {
   return ERROR_TEXT[error];
 }
 
-export function inviteWarning(model: string): string {
-  return `Invite ${model} into this session? People you allow can ask it for help. To answer, it is sent the request and the shared files it is asked about, never protected files, with secret values masked. Requests use your access to ${model} and count towards your usage. Everyone in the session will see that an AI is present, and you can remove it at any time.`;
+export function inviteWarning(model: string, vendor: string): string {
+  return `Invite ${model} into this session? People you allow can ask it for help. To answer, it is sent the request, the recent conversation and the shared files it is asked about, never protected files, with secret values masked. Requests go to ${vendor} and count towards your usage. Everyone in the session will see that an AI is present, and you can remove it at any time.`;
 }
 
 export function aiBanner(state: AiState): string {

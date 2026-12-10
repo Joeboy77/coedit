@@ -80,6 +80,8 @@ export const COMMAND_IDS = {
   aiChooseAskers: 'coedit.ai.chooseAskers',
   aiShowChat: 'coedit.ai.showChat',
   aiReviewFileChanges: 'coedit.ai.reviewFileChanges',
+  aiConnectProvider: 'coedit.ai.connectProvider',
+  aiDisconnectProvider: 'coedit.ai.disconnectProvider',
   undo: 'coedit.undo',
   redo: 'coedit.redo',
 } as const;

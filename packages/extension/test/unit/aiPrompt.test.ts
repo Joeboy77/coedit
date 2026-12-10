@@ -212,7 +212,9 @@ describe('ai text', () => {
     for (const error of AI_ERRORS) {
       expect(aiErrorText(error).length).toBeGreaterThan(10);
     }
-    expect(inviteWarning('GPT')).toContain('never protected files');
+    expect(inviteWarning('GPT', 'OpenAI, with your key')).toContain(
+      'Requests go to OpenAI, with your key',
+    );
     expect(aiBanner(state)).toContain('as suggestions');
     expect(aiBanner({ ...state, direct: true })).toContain('directly');
     expect(aiJoinedText(state, true)).toContain('@AI');

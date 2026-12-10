@@ -36,6 +36,8 @@ import { SuggestionsView } from './suggestions/suggestionsView.js';
 import { SharedTerminals } from './terminal/terminalView.js';
 import { SharedDebugging } from './debug/debugView.js';
 import { SharedAi } from './ai/aiView.js';
+import { ProviderKeys } from './ai/providerModels.js';
+import { nodeProviderFetch } from './ai/providers.js';
 import { HistoryPanels } from './history/historyPanel.js';
 import { FileBadges } from './presence/fileBadges.js';
 import { PortNotices } from './ui/portFlow.js';
@@ -159,9 +161,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
   const debugging = new SharedDebugging(sessions, (error) => {
     void problems.showError(log.clean(error instanceof Error ? error.message : String(error)));
   });
-  const ai = new SharedAi(sessions, (error) => {
-    void problems.showError(log.clean(error instanceof Error ? error.message : String(error)));
-  });
+  const ai = new SharedAi(
+    sessions,
+    (error) => {
+      void problems.showError(log.clean(error instanceof Error ? error.message : String(error)));
+    },
+    new ProviderKeys(context.secrets),
+    nodeProviderFetch,
+  );
   context.subscriptions.push(
     channel,
     credit,

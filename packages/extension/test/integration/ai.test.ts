@@ -1,5 +1,7 @@
 import * as assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer, type IncomingMessage } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -354,5 +356,118 @@ describe('AI participant', () => {
 
     ai.dispose();
     peer.client.close();
+  });
+
+  it('connects a local model server with a key and answers through it', async function () {
+    this.timeout(60_000);
+    const api = await coeditApi();
+    const received: { url: string; auth: string | undefined; body: string }[] = [];
+    const readBody = (request: IncomingMessage) =>
+      new Promise<string>((resolve) => {
+        let body = '';
+        request.on('data', (chunk: Buffer) => {
+          body += chunk.toString('utf8');
+        });
+        request.on('end', () => {
+          resolve(body);
+        });
+      });
+    const server = createServer((request, response) => {
+      void readBody(request).then((body) => {
+        received.push({ url: request.url ?? '', auth: request.headers.authorization, body });
+        if (request.url === '/v1/models') {
+          response.writeHead(200, { 'content-type': 'application/json' });
+          response.end(JSON.stringify({ data: [{ id: 'tiny-coder' }] }));
+          return;
+        }
+        response.writeHead(200, { 'content-type': 'text/event-stream' });
+        const pieces = [
+          'Exported a version.\n',
+          'FILE: app.js\n<<<<<<< SEARCH\nmodule.exports = { add };\n=======\n',
+          'module.exports = { add, version: 2 };\n>>>>>>> REPLACE\n',
+        ];
+        for (const content of pieces) {
+          response.write(`data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`);
+        }
+        response.end('data: [DONE]\n\n');
+      });
+    });
+    await new Promise<void>((resolve) => {
+      server.listen(0, '127.0.0.1', resolve);
+    });
+    const url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/v1`;
+    try {
+      const count = await vscode.commands.executeCommand<number | null>(
+        COMMAND_IDS.aiConnectProvider,
+        { provider: 'local', url, key: 'local-secret-key' },
+      );
+      assert.equal(count, 1);
+      const model = (await api.ai.availableModels()).find((item) => item.id === 'local:tiny-coder');
+      assert.ok(model);
+      assert.equal(model.vendor, 'your local model server, with your key');
+
+      const root = mkdtempSync(join(tmpdir(), 'coedit-ai-local-'));
+      writeFileSync(join(root, 'app.js'), APP);
+      writeFileSync(join(root, '.env'), `API_TOKEN=${SECRET}\n`);
+      api.setApprovals(answerJoinsWith({ accept: true, role: 'editor' }));
+      const session = await api.sessions.host(
+        folderShareRequest(vscode.Uri.file(root)),
+        relay.serverUrl,
+      );
+      const invite = parseInviteLink(linkOf(session));
+      assert.ok(invite);
+      const identity = await signInPeer(relay, 'Ama');
+      const peer = await connectPeer(relay, identity, invite.roomId, invite.key, {
+        kind: 'invite',
+        inviteToken: invite.inviteToken,
+      });
+      const roomDoc = new Y.Doc();
+      peer.registry.register(invite.roomId, roomDoc);
+      await peer.registry.whenSynced(invite.roomId);
+      const ai = new GuestAiRoom({
+        roomId: invite.roomId,
+        roomDoc,
+        client: peer.client,
+        userId: identity.userId,
+        hostUserId: readRoomMeta(roomDoc)?.hostUserId ?? '',
+      });
+      const state = session.inviteAi(model);
+      assert.equal(state.name, 'tiny-coder (AI)');
+      await waitFor(() => ai.state()?.aiId === state.aiId, 'the AI to arrive');
+      const fileId = [...readManifest(roomDoc)].find(([, entry]) => entry.path === 'app.js')?.[0];
+      assert.ok(fileId);
+      assert.equal(
+        (await ai.ask({ text: `Export a version. My token is ${SECRET}`, fileId, lines: null })).ok,
+        true,
+      );
+      await waitFor(
+        () =>
+          [...session.suggestions.suggestions().values()].some(
+            (item) =>
+              item.authorId === state.aiId &&
+              item.insert === 'module.exports = { add, version: 2 };',
+          ),
+        'the suggestion from the local model',
+      );
+      const chat = received.find((item) => item.url === '/v1/chat/completions');
+      assert.ok(chat);
+      assert.equal(chat.auth, 'Bearer local-secret-key');
+      const sent = JSON.parse(chat.body) as { model: string; stream: boolean };
+      assert.equal(sent.model, 'tiny-coder');
+      assert.equal(sent.stream, true);
+      assert.equal(chat.body.includes(SECRET), false);
+      assert.equal(chat.body.includes('Contents of app.js'), true);
+      ai.dispose();
+      peer.client.close();
+    } finally {
+      await vscode.commands.executeCommand(COMMAND_IDS.aiDisconnectProvider, {
+        provider: 'local',
+      });
+      server.close();
+    }
+    assert.equal(
+      (await api.ai.availableModels()).some((item) => item.id.startsWith('local:')),
+      false,
+    );
   });
 });

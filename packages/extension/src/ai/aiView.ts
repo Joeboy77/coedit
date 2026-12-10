@@ -8,6 +8,9 @@ import type { Session } from '../session/session.js';
 import type { SessionManager } from '../session/sessionManager.js';
 import { COMMAND_IDS } from '../ui/commandIds.js';
 import type { AiModel, AiModels } from './hostAi.js';
+import { PROVIDER_IDS, PROVIDERS, type ProviderId } from './providerDefaults.js';
+import { combinedModels, providerModels, type ProviderKeys } from './providerModels.js';
+import { checkBaseUrl, listModels, type ProviderFetch } from './providers.js';
 import {
   aiBanner,
   aiErrorText,
@@ -36,6 +39,16 @@ const fromChatSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ask'), text: z.string().min(1).max(4_000) }),
   z.object({ type: z.literal('file'), id: z.string().min(1).max(64), accept: z.boolean() }),
 ]);
+
+const connectArgsSchema = z
+  .strictObject({
+    provider: z.enum(PROVIDER_IDS),
+    url: z.string().max(2_048).optional(),
+    key: z.string().max(512).optional(),
+  })
+  .optional();
+
+const disconnectArgsSchema = z.strictObject({ provider: z.enum(PROVIDER_IDS) }).optional();
 
 export const vscodeModels: AiModels = {
   list: async () => {
@@ -77,12 +90,27 @@ export class SharedAi implements vscode.WebviewViewProvider, vscode.Disposable {
   private bound: Session | null = null;
   private view: vscode.WebviewView | null = null;
   private lastAiId: string | null = null;
-  private models: AiModels = vscodeModels;
+  private models: AiModels;
+  private readonly defaultModels: AiModels;
 
   constructor(
     private readonly sessions: SessionManager,
     private readonly onError: (error: unknown) => void,
+    private readonly keys: ProviderKeys,
+    private readonly fetcher: ProviderFetch,
   ) {
+    this.defaultModels = combinedModels([
+      vscodeModels,
+      providerModels(
+        keys,
+        fetcher,
+        () => PROVIDER_IDS,
+        (error) => {
+          onError(error);
+        },
+      ),
+    ]);
+    this.models = this.defaultModels;
     this.status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 99);
     this.status.command = COMMAND_IDS.aiShowChat;
     this.disposables.push(
@@ -111,6 +139,12 @@ export class SharedAi implements vscode.WebviewViewProvider, vscode.Disposable {
       vscode.commands.registerCommand(COMMAND_IDS.aiChooseAskers, () =>
         this.guard(() => this.chooseAskers()),
       ),
+      vscode.commands.registerCommand(COMMAND_IDS.aiConnectProvider, (args?: unknown) =>
+        this.guard(() => this.connectProvider(args)),
+      ),
+      vscode.commands.registerCommand(COMMAND_IDS.aiDisconnectProvider, (args?: unknown) =>
+        this.guard(() => this.disconnectProvider(args)),
+      ),
       vscode.commands.registerCommand(COMMAND_IDS.aiReviewFileChanges, () =>
         this.guard(() => this.reviewFileChanges()),
       ),
@@ -124,8 +158,12 @@ export class SharedAi implements vscode.WebviewViewProvider, vscode.Disposable {
     this.bind(sessions.current);
   }
 
+  availableModels(): Promise<AiModel[]> {
+    return this.models.list();
+  }
+
   setModels(models: AiModels | null): void {
-    this.models = models ?? vscodeModels;
+    this.models = models ?? this.defaultModels;
   }
 
   resolveWebviewView(view: vscode.WebviewView): void {
@@ -184,7 +222,7 @@ export class SharedAi implements vscode.WebviewViewProvider, vscode.Disposable {
       return null;
     }
     const choice = await vscode.window.showWarningMessage(
-      inviteWarning(picked.name),
+      inviteWarning(picked.name, picked.vendor),
       { modal: true },
       INVITE_CHOICE,
     );
@@ -232,6 +270,99 @@ export class SharedAi implements vscode.WebviewViewProvider, vscode.Disposable {
       );
     }
     return outcome;
+  }
+
+  async connectProvider(raw?: unknown): Promise<number | null> {
+    const given = connectArgsSchema.parse(raw);
+    const provider =
+      given?.provider ??
+      (
+        await vscode.window.showQuickPick(
+          PROVIDER_IDS.map((id) => ({
+            id,
+            label: PROVIDERS[id].label,
+            description: PROVIDERS[id].company,
+          })),
+          { placeHolder: 'Choose the AI to connect with your own key' },
+        )
+      )?.id;
+    if (provider === undefined) {
+      return null;
+    }
+    const info = PROVIDERS[provider];
+    const url =
+      provider !== 'local'
+        ? info.baseUrl
+        : (given?.url ??
+          (await vscode.window.showInputBox({
+            prompt:
+              'The OpenAI-compatible address of your local model server, such as Ollama or LM Studio',
+            value: info.baseUrl,
+            ignoreFocusOut: true,
+            validateInput: (value) => {
+              try {
+                checkBaseUrl(value);
+                return null;
+              } catch (error) {
+                return error instanceof Error ? error.message : String(error);
+              }
+            },
+          })));
+    if (url === undefined) {
+      return null;
+    }
+    const key =
+      given?.key ??
+      (await vscode.window.showInputBox({
+        prompt: `${info.keyHint}. It is kept in VS Code's secret storage and only ever sent to ${info.company}.`,
+        password: true,
+        ignoreFocusOut: true,
+        validateInput: (value) =>
+          info.needsKey && value.trim().length === 0 ? 'Enter a key.' : null,
+      }));
+    if (key === undefined) {
+      return null;
+    }
+    const connection = {
+      provider,
+      key: key.trim().length === 0 ? null : key.trim(),
+      baseUrl: checkBaseUrl(url),
+    };
+    const models = await vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title: `Connecting to ${info.company}…` },
+      () => listModels(this.fetcher, connection),
+    );
+    await this.keys.set(connection);
+    void vscode.window.showInformationMessage(
+      `Connected ${info.label}. ${String(models.length)} model${models.length === 1 ? '' : 's'} can now be invited with CoEdit: Invite an AI.`,
+    );
+    return models.length;
+  }
+
+  async disconnectProvider(raw?: unknown): Promise<void> {
+    const given = disconnectArgsSchema.parse(raw);
+    const connected = (await this.keys.connected()).map((item) => item.provider);
+    const provider: ProviderId | undefined =
+      given?.provider ??
+      (connected.length === 0
+        ? undefined
+        : (
+            await vscode.window.showQuickPick(
+              connected.map((id) => ({
+                id,
+                label: PROVIDERS[id].label,
+                description: PROVIDERS[id].company,
+              })),
+              { placeHolder: 'Choose the AI to disconnect and forget its key' },
+            )
+          )?.id);
+    if (given === undefined && connected.length === 0) {
+      void vscode.window.showInformationMessage('No AI is connected with your own key.');
+      return;
+    }
+    if (provider !== undefined) {
+      await this.keys.remove(provider);
+    }
   }
 
   private async reviewFileChanges(): Promise<void> {
@@ -366,11 +497,12 @@ export class SharedAi implements vscode.WebviewViewProvider, vscode.Disposable {
     return session;
   }
 
-  private async guard(action: () => Promise<unknown>): Promise<void> {
+  private async guard<T>(action: () => Promise<T>): Promise<T | null> {
     try {
-      await action();
+      return await action();
     } catch (error) {
       this.onError(error);
+      return null;
     }
   }
 }
