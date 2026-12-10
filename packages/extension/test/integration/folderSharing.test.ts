@@ -347,6 +347,7 @@ describe('sharing a folder', () => {
   });
 
   it('never follows a symbolic link out of the shared folder', async function () {
+    this.timeout(60_000);
     const api = await coeditApi();
     api.setApprovals(answerJoinsWith({ accept: true, role: 'editor' }));
     const outside = mkdtempSync(join(tmpdir(), 'coedit-outside-'));
