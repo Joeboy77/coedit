@@ -174,6 +174,9 @@ export class DocRegistry {
       case 'debug-output':
       case 'ai-ask':
       case 'ai-file':
+      case 'hand':
+      case 'copy-sync':
+      case 'copy-update':
       case 'ai-result':
       case 'terminal-input':
       case 'terminal-output':

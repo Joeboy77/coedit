@@ -36,6 +36,8 @@ import { SuggestionsView } from './suggestions/suggestionsView.js';
 import { SharedTerminals } from './terminal/terminalView.js';
 import { SharedDebugging } from './debug/debugView.js';
 import { SharedAi } from './ai/aiView.js';
+import { SharedClassroom } from './classroom/classroomView.js';
+import { COPY_SCHEME, CopyFileSystem } from './classroom/copyFiles.js';
 import { ProviderKeys } from './ai/providerModels.js';
 import { nodeProviderFetch } from './ai/providers.js';
 import { HistoryPanels } from './history/historyPanel.js';
@@ -59,6 +61,7 @@ export interface CoEditApi {
   readonly terminals: SharedTerminals;
   readonly debugging: SharedDebugging;
   readonly ai: SharedAi;
+  readonly classroom: SharedClassroom;
   readonly recordingStatus: RecordingStatus;
   readonly fileBadges: FileBadges;
   readonly historyPanels: HistoryPanels;
@@ -127,7 +130,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     historyStore,
     authorship: credit,
     approvals: {
-      ask: (request) => approvals.ask(request),
+      ask: (request, context) => approvals.ask(request, context),
       cancel: (userId) => {
         approvals.cancel(userId);
       },
@@ -169,6 +172,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     new ProviderKeys(context.secrets),
     nodeProviderFetch,
   );
+  const copyFiles = new CopyFileSystem(bindings);
+  const classroom = new SharedClassroom(sessions, copyFiles, context.globalStorageUri, (error) => {
+    void problems.showError(log.clean(error instanceof Error ? error.message : String(error)));
+  });
   context.subscriptions.push(
     channel,
     credit,
@@ -176,6 +183,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     vscode.workspace.registerFileSystemProvider(COEDIT_SCHEME, fileSystem, {
       isCaseSensitive: true,
     }),
+    vscode.workspace.registerFileSystemProvider(COPY_SCHEME, copyFiles, { isCaseSensitive: true }),
+    copyFiles,
     bindings,
     sessions,
     statusBar,
@@ -190,6 +199,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     terminals,
     debugging,
     ai,
+    classroom,
     undo,
     vscode.commands.registerCommand(COMMAND_IDS.openHistory, async () => {
       await openHistory(sessions, historyStore, historyPanels).catch((error: unknown) => {
@@ -283,6 +293,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     terminals,
     debugging,
     ai,
+    classroom,
     profiles,
     log,
     credit,

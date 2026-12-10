@@ -16,6 +16,8 @@ export const ROOM_MAPS = {
   debug: 'debug',
   ai: 'ai',
   aiChat: 'aiChat',
+  classroom: 'classroom',
+  interview: 'interview',
 } as const;
 
 const scopeKindSchema = z.enum(['file', 'files', 'folder', 'workspace']);

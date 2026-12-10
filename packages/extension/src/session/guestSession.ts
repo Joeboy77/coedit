@@ -4,6 +4,7 @@ import {
   isCreditEmail,
   readRoomMeta,
   GuestAiRoom,
+  GuestClassroom,
   GuestDebugRoom,
   ROOM_MAPS,
   RoomClientError,
@@ -96,6 +97,7 @@ export class GuestSession implements Session {
   readonly terminal: GuestTerminal;
   readonly debug: GuestDebugRoom;
   readonly ai: GuestAiRoom;
+  readonly classroom: GuestClassroom;
   readonly ports: PortGuest;
   readonly onDidChangeRecording = new Emitter<boolean>();
   readonly onDidChangeShared = new Emitter<undefined>();
@@ -186,6 +188,16 @@ export class GuestSession implements Session {
       userId: environment.userId,
       hostUserId: meta.hostUserId,
     });
+    this.classroom = new GuestClassroom(
+      {
+        roomId,
+        roomDoc: kept.roomDoc,
+        client: connection.client,
+        userId: environment.userId,
+        hostUserId: meta.hostUserId,
+      },
+      environment.displayName,
+    );
     this.debug = new GuestDebugRoom({
       roomId,
       roomDoc: kept.roomDoc,
@@ -512,6 +524,7 @@ export class GuestSession implements Session {
     this.terminal.dispose();
     this.debug.dispose();
     this.ai.dispose();
+    this.classroom.dispose();
     this.ports.dispose();
     for (const cancel of this.historyRequests) {
       cancel();

@@ -238,6 +238,25 @@ header .status {
   color: var(--muted);
 }
 
+.badge.hand {
+  border-color: var(--accent);
+}
+
+.timer {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.timer:empty {
+  display: none;
+}
+
+.classroom .button {
+  width: 100%;
+  margin-bottom: 0.5rem;
+}
+
 .dot {
   width: 0.7rem;
   height: 0.7rem;

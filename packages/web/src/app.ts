@@ -2,7 +2,10 @@ import {
   toAbsoluteIndex,
   toRelativePosition,
   type CommentOutcome,
+  copyText,
+  interviewTimerText,
   type AiOutcome,
+  type InterviewState,
   type SuggestionOutcome,
 } from '@coedit/core';
 import type { ViewUpdate } from '@codemirror/view';
@@ -87,6 +90,11 @@ export class WebApp {
   );
 
   private renderedAi = '';
+  private renderedClass = '';
+  private copyEditor: EditorHandle | null = null;
+  private timerTick: ReturnType<typeof setInterval> | null = null;
+  private readonly classPanel = el('section', { className: 'classroom' });
+  private readonly timerLabel = el('span', { className: 'timer' });
   private readonly aiBanner = el('p', { className: 'ai-banner' });
   private readonly aiMessages = el('div', { className: 'ai-messages' });
   private readonly aiFiles = el('div', { className: 'ai-files' });
@@ -210,6 +218,7 @@ export class WebApp {
       {},
       el('strong', { text: 'CoEdit' }),
       el('span', { className: 'session', text: `${guest.hostName}'s session` }),
+      this.timerLabel,
       this.status,
       button('Leave', () => {
         guest.leave();
@@ -220,6 +229,7 @@ export class WebApp {
       { className: 'sidebar' },
       el('h2', { text: 'People' }),
       this.people,
+      this.classPanel,
       el('h2', { text: 'Files' }),
       this.files,
     );
@@ -259,6 +269,9 @@ export class WebApp {
     guest.onAiChanged.on(() => {
       this.renderAi();
     });
+    guest.onClassroomChanged.on(() => {
+      this.renderClassroom();
+    });
     guest.onSuggestingChanged.on(() => {
       this.renderStatus();
       this.renderFiles();
@@ -276,6 +289,7 @@ export class WebApp {
     this.renderComments();
     this.renderSuggestions();
     this.renderAi();
+    this.renderClassroom();
     this.showNotice('Choose a file to open it.');
   }
 
@@ -332,6 +346,7 @@ export class WebApp {
           text: person.isYou ? `${person.name} (you)` : person.name,
         }),
         person.role === 'host' && el('span', { className: 'badge', text: 'host' }),
+        person.handRaised && el('span', { className: 'badge hand', text: '✋' }),
       );
       if (!person.isYou) {
         item.append(
@@ -477,6 +492,121 @@ export class WebApp {
   private closeEditor(): void {
     this.open?.editor.destroy();
     this.open = null;
+    this.copyEditor?.destroy();
+    this.copyEditor = null;
+  }
+
+  private renderClassroom(): void {
+    const guest = this.guest;
+    if (guest === null) {
+      return;
+    }
+    const interview = guest.classroom.interview();
+    this.renderTimer(interview);
+    const state = guest.classroom.state();
+    const exercise = guest.classroom.exercise();
+    const copies = [...guest.classroom.myCopies().keys()];
+    const raised = guest.classroom.handRaised();
+    const signature = JSON.stringify([
+      state !== null,
+      exercise?.id,
+      exercise?.collectedAt,
+      copies,
+      raised,
+    ]);
+    if (signature === this.renderedClass) {
+      return;
+    }
+    this.renderedClass = signature;
+    if (exercise === null && this.copyEditor !== null) {
+      this.closeEditor();
+      clear(this.editorHost);
+      this.fileTitle.textContent = '';
+      this.showNotice('The exercise has ended. Choose a file to open it.');
+    }
+    this.classPanel.hidden = state === null;
+    this.classPanel.replaceChildren();
+    if (state === null) {
+      return;
+    }
+    this.classPanel.append(
+      el('h2', { text: 'Class' }),
+      button(raised ? 'Lower my hand' : 'Raise my hand', () => {
+        guest.classroom.raiseHand(!raised);
+      }),
+    );
+    if (exercise !== null) {
+      this.classPanel.append(
+        el('p', {
+          className: 'note',
+          text:
+            copies.length === 0
+              ? `Exercise "${exercise.name}" is running. Your copy is on its way.`
+              : `Exercise "${exercise.name}": only you and the host see your copy.`,
+        }),
+      );
+      const list = el('ul', { className: 'tree' });
+      for (const path of copies) {
+        list.append(
+          el(
+            'li',
+            {},
+            button(
+              path,
+              () => {
+                this.openCopy(path);
+              },
+              'tree-file',
+            ),
+          ),
+        );
+      }
+      this.classPanel.append(list);
+    }
+  }
+
+  private renderTimer(interview: InterviewState | null): void {
+    if (interview === null) {
+      this.timerLabel.textContent = '';
+      if (this.timerTick !== null) {
+        clearInterval(this.timerTick);
+        this.timerTick = null;
+      }
+      return;
+    }
+    const tick = (): void => {
+      const current = this.guest?.classroom.interview() ?? null;
+      this.timerLabel.textContent = current === null ? '' : interviewTimerText(current, Date.now());
+    };
+    tick();
+    if (interview.endedAt === null) {
+      this.timerTick ??= setInterval(tick, 1_000);
+    } else if (this.timerTick !== null) {
+      clearInterval(this.timerTick);
+      this.timerTick = null;
+    }
+  }
+
+  private openCopy(path: string): void {
+    const guest = this.guest;
+    const doc = guest?.classroom.copyDoc(path) ?? null;
+    if (guest === null || doc === null) {
+      return;
+    }
+    this.closeEditor();
+    this.notice.hidden = true;
+    clear(this.editorHost);
+    this.copyEditor = createEditor({
+      parent: this.editorHost,
+      styleNonce: styleNonce(),
+      text: copyText(doc),
+      path,
+      readOnly: false,
+      onActivity: () => undefined,
+      onLockRefused: () => undefined,
+    });
+    this.fileTitle.textContent = `${path} (your copy)`;
+    this.sharePresence(false);
   }
 
   private showNotice(message: string): void {
@@ -938,6 +1068,10 @@ export class WebApp {
 
   private end(message: string): void {
     this.closeEditor();
+    if (this.timerTick !== null) {
+      clearInterval(this.timerTick);
+      this.timerTick = null;
+    }
     this.guest = null;
     this.root.replaceChildren(
       el(

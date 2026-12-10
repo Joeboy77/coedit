@@ -44,6 +44,9 @@ export const ENCRYPTED_TYPES = [
   'debug-output',
   'ai-ask',
   'ai-file',
+  'hand',
+  'copy-sync',
+  'copy-update',
   'ai-result',
   'terminal-input',
   'terminal-output',
@@ -57,6 +60,7 @@ export const ENCRYPTED_TYPES = [
 ] as const;
 export const WRITE_TYPES = ['sync-step2', 'doc-update', 'save', 'fs-op'] as const;
 export const STORED_TYPES = ['sync-step2', 'doc-update'] as const;
+export const DIRECTED_TYPES = ['hand', 'copy-sync', 'copy-update'] as const;
 export const MEMBER_CONTROL_TYPES = ['store-read', 'store-snapshot'] as const;
 
 export type ClientControlType = (typeof CLIENT_CONTROL_TYPES)[number];
@@ -89,6 +93,10 @@ export function isStoredType(type: MessageType): boolean {
 
 export function isMemberControlType(type: MessageType): boolean {
   return (MEMBER_CONTROL_TYPES as readonly MessageType[]).includes(type);
+}
+
+export function isDirectedType(type: MessageType): boolean {
+  return (DIRECTED_TYPES as readonly MessageType[]).includes(type);
 }
 
 export function isWriteType(type: MessageType): boolean {

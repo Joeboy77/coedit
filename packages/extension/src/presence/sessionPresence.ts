@@ -8,6 +8,7 @@ import {
   readRunners,
   readSuggesters,
   readAiState,
+  readClassroom,
   readDebuggers,
   readTerminal,
   ROOM_MAPS,
@@ -137,6 +138,8 @@ export class SessionPresence implements vscode.Disposable {
     suggestersMap.observe(onRunners);
     const debugMap = roomDoc.getMap<unknown>(ROOM_MAPS.debug);
     debugMap.observe(onRunners);
+    const classroomMap = roomDoc.getMap<unknown>(ROOM_MAPS.classroom);
+    classroomMap.observe(onRunners);
     const aiMap = roomDoc.getMap<unknown>(ROOM_MAPS.ai);
     const onAi = (): void => {
       this.render();
@@ -148,6 +151,7 @@ export class SessionPresence implements vscode.Disposable {
       terminalMap.unobserve(onRunners);
       suggestersMap.unobserve(onRunners);
       debugMap.unobserve(onRunners);
+      classroomMap.unobserve(onRunners);
       aiMap.unobserve(onAi);
     });
     this.unsubscribes.push(
@@ -204,6 +208,7 @@ export class SessionPresence implements vscode.Disposable {
     const writers = new Set(readTerminal(this.options.roomDoc)?.writers ?? []);
     const debuggers = readDebuggers(this.options.roomDoc);
     const suggesters = readSuggesters(this.options.roomDoc);
+    const hands = readClassroom(this.options.roomDoc)?.hands ?? {};
     const self: Person = {
       userId: this.options.userId,
       name: this.options.displayName,
@@ -219,6 +224,7 @@ export class SessionPresence implements vscode.Disposable {
       canDebug: debuggers.has(this.options.userId),
       isAi: false,
       suggesting: suggesters.has(this.options.userId),
+      handRaised: this.options.userId in hands,
       followedByYou: false,
       followsYou: false,
     };
@@ -246,6 +252,7 @@ export class SessionPresence implements vscode.Disposable {
         canDebug: debuggers.has(participant.userId),
         isAi: participant.userId === ai?.aiId,
         suggesting: suggesters.has(participant.userId),
+        handRaised: participant.userId in hands,
         followedByYou: this.follow.following === participant.userId,
         followsYou: participant.state.following === this.options.userId,
       });

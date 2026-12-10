@@ -6,6 +6,7 @@ import {
   encodeFilePayload,
   decodeFilePayload,
   GuestAiRoom,
+  GuestClassroom,
   GuestComments,
   GuestSuggestions,
   Presence,
@@ -55,6 +56,7 @@ export interface WebPerson {
   readonly fileId: string | null;
   readonly state: PresenceState | null;
   readonly isAi: boolean;
+  readonly handRaised: boolean;
 }
 
 export class WebJoinError extends Error {
@@ -92,7 +94,9 @@ export class WebGuest {
   readonly onSuggestionsChanged = new Emitter<undefined>();
   readonly onSuggestingChanged = new Emitter<boolean>();
   readonly onAiChanged = new Emitter<undefined>();
+  readonly onClassroomChanged = new Emitter<undefined>();
   readonly ai: GuestAiRoom;
+  readonly classroom: GuestClassroom;
   readonly comments: GuestComments;
   readonly suggestions: GuestSuggestions;
   readonly presence: Presence;
@@ -149,6 +153,10 @@ export class WebGuest {
       userId,
       hostUserId: meta.hostUserId,
     });
+    this.classroom = new GuestClassroom(
+      { roomId, roomDoc, client, userId, hostUserId: meta.hostUserId },
+      options.name,
+    );
     const manifest = roomDoc.getMap<unknown>(ROOM_MAPS.manifest);
     const locks = roomDoc.getMap<unknown>(ROOM_MAPS.locks);
     const onManifest = (): void => {
@@ -190,6 +198,10 @@ export class WebGuest {
         people();
       }),
       client.onParticipantJoined.on(people),
+      this.classroom.onDidChange.on(() => {
+        this.onClassroomChanged.emit(undefined);
+        people();
+      }),
       this.ai.onDidChange.on(() => {
         this.onAiChanged.emit(undefined);
         people();
@@ -208,6 +220,7 @@ export class WebGuest {
       client.onConnectionChange.on((state) => {
         if (state === 'open') {
           this.presence.announce();
+          this.classroom.resync();
         }
         people();
       }),
@@ -367,6 +380,7 @@ export class WebGuest {
               fileId: ai.presence?.fileId ?? null,
               state: ai.presence,
               isAi: true,
+              handRaised: false,
             },
           ];
     return ids
@@ -384,6 +398,7 @@ export class WebGuest {
           fileId: state?.fileId ?? null,
           state,
           isAi: false,
+          handRaised: this.classroom.handRaised(userId),
         };
       })
       .concat(aiPeople)
@@ -484,6 +499,7 @@ export class WebGuest {
     }
     this.comments.dispose();
     this.ai.dispose();
+    this.classroom.dispose();
     this.suggestions.flushDrafts();
     this.suggestions.dispose();
     this.presence.dispose();

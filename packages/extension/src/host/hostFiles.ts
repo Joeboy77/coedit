@@ -606,6 +606,9 @@ export class HostFiles implements vscode.Disposable {
       case 'debug-output':
       case 'ai-ask':
       case 'ai-file':
+      case 'hand':
+      case 'copy-sync':
+      case 'copy-update':
       case 'ai-result':
       case 'port-open':
       case 'port-data':

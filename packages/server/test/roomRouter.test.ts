@@ -688,3 +688,23 @@ describe('RoomRouter AI policy', () => {
     expect(fixture.router.stats.dropped).toBe(AI_MESSAGE_TYPES.length);
   });
 });
+
+describe('RoomRouter private classroom traffic', () => {
+  it('delivers hands and exercise copies only to the person they are addressed to', async () => {
+    const { room, host, approve, router } = await hostedRoom();
+    const ama = approve('Ama', 'viewer');
+    const kofi = approve('Kofi', 'viewer');
+    host.peer.clear();
+    kofi.peer.clear();
+    const from = ama.user.userId;
+    for (const type of ['hand', 'copy-sync', 'copy-update'] as const) {
+      ama.connection.receive(dataFrame({ roomId: room.roomId, from, docId: 'd', type }));
+      ama.connection.receive(
+        dataFrame({ roomId: room.roomId, from, docId: 'd', type, to: host.user.userId }),
+      );
+    }
+    expect(host.peer.types()).toEqual(['hand', 'copy-sync', 'copy-update']);
+    expect(kofi.peer.types()).toEqual([]);
+    expect(router.stats.dropped).toBe(3);
+  });
+});

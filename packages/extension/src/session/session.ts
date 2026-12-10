@@ -11,7 +11,7 @@ import type { CommentService } from '../comments/commentService.js';
 import type { LockService } from '../locks/lockService.js';
 import type { SuggestionService } from '../suggestions/suggestionService.js';
 import type { TerminalService } from '../terminal/terminalService.js';
-import type { AiService, DebugService } from '@coedit/core';
+import type { AiService, DebugService, GuestClassroom, HostClassroom } from '@coedit/core';
 import type { HistoryStore } from '../history/historyStore.js';
 import type { KeptRooms } from '../host/keptRooms.js';
 import type { LeaveStore } from '../host/leaveFiles.js';
@@ -60,6 +60,7 @@ export interface Session {
   readonly terminal: TerminalService;
   readonly debug: DebugService;
   readonly ai: AiService;
+  readonly classroom: HostClassroom | GuestClassroom;
   readonly recording: boolean;
   readonly onDidChangeRecording: Emitter<boolean>;
   readonly onDidChangeShared: Emitter<undefined>;
@@ -77,8 +78,12 @@ export interface JoinDecision {
   readonly suggest?: boolean;
 }
 
+export interface JoinContext {
+  readonly classroom: boolean;
+}
+
 export interface ApprovalPrompt {
-  ask(request: JoinRequest): Promise<JoinDecision | null>;
+  ask(request: JoinRequest, context?: JoinContext): Promise<JoinDecision | null>;
   cancel(userId: string): void;
   confirmRuleChange(path: string): Promise<boolean>;
   reviewReturn(review: ReturnReview): Promise<boolean>;

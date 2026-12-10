@@ -7,6 +7,7 @@ import {
   AI_REQUESTS_PER_HOUR,
   aiName,
   HostAiRoom,
+  HostClassroom,
   HostDebugRoom,
   writeCredit,
   toBase64,
@@ -135,12 +136,18 @@ interface HostRoom {
   readonly focus?: vscode.Uri;
 }
 
+export interface AuthoredChange {
+  readonly fileId: string;
+  readonly userIds: readonly string[];
+}
+
 interface HostParts {
   readonly files: HostFiles;
   readonly texts: SharedTexts;
   readonly presence: SessionPresence;
   readonly compactor: Compactor;
   readonly stopAuthors: Unsubscribe;
+  readonly authored: Emitter<AuthoredChange>;
   readonly runner: HostRunner;
   readonly runInputs: vscode.Disposable;
   readonly recorder: HistoryRecorder;
@@ -341,6 +348,7 @@ export class HostSession implements Session {
   readonly runner: HostRunner;
   private readonly compactor: Compactor;
   private readonly stopAuthors: Unsubscribe;
+  readonly onDidAuthor: Emitter<AuthoredChange>;
   private readonly runInputs: vscode.Disposable;
   private readonly stopFollowing: () => void;
   private readonly invites: HostInvites;
@@ -351,6 +359,7 @@ export class HostSession implements Session {
   readonly debug: HostDebugRoom;
   private readonly debugger: HostDebugger;
   readonly ai: HostAiRoom;
+  readonly classroom: HostClassroom;
   private agent: HostAi | null = null;
   readonly onDidChangeRecording = new Emitter<boolean>();
   readonly onDidChangeShared = new Emitter<undefined>();
@@ -447,6 +456,14 @@ export class HostSession implements Session {
       readMasker: () =>
         readMasker(room.scope.root, parts.files.protectedFilePaths(), () => undefined),
     });
+    this.classroom = new HostClassroom({
+      roomId: room.roomId,
+      roomDoc: room.roomDoc,
+      client: room.connection.client,
+      userId: environment.userId,
+      hostUserId: environment.userId,
+      displayName: environment.displayName,
+    });
     this.ai = new HostAiRoom({
       roomId: room.roomId,
       roomDoc: room.roomDoc,
@@ -482,6 +499,7 @@ export class HostSession implements Session {
     this.presence = parts.presence;
     this.compactor = parts.compactor;
     this.stopAuthors = parts.stopAuthors;
+    this.onDidAuthor = parts.authored;
     this.runner = parts.runner;
     this.runInputs = parts.runInputs;
     this.recorder = parts.recorder;
@@ -772,6 +790,7 @@ export class HostSession implements Session {
     }
     await environment.secrets.store(roomKeySecret(roomId), encodeRoomKey(room.key));
     const authors = new UpdateAuthors(environment.userId);
+    const authored = new Emitter<AuthoredChange>();
     const stopAuthors = connection.client.onMessage.on((message) => {
       if (
         (message.type !== 'doc-update' && message.type !== 'sync-step2') ||
@@ -785,6 +804,7 @@ export class HostSession implements Session {
           ? []
           : authors.authorsOf(message.docId, message.type, message.from, message.payload);
       if (uri !== null && userIds.length > 0) {
+        authored.emit({ fileId: message.docId, userIds });
         const people = userIds.map((userId) => contributorOf(roomDoc, connection.client, userId));
         void environment.authorship.record(uri, people).catch(() => undefined);
       }
@@ -823,12 +843,29 @@ export class HostSession implements Session {
     const runInputs = watchRunInputs(room.scope.root, refreshRuns);
     const session = new HostSession(
       room,
-      { files, texts, presence, compactor, stopAuthors, runner, runInputs, recorder, stopPaths },
+      {
+        files,
+        texts,
+        presence,
+        compactor,
+        stopAuthors,
+        authored,
+        runner,
+        runInputs,
+        recorder,
+        stopPaths,
+      },
       environment,
     );
     holder.session = session;
     connection.client.onJoinRequest.on((joinRequest) => {
-      void session.answer(joinRequest.userId, environment.approvals.ask(joinRequest));
+      void session.answer(
+        joinRequest.userId,
+        environment.approvals.ask(joinRequest, { classroom: session.classroom.state() !== null }),
+      );
+    });
+    connection.client.onParticipantJoined.on((userId) => {
+      session.classroom.assign(userId);
     });
     connection.client.onJoinCancelled.on((userId) => {
       environment.approvals.cancel(userId);
@@ -1035,6 +1072,13 @@ export class HostSession implements Session {
 
   roleOf(userId: string): Role | null {
     return this.room.connection.client.roleOf(userId);
+  }
+
+  guests(): { readonly userId: string; readonly name: string }[] {
+    const client = this.room.connection.client;
+    return [...client.participants]
+      .filter((userId) => userId !== this.environment.userId)
+      .map((userId) => ({ userId, name: client.profileOf(userId)?.name ?? 'Guest' }));
   }
 
   aiPolicy(): Promise<AiPolicyInfo> {
@@ -1270,6 +1314,7 @@ export class HostSession implements Session {
     }
     this.stopFollowing();
     this.stopAuthors();
+    this.onDidAuthor.clear();
     this.runInputs.dispose();
     this.runner.dispose();
     this.comments.dispose();
@@ -1280,6 +1325,7 @@ export class HostSession implements Session {
     this.agent?.dispose();
     this.agent = null;
     this.ai.dispose();
+    this.classroom.dispose();
     this.debug.dispose();
     this.status.dispose();
     this.compactor.dispose();

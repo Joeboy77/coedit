@@ -376,6 +376,7 @@ describe('terminal text', () => {
       canDebug: false,
       isAi: false,
       suggesting: false,
+      handRaised: false,
       followedByYou: false,
       followsYou: false,
     };

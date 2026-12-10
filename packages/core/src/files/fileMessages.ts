@@ -215,6 +215,13 @@ export const filePayloadSchemas = {
   }),
   'ai-ask': z.strictObject({ requestId: requestIdSchema, ask: aiAskSchema }),
   'ai-file': z.strictObject({ requestId: requestIdSchema, id: idSchema, accept: z.boolean() }),
+  hand: z.strictObject({ raised: z.boolean() }),
+  'copy-sync': z.strictObject({
+    copyId: idSchema,
+    stateVector: base64Schema,
+    answer: z.boolean(),
+  }),
+  'copy-update': z.strictObject({ copyId: idSchema, update: base64Schema }),
   'ai-result': z.discriminatedUnion('ok', [
     z.strictObject({ requestId: requestIdSchema, ok: z.literal(true), askId: idSchema }),
     z.strictObject({

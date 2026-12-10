@@ -2,7 +2,12 @@ import type { JoinRequest } from '@coedit/core';
 import * as vscode from 'vscode';
 import type { RunAnswer, RunRequest } from '../run/hostRunner.js';
 import { describeRunRequest, RUN_CHOICES, runAnswerFor } from '../run/runText.js';
-import type { ApprovalPrompt, JoinDecision, ReturnReview } from '../session/session.js';
+import type {
+  ApprovalPrompt,
+  JoinContext,
+  JoinDecision,
+  ReturnReview,
+} from '../session/session.js';
 import { APPROVAL_CHOICES, decisionFor, describeRequest } from './approvalChoices.js';
 import { reviewReturn, type MergePreviews } from './returnReview.js';
 
@@ -45,14 +50,22 @@ export class NotificationApprovals implements ApprovalPrompt {
     return choice === share;
   }
 
-  async ask(request: JoinRequest): Promise<JoinDecision | null> {
+  async ask(request: JoinRequest, context?: JoinContext): Promise<JoinDecision | null> {
     this.cancelled.delete(request.userId);
+    const choices =
+      context?.classroom === true
+        ? [APPROVAL_CHOICES.view, APPROVAL_CHOICES.edit, APPROVAL_CHOICES.decline]
+        : [
+            APPROVAL_CHOICES.edit,
+            APPROVAL_CHOICES.suggest,
+            APPROVAL_CHOICES.view,
+            APPROVAL_CHOICES.decline,
+          ];
     const choice = await vscode.window.showInformationMessage(
-      describeRequest(request),
-      APPROVAL_CHOICES.edit,
-      APPROVAL_CHOICES.suggest,
-      APPROVAL_CHOICES.view,
-      APPROVAL_CHOICES.decline,
+      context?.classroom === true
+        ? `${describeRequest(request)} Students join as viewers and work in their own copies.`
+        : describeRequest(request),
+      ...choices,
     );
     if (this.cancelled.delete(request.userId)) {
       if (choice !== undefined) {

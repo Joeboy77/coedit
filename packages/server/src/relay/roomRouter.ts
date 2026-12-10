@@ -9,6 +9,7 @@ import {
   isEncryptedType,
   isMemberControlType,
   isStoredType,
+  isDirectedType,
   isWriteType,
   MAX_STORE_UPDATES_PER_MESSAGE,
   NONCE_BYTES,
@@ -599,6 +600,7 @@ export class RoomRouter {
       envelope.docId === undefined ||
       envelope.nonce.length !== NONCE_BYTES ||
       this.dependencies.blockedTypes?.has(envelope.type) === true ||
+      (isDirectedType(envelope.type) && envelope.to === undefined) ||
       (isWriteType(envelope.type) && !canEdit(sender.role))
     ) {
       this.droppedCount += 1;

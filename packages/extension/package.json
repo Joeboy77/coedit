@@ -576,6 +576,66 @@
         "command": "coedit.ai.disconnectProvider",
         "title": "Disconnect an AI and Forget Its Key\u2026",
         "category": "CoEdit"
+      },
+      {
+        "command": "coedit.classroom.start",
+        "title": "Turn On Classroom Mode",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.classroom.stop",
+        "title": "Turn Off Classroom Mode",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.classroom.raiseHand",
+        "title": "Raise or Lower My Hand",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.classroom.lowerHand",
+        "title": "Lower a Raised Hand\u2026",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.classroom.startExercise",
+        "title": "Start an Exercise\u2026",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.classroom.openCopy",
+        "title": "Open an Exercise Copy\u2026",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.classroom.addNote",
+        "title": "Add a Note to This Exercise Copy\u2026",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.classroom.collect",
+        "title": "Collect Exercise Copies\u2026",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.classroom.endExercise",
+        "title": "End the Exercise",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.interview.start",
+        "title": "Start an Interview Timer\u2026",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.interview.openNotes",
+        "title": "Open Private Interview Notes",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.interview.end",
+        "title": "End the Interview and Write a Summary",
+        "category": "CoEdit"
       }
     ],
     "menus": {
@@ -607,6 +667,54 @@
         {
           "command": "coedit.ai.reviewFileChanges",
           "when": "coedit.inSession && coedit.ai.present"
+        },
+        {
+          "command": "coedit.classroom.start",
+          "when": "coedit.isHost && !coedit.classroom.on"
+        },
+        {
+          "command": "coedit.classroom.stop",
+          "when": "coedit.isHost && coedit.classroom.on"
+        },
+        {
+          "command": "coedit.classroom.raiseHand",
+          "when": "coedit.inSession && !coedit.isHost && coedit.classroom.on"
+        },
+        {
+          "command": "coedit.classroom.lowerHand",
+          "when": "coedit.isHost && coedit.classroom.on"
+        },
+        {
+          "command": "coedit.classroom.startExercise",
+          "when": "coedit.isHost"
+        },
+        {
+          "command": "coedit.classroom.openCopy",
+          "when": "coedit.inSession && coedit.classroom.exercise"
+        },
+        {
+          "command": "coedit.classroom.addNote",
+          "when": "coedit.inSession && coedit.classroom.exercise && resourceScheme == coedit-copy"
+        },
+        {
+          "command": "coedit.classroom.collect",
+          "when": "coedit.isHost && coedit.classroom.exercise"
+        },
+        {
+          "command": "coedit.classroom.endExercise",
+          "when": "coedit.isHost && coedit.classroom.exercise"
+        },
+        {
+          "command": "coedit.interview.start",
+          "when": "coedit.isHost && !coedit.interview.on"
+        },
+        {
+          "command": "coedit.interview.openNotes",
+          "when": "coedit.isHost"
+        },
+        {
+          "command": "coedit.interview.end",
+          "when": "coedit.isHost && coedit.interview.on"
         },
         {
           "command": "coedit.debug.openFrame",

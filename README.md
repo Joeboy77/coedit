@@ -46,6 +46,10 @@ Which provider sees what:
 
 No provider is ever sent protected or ignored files, secret values, your room key or anything from a session where no AI was invited. The relay never sees your key or the requests, and CoEdit does not call any provider until you connect it.
 
+For teaching, run `CoEdit: Turn On Classroom Mode`. People who ask to join are offered as viewers first, students raise a hand with `CoEdit: Raise or Lower My Hand` (the host sees a count in the status bar and a ✋ in the participants view), and the usual follow and "Bring Everyone Here" let you watch a student or show everyone your screen. `CoEdit: Start an Exercise…` hands out chosen files: each student gets a private copy that only they and you receive, so students never see each other's work. Open any copy with `CoEdit: Open an Exercise Copy…`, leave notes on its lines, and `CoEdit: Collect Exercise Copies…` writes every copy into a folder you choose, one subfolder per student. Students who join late get their copy when they arrive. Browser guests can raise a hand and work in their copy too.
+
+For interviews, `CoEdit: Start an Interview Timer…` shows a timer to everyone. `CoEdit: Open Private Interview Notes` opens notes that stay on your computer and are never sent to anyone, and `CoEdit: End the Interview and Write a Summary` writes a summary of who took part, how long it ran, which files each person changed and your notes.
+
 Invite links last 7 days by default. Change that with `coedit.inviteExpiry` (1 hour, 24 hours, 7 days or never), make a fresh link with `CoEdit: New Invite Link…`, and stop links working with `CoEdit: Revoke Invite Link…`. Revoking a link keeps out people who have not joined yet. People you already let in stay until you remove them.
 
 ## Running a relay

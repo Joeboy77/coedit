@@ -1,5 +1,6 @@
-import { encodeFilePayload, readCredits, toRelativePosition } from '@coedit/core';
+import { copyText, encodeFilePayload, readCredits, toRelativePosition } from '@coedit/core';
 import { CLOSE_CODES, generateDeviceKeyPair } from '@coedit/protocol';
+import type * as Y from 'yjs';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { browserFetch, browserSocket } from '../src/browserNet.js';
 import { closeMessage } from '../src/closeText.js';
@@ -52,6 +53,10 @@ async function guest(
     joined.leave();
   });
   return joined;
+}
+
+function copyOf(doc: Y.Doc | null): string | null {
+  return doc === null ? null : copyText(doc).toJSON();
 }
 
 describe('WebGuest', () => {
@@ -262,5 +267,50 @@ describe('WebGuest', () => {
     room.ai.remove();
     room.registry.flush();
     await waitFor(() => web.people().every((person) => !person.isAi), 'the AI to leave');
+  });
+
+  it('raises a hand and edits a private exercise copy only the host sees', async () => {
+    const classRelay = await startRelay();
+    const room = await hostRoom(classRelay, [{ path: 'app.ts', content: 'let total = 1;\n' }]);
+    cleanups.push(() => {
+      room.close();
+      void classRelay.close();
+    });
+    const web = await guest(room);
+    const other = await guest(room, 'Kofi');
+    const flush = (): void => {
+      room.registry.flush();
+    };
+    room.classroom.start();
+    flush();
+    await waitFor(() => web.classroom.state() !== null, 'classroom mode');
+    web.classroom.raiseHand(true);
+    await waitFor(() => {
+      flush();
+      return room.classroom.handRaised(web.userId);
+    }, 'the raised hand');
+    await waitFor(() => {
+      flush();
+      return other.people().some((person) => person.handRaised);
+    }, 'the hand to show');
+    room.classroom.startExercise(
+      'Sums',
+      [{ path: 'sum.py', content: 'total = 0\n' }],
+      [web.userId],
+    );
+    flush();
+    await waitFor(() => web.classroom.copyDoc('sum.py') !== null, 'the copy');
+    const copy = web.classroom.copyDoc('sum.py');
+    await waitFor(() => copyOf(copy) === 'total = 0\n', 'the copy contents');
+    copy?.getText('content').insert(0, '# mine\n');
+    await waitFor(
+      () => copyOf(room.classroom.copyDoc(web.userId, 'sum.py')) === '# mine\ntotal = 0\n',
+      'the host to see the copy',
+    );
+    expect(other.classroom.myCopies().size).toBe(0);
+    expect(other.classroom.copyDoc('sum.py')).toBeNull();
+    room.classroom.startInterview(30 * 60_000);
+    flush();
+    await waitFor(() => web.classroom.interview() !== null, 'the interview');
   });
 });

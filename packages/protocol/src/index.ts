@@ -57,6 +57,7 @@ export {
   isMemberControlType,
   isServerControlType,
   isStoredType,
+  isDirectedType,
   isWriteType,
   MEMBER_CONTROL_TYPES,
   MESSAGE_TYPES,

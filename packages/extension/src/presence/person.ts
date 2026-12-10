@@ -24,6 +24,7 @@ export interface Person {
   readonly canDebug: boolean;
   readonly isAi: boolean;
   readonly suggesting: boolean;
+  readonly handRaised: boolean;
   readonly followedByYou: boolean;
   readonly followsYou: boolean;
 }
@@ -57,6 +58,9 @@ export function describePerson(person: Person): string {
     parts.push('suggesting');
   } else if (person.role !== 'editor') {
     parts.push(person.role);
+  }
+  if (person.handRaised) {
+    parts.push('✋ hand raised');
   }
   if (person.canRun && person.role !== 'host') {
     parts.push('can run');

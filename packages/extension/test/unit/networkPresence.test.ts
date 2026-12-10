@@ -20,6 +20,7 @@ const person: Person = {
   canDebug: false,
   isAi: false,
   suggesting: false,
+  handRaised: false,
   followedByYou: false,
   followsYou: false,
 };
