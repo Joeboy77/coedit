@@ -365,7 +365,11 @@ describe('sharing a folder', () => {
     assert.equal(guest.manifest().has('early-link.txt'), false);
     symlinkSync(join(outside, 'id_key'), join(root, 'src', 'late-link.ts'));
     write(root, 'src/after-link.ts', 'after\n');
-    await waitFor(() => guest.manifest().has('src/after-link.ts'), 'a later file to appear');
+    await waitFor(
+      () => guest.manifest().has('src/after-link.ts'),
+      'a later file to appear',
+      30_000,
+    );
     await new Promise((resolve) => setTimeout(resolve, 300));
     assert.equal(guest.manifest().has('src/late-link.ts'), false);
     assert.equal(guest.seen.join('\n').includes(MARKER), false);

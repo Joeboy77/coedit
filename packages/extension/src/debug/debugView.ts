@@ -131,6 +131,8 @@ export class SharedDebugging implements vscode.TreeDataProvider<DebugNode>, vsco
   private lastState: DebugState | null = null;
   private couldDebug = false;
   private readonly known = new Set<string>();
+  private readonly gone = new Set<string>();
+  private readonly ghosts = new Set<string>();
 
   constructor(
     private readonly sessions: SessionManager,
@@ -311,6 +313,8 @@ export class SharedDebugging implements vscode.TreeDataProvider<DebugNode>, vsco
       vscode.debug.removeBreakpoints(this.roomBreakpoints(session));
     }
     this.known.clear();
+    this.gone.clear();
+    this.ghosts.clear();
     for (const editor of vscode.window.visibleTextEditors) {
       editor.setDecorations(this.stoppedLine, []);
     }
@@ -468,11 +472,20 @@ export class SharedDebugging implements vscode.TreeDataProvider<DebugNode>, vsco
     if (session === null || isHost(session)) {
       return;
     }
-    for (const breakpoint of event.added) {
-      this.nativeAdded(session, breakpoint);
-    }
     for (const breakpoint of event.removed) {
+      if (this.ghosts.delete(breakpoint.id)) {
+        continue;
+      }
+      this.gone.add(breakpoint.id);
       this.nativeRemoved(session, breakpoint);
+    }
+    for (const breakpoint of event.added) {
+      if (this.gone.has(breakpoint.id)) {
+        this.ghosts.add(breakpoint.id);
+        vscode.debug.removeBreakpoints([breakpoint]);
+        continue;
+      }
+      this.nativeAdded(session, breakpoint);
     }
   }
 
