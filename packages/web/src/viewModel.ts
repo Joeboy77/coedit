@@ -1,5 +1,9 @@
 import {
+  describeFileChange,
   suggestionRange,
+  type AiError,
+  type AiFileChange,
+  type AiState,
   toAbsoluteIndex,
   type CommentError,
   type FileDraft,
@@ -206,4 +210,42 @@ const suggestionErrors: Readonly<Record<SuggestionError, string>> = {
 
 export function suggestionErrorText(error: SuggestionError): string {
   return suggestionErrors[error];
+}
+
+const aiErrors: Readonly<Record<AiError, string>> = {
+  no_ai: 'There is no AI in this session.',
+  forbidden: 'The host has not allowed you to do that.',
+  busy: 'The AI is still working on your last request.',
+  rate_limited: 'You have asked the AI a lot in the last hour. Try again later.',
+  too_long: 'That request is too long or empty.',
+  failed: 'That did not work. The AI chat says why.',
+  not_found: 'That change was already accepted or declined.',
+};
+
+export function aiErrorText(error: AiError): string {
+  return aiErrors[error];
+}
+
+export function aiBannerText(state: AiState): string {
+  return `${state.name} is in this session. It sees only what people ask it about in shared files, never protected files. ${state.direct ? 'Its changes are applied directly.' : 'Its changes arrive as suggestions.'}`;
+}
+
+export interface AiFileView {
+  readonly id: string;
+  readonly label: string;
+  readonly preview: string;
+}
+
+export function aiFileViews(files: ReadonlyMap<string, AiFileChange>, limit = 600): AiFileView[] {
+  return [...files]
+    .sort(([, left], [, right]) => left.at - right.at)
+    .map(([id, change]) => {
+      const label = describeFileChange(change);
+      const content = change.content ?? '';
+      return {
+        id,
+        label: label.charAt(0).toUpperCase() + label.slice(1),
+        preview: content.length > limit ? `${content.slice(0, limit)}\n…` : content,
+      };
+    });
 }

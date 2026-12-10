@@ -16,6 +16,7 @@ import {
   chatEntries,
   chatHtml,
   chatNote,
+  fileEntries,
   INVITE_CHOICE,
   inviteWarning,
   NO_MODELS,
@@ -33,6 +34,7 @@ const fromChatSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('invite') }),
   z.object({ type: z.literal('review') }),
   z.object({ type: z.literal('ask'), text: z.string().min(1).max(4_000) }),
+  z.object({ type: z.literal('file'), id: z.string().min(1).max(64), accept: z.boolean() }),
 ]);
 
 export const vscodeModels: AiModels = {
@@ -109,6 +111,9 @@ export class SharedAi implements vscode.WebviewViewProvider, vscode.Disposable {
       vscode.commands.registerCommand(COMMAND_IDS.aiChooseAskers, () =>
         this.guard(() => this.chooseAskers()),
       ),
+      vscode.commands.registerCommand(COMMAND_IDS.aiReviewFileChanges, () =>
+        this.guard(() => this.reviewFileChanges()),
+      ),
       vscode.commands.registerCommand(COMMAND_IDS.aiShowChat, () =>
         vscode.commands.executeCommand(`${VIEW_IDS.aiChat}.focus`),
       ),
@@ -151,6 +156,9 @@ export class SharedAi implements vscode.WebviewViewProvider, vscode.Disposable {
           return;
         case 'ask':
           void this.guard(() => this.ask(data.text));
+          return;
+        case 'file':
+          void this.guard(() => this.decide(data.id, data.accept));
           return;
       }
     });
@@ -211,6 +219,48 @@ export class SharedAi implements vscode.WebviewViewProvider, vscode.Disposable {
       void vscode.window.showWarningMessage(aiErrorText(outcome.error));
     }
     return outcome;
+  }
+
+  async decide(id: string, accept: boolean): Promise<AiOutcome> {
+    const session = this.require();
+    const outcome = await session.ai.decide(id, accept);
+    if (!outcome.ok) {
+      void vscode.window.showWarningMessage(
+        outcome.error === 'failed'
+          ? 'The change could not be made. The AI chat says why.'
+          : aiErrorText(outcome.error),
+      );
+    }
+    return outcome;
+  }
+
+  private async reviewFileChanges(): Promise<void> {
+    const session = this.require();
+    if (!session.ai.canReview()) {
+      throw new Error('Only the host and editors who are not suggesting can review file changes.');
+    }
+    const entries = fileEntries(session.ai.files());
+    if (entries.length === 0) {
+      void vscode.window.showInformationMessage('The AI has no file changes waiting.');
+      return;
+    }
+    const picked = await vscode.window.showQuickPick(
+      entries.map((entry) => ({
+        entry,
+        label: entry.label,
+        detail: entry.preview.split('\n')[0] ?? '',
+      })),
+      { placeHolder: 'Choose a file change from the AI to review' },
+    );
+    if (picked === undefined) {
+      return;
+    }
+    const choice = await vscode.window.showQuickPick(['Accept', 'Decline'], {
+      placeHolder: picked.entry.label,
+    });
+    if (choice !== undefined) {
+      await this.decide(picked.entry.id, choice === 'Accept');
+    }
   }
 
   dispose(): void {
@@ -293,6 +343,8 @@ export class SharedAi implements vscode.WebviewViewProvider, vscode.Disposable {
       banner: state === null ? '' : aiBanner(state),
       messages: view.messages,
       canAsk,
+      files: session === null || state === null ? [] : fileEntries(session.ai.files()),
+      canReview: session !== null && state !== null && session.ai.canReview(),
       note: session === null ? 'Start or join a CoEdit session first.' : chatNote(view),
       invite: session !== null && isHost(session) && state === null,
     });

@@ -223,4 +223,44 @@ describe('WebGuest', () => {
     await waitFor(() => !web.suggesting && web.canEdit, 'the guest to edit directly again');
     expect(web.draftOf(fileId)).toBeNull();
   });
+
+  it('chats with the AI and reviews the files it proposes', async () => {
+    const room = await host([{ path: 'app.ts', content: 'let total = 1;\n' }]);
+    const web = await guest(room);
+    const applied: string[] = [];
+    room.ai.setHandler({
+      answer: (ask) =>
+        Promise.resolve({ text: `You asked: ${ask.text}`, fileId: null, suggestionIds: [] }),
+      applyFile: (change) => {
+        applied.push(change.path);
+        return Promise.resolve(null);
+      },
+    });
+    const state = room.ai.invite('Helper', 'Helper (AI)');
+    room.registry.flush();
+    await waitFor(() => web.ai.state()?.aiId === state.aiId, 'the AI to arrive');
+    expect(web.people().find((person) => person.isAi)?.name).toBe('Helper (AI)');
+    expect(web.ai.canAsk()).toBe(true);
+    const sent = web.ai.ask({ text: 'what is total?', fileId: null, lines: null });
+    await waitFor(() => {
+      room.registry.flush();
+      return web.ai.messages().some(([, message]) => message.text === 'You asked: what is total?');
+    }, 'the answer');
+    await expect(sent).resolves.toMatchObject({ ok: true });
+    const [id] = room.ai.propose('ask1', [
+      { kind: 'create', path: 'notes.md', to: null, content: '# Notes' },
+    ]);
+    room.registry.flush();
+    await waitFor(() => web.ai.files().size === 1, 'the proposal');
+    expect(web.ai.canReview()).toBe(true);
+    await expect(web.ai.decide(id ?? '', true)).resolves.toEqual({ ok: true, askId: id });
+    expect(applied).toEqual(['notes.md']);
+    await waitFor(() => {
+      room.registry.flush();
+      return web.ai.files().size === 0;
+    }, 'the proposal to clear');
+    room.ai.remove();
+    room.registry.flush();
+    await waitFor(() => web.people().every((person) => !person.isAi), 'the AI to leave');
+  });
 });

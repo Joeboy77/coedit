@@ -6,8 +6,11 @@ import {
   commentQuestion,
   locateEdit,
   MAX_CONTEXT_CHARS,
+  MAX_HISTORY_ENTRY,
+  MAX_HISTORY_MESSAGES,
   mentionedPaths,
   parseReply,
+  recentHistory,
   replyWithNotes,
 } from '../../src/ai/aiPrompt.js';
 import {
@@ -19,7 +22,7 @@ import {
   chatNote,
   inviteWarning,
 } from '../../src/ai/aiText.js';
-import { AI_ERRORS } from '@coedit/core';
+import { AI_ERRORS, MAX_AI_FILE_CONTENT } from '@coedit/core';
 
 const SECRET = 'sk_live_prompt_secret_77';
 const masker = new SecretMasker([{ name: 'API_KEY', value: SECRET }]);
@@ -47,6 +50,10 @@ describe('ai prompt', () => {
         ],
         focus: { path: 'src/app.ts', lines: { start: 2, end: 2 } },
         thread: [`Kofi: the key is ${SECRET}`],
+        history: [
+          { name: 'Kofi', text: 'rename the helper' },
+          { name: 'GPT (AI)', text: `done, and the key ${SECRET} stays` },
+        ],
         direct: false,
       },
       (text) => masker.mask(text),
@@ -57,6 +64,7 @@ describe('ai prompt', () => {
     expect(prompt).toContain('2: const a = 1;');
     expect(prompt).toContain('as suggestions');
     expect(prompt).toContain('Earlier comments in this thread');
+    expect(prompt).toContain('Conversation so far, oldest first:\nKofi: rename the helper');
     expect(prompt).toContain('Request from Ama');
   });
 
@@ -73,6 +81,7 @@ describe('ai prompt', () => {
         ],
         focus: { path: 'a.ts', lines: null },
         thread: [],
+        history: [],
         direct: true,
       },
       (text) => text,
@@ -114,6 +123,56 @@ describe('ai prompt', () => {
       { path: 'src/app.ts', search: 'const a = 1;', replace: 'const alpha = 1;' },
       { path: 'src/util.ts', search: 'old', replace: '' },
     ]);
+  });
+
+  it('reads file creations, deletions and renames', () => {
+    const reply = [
+      'I split the helpers out.',
+      '```ts',
+      'CREATE FILE: ./src/helpers.ts',
+      '<<<<<<< CONTENT',
+      'export const one = 1;',
+      '>>>>>>> END',
+      '```',
+      'CREATE FILE: src/empty.ts',
+      '<<<<<<< CONTENT',
+      '>>>>>>> END',
+      'CREATE FILE: src/huge.ts',
+      '<<<<<<< CONTENT',
+      'x'.repeat(MAX_AI_FILE_CONTENT + 1),
+      '>>>>>>> END',
+      'RENAME FILE: `src/old.ts` -> src/new.ts',
+      'DELETE FILE: src/unused.ts',
+    ].join('\n');
+    const parsed = parseReply(reply);
+    expect(parsed.text).toBe('I split the helpers out.');
+    expect(parsed.edits).toEqual([]);
+    expect(parsed.fileOps).toEqual([
+      { kind: 'create', path: 'src/helpers.ts', content: 'export const one = 1;' },
+      { kind: 'create', path: 'src/empty.ts', content: '' },
+      { kind: 'rename', path: 'src/old.ts', to: 'src/new.ts' },
+      { kind: 'delete', path: 'src/unused.ts' },
+    ]);
+    expect(replyWithNotes('Ok.', [], 0, ['a.ts', 'b.ts -> c.ts'])).toContain(
+      'could not propose 2 file changes (a.ts, b.ts -> c.ts)',
+    );
+    expect(replyWithNotes('Ok.', [], 0, ['a.ts'])).toContain('1 file change (a.ts)');
+  });
+
+  it('remembers recent conversation within limits', () => {
+    const many = Array.from({ length: MAX_HISTORY_MESSAGES + 5 }, (_, index) => ({
+      name: 'Ama',
+      text: `m${String(index)}`,
+    }));
+    const kept = recentHistory(many);
+    expect(kept).toHaveLength(MAX_HISTORY_MESSAGES);
+    expect(kept[0]?.text).toBe('m5');
+    const long = recentHistory([
+      { name: 'Ama', text: 'old' },
+      ...Array.from({ length: 6 }, () => ({ name: 'AI', text: 'y'.repeat(MAX_HISTORY_ENTRY * 2) })),
+    ]);
+    expect(long.length).toBeLessThan(7);
+    expect(long.every((entry) => entry.text.endsWith('[cut short]'))).toBe(true);
   });
 
   it('places an edit only where its text appears exactly once', () => {

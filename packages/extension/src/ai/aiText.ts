@@ -1,4 +1,36 @@
-import type { AiAskers, AiError, AiMessage, AiState } from '@coedit/core';
+import {
+  describeFileChange,
+  type AiAskers,
+  type AiError,
+  type AiFileChange,
+  type AiMessage,
+  type AiState,
+} from '@coedit/core';
+
+export const MAX_PREVIEW_CHARS = 600;
+
+export interface FileEntry {
+  readonly id: string;
+  readonly label: string;
+  readonly preview: string;
+}
+
+export function fileEntries(files: ReadonlyMap<string, AiFileChange>): FileEntry[] {
+  return [...files]
+    .sort(([, left], [, right]) => left.at - right.at)
+    .map(([id, change]) => {
+      const label = describeFileChange(change);
+      const content = change.content ?? '';
+      return {
+        id,
+        label: label.charAt(0).toUpperCase() + label.slice(1),
+        preview:
+          content.length > MAX_PREVIEW_CHARS
+            ? `${content.slice(0, MAX_PREVIEW_CHARS)}\n…`
+            : content,
+      };
+    });
+}
 
 const ERROR_TEXT: Readonly<Record<AiError, string>> = {
   no_ai: 'There is no AI in this session. The host can invite one.',
@@ -7,6 +39,7 @@ const ERROR_TEXT: Readonly<Record<AiError, string>> = {
   rate_limited: 'You have asked the AI a lot in the last hour. Try again later.',
   too_long: 'That request is too long or empty.',
   failed: 'The AI could not take that request.',
+  not_found: 'That change was already accepted or declined.',
 };
 
 export const ASKERS_TEXT: Readonly<Record<AiAskers, string>> = {
@@ -91,11 +124,18 @@ textarea { width: 100%; box-sizing: border-box; min-height: 60px; resize: vertic
 button { margin-top: 4px; color: var(--vscode-button-foreground); background: var(--vscode-button-background); border: none; padding: 4px 10px; cursor: pointer; }
 button.link { background: none; color: var(--vscode-textLink-foreground); padding: 0; }
 #note { opacity: 0.8; margin-top: 4px; }
+#files:empty { display: none; }
+#files { margin: 8px 0; padding: 6px 8px; border: 1px solid var(--vscode-panel-border, transparent); }
+.change { margin: 6px 0; }
+.change pre { max-height: 160px; overflow: auto; margin: 4px 0; padding: 4px 6px; background: var(--vscode-textCodeBlock-background); white-space: pre-wrap; }
+.change button + button { margin-left: 6px; }
+button.secondary { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
 </style>
 </head>
 <body>
 <div id="banner" role="status"></div>
 <div id="messages" aria-live="polite"></div>
+<div id="files" aria-label="File changes proposed by the AI"></div>
 <div id="composer">
 <textarea id="input" aria-label="Ask the AI" placeholder="Ask the AI. It sees the file you are in and any shared file you name."></textarea>
 <button id="send">Ask</button>
@@ -108,6 +148,7 @@ const list = document.getElementById('messages');
 const composer = document.getElementById('composer');
 const input = document.getElementById('input');
 const note = document.getElementById('note');
+const files = document.getElementById('files');
 function send() {
   const text = input.value.trim();
   if (text.length > 0) {
@@ -143,6 +184,38 @@ window.addEventListener('message', (event) => {
       item.append(review);
     }
     list.append(item);
+  }
+  files.replaceChildren();
+  if (view.files.length > 0) {
+    const title = document.createElement('div');
+    title.className = 'meta';
+    title.textContent = view.canReview ? 'File changes waiting for you' : 'File changes waiting for review';
+    files.append(title);
+  }
+  for (const change of view.files) {
+    const item = document.createElement('div');
+    item.className = 'change';
+    const label = document.createElement('div');
+    label.textContent = change.label;
+    item.append(label);
+    if (change.preview.length > 0) {
+      const preview = document.createElement('pre');
+      preview.textContent = change.preview;
+      item.append(preview);
+    }
+    if (view.canReview) {
+      const accept = document.createElement('button');
+      accept.textContent = 'Accept';
+      accept.setAttribute('aria-label', 'Accept: ' + change.label);
+      accept.addEventListener('click', () => vscode.postMessage({ type: 'file', id: change.id, accept: true }));
+      const decline = document.createElement('button');
+      decline.className = 'secondary';
+      decline.textContent = 'Decline';
+      decline.setAttribute('aria-label', 'Decline: ' + change.label);
+      decline.addEventListener('click', () => vscode.postMessage({ type: 'file', id: change.id, accept: false }));
+      item.append(accept, decline);
+    }
+    files.append(item);
   }
   composer.style.display = view.canAsk ? '' : 'none';
   note.replaceChildren();

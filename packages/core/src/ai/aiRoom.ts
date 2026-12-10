@@ -18,11 +18,33 @@ export const AI_ERRORS = [
   'busy',
   'rate_limited',
   'too_long',
+  'not_found',
   'failed',
 ] as const;
-export const AI_MESSAGE_KINDS = ['ask', 'reply', 'error'] as const;
+export const AI_MESSAGE_KINDS = ['ask', 'reply', 'error', 'notice'] as const;
+export const AI_FILE_KINDS = ['create', 'delete', 'rename'] as const;
+export const MAX_AI_FILE_CHANGES = 50;
+export const MAX_AI_FILE_CONTENT = 100_000;
 
 const STATE_KEY = 'state';
+const FILES_KEY = 'files';
+
+const aiPathSchema = z.string().min(1).max(4_096);
+
+export const aiFileChangeSchema = z.strictObject({
+  kind: z.enum(AI_FILE_KINDS),
+  path: aiPathSchema,
+  to: aiPathSchema.nullable(),
+  content: z.string().max(MAX_AI_FILE_CONTENT).nullable(),
+  askId: idSchema,
+  at: z.number().int().nonnegative(),
+});
+
+const aiFilesSchema = z
+  .record(idSchema, aiFileChangeSchema)
+  .refine((files) => Object.keys(files).length <= MAX_AI_FILE_CHANGES, {
+    error: 'too many file changes',
+  });
 
 export const aiLinesSchema = z
   .strictObject({
@@ -60,6 +82,7 @@ export const aiAskSchema = z.strictObject({
 });
 
 export type AiState = z.infer<typeof aiStateSchema>;
+export type AiFileChange = z.infer<typeof aiFileChangeSchema>;
 export type AiMessage = z.infer<typeof aiMessageSchema>;
 export type AiAskInput = z.infer<typeof aiAskSchema>;
 export type AiLines = z.infer<typeof aiLinesSchema>;
@@ -70,6 +93,22 @@ export type AiOutcome = { ok: true; askId: string } | { ok: false; error: AiErro
 export function readAiState(roomDoc: Y.Doc): AiState | null {
   const parsed = aiStateSchema.safeParse(roomDoc.getMap<unknown>(ROOM_MAPS.ai).get(STATE_KEY));
   return parsed.success ? parsed.data : null;
+}
+
+export function readAiFiles(roomDoc: Y.Doc): Map<string, AiFileChange> {
+  const parsed = aiFilesSchema.safeParse(roomDoc.getMap<unknown>(ROOM_MAPS.ai).get(FILES_KEY));
+  return new Map(parsed.success ? Object.entries(parsed.data) : []);
+}
+
+export function describeFileChange(change: Pick<AiFileChange, 'kind' | 'path' | 'to'>): string {
+  switch (change.kind) {
+    case 'create':
+      return `create ${change.path}`;
+    case 'delete':
+      return `delete ${change.path}`;
+    case 'rename':
+      return `rename ${change.path} to ${change.to ?? '?'}`;
+  }
 }
 
 export function readAiMessages(roomDoc: Y.Doc): [string, AiMessage][] {
@@ -89,12 +128,13 @@ export function writeAiRoom(
   roomDoc: Y.Doc,
   state: AiState | null,
   messages: ReadonlyMap<string, AiMessage>,
+  files: ReadonlyMap<string, AiFileChange> = new Map(),
 ): void {
   const stateMap = roomDoc.getMap<unknown>(ROOM_MAPS.ai);
   const chatMap = roomDoc.getMap<unknown>(ROOM_MAPS.aiChat);
   roomDoc.transact(() => {
     for (const key of [...stateMap.keys()]) {
-      if (key !== STATE_KEY || state === null) {
+      if ((key !== STATE_KEY && key !== FILES_KEY) || state === null) {
         stateMap.delete(key);
       }
     }
@@ -102,6 +142,10 @@ export function writeAiRoom(
       const parsed = aiStateSchema.parse(state);
       if (JSON.stringify(stateMap.get(STATE_KEY)) !== JSON.stringify(parsed)) {
         stateMap.set(STATE_KEY, parsed);
+      }
+      const shared = aiFilesSchema.parse(Object.fromEntries(files));
+      if (JSON.stringify(stateMap.get(FILES_KEY)) !== JSON.stringify(shared)) {
+        stateMap.set(FILES_KEY, shared);
       }
     }
     for (const id of [...chatMap.keys()]) {

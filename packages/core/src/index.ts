@@ -377,6 +377,13 @@ export {
 export {
   AI_ASKERS,
   AI_ERRORS,
+  AI_FILE_KINDS,
+  aiFileChangeSchema,
+  describeFileChange,
+  MAX_AI_FILE_CHANGES,
+  MAX_AI_FILE_CONTENT,
+  readAiFiles,
+  type AiFileChange,
   AI_RATE_WINDOW_MS,
   AI_REQUESTS_PER_HOUR,
   aiAskSchema,

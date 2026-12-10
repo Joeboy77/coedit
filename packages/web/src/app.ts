@@ -2,6 +2,7 @@ import {
   toAbsoluteIndex,
   toRelativePosition,
   type CommentOutcome,
+  type AiOutcome,
   type SuggestionOutcome,
 } from '@coedit/core';
 import type { ViewUpdate } from '@codemirror/view';
@@ -13,6 +14,10 @@ import { button, clear, el } from './dom.js';
 import { createEditor, type EditorHandle } from './editor.js';
 import { buildTree, openability, type TreeNode } from './fileTree.js';
 import {
+  aiBannerText,
+  aiErrorText,
+  aiFileViews,
+  clockTime,
   commentErrorText,
   describeChange,
   lineAt,
@@ -81,6 +86,24 @@ export class WebApp {
     this.suggestionList,
   );
 
+  private renderedAi = '';
+  private readonly aiBanner = el('p', { className: 'ai-banner' });
+  private readonly aiMessages = el('div', { className: 'ai-messages' });
+  private readonly aiFiles = el('div', { className: 'ai-files' });
+  private readonly aiInput = el('textarea', { className: 'comment-input' });
+  private readonly aiError = el('p', { className: 'error' });
+  private readonly aiComposer = el('div', { className: 'new-comment' });
+  private readonly aiPanel = el(
+    'section',
+    { className: 'ai' },
+    el('h2', { text: 'AI' }),
+    this.aiBanner,
+    this.aiMessages,
+    this.aiFiles,
+    this.aiComposer,
+    this.aiError,
+  );
+
   constructor(
     private readonly root: HTMLElement,
     private readonly invite: WebInvite,
@@ -93,6 +116,24 @@ export class WebApp {
         'Comment',
         () => {
           this.addComment();
+        },
+        'button primary',
+      ),
+    );
+    this.aiInput.placeholder =
+      'Ask the AI. It sees the file you have open and any shared file you name.';
+    this.aiInput.maxLength = 4_000;
+    this.aiInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+        this.askAi();
+      }
+    });
+    this.aiComposer.append(
+      this.aiInput,
+      button(
+        'Ask',
+        () => {
+          this.askAi();
         },
         'button primary',
       ),
@@ -183,7 +224,7 @@ export class WebApp {
       this.files,
     );
     const main = el('section', { className: 'main' }, this.fileTitle, this.notice, this.editorHost);
-    this.comments.prepend(this.suggestionsPanel);
+    this.comments.prepend(this.aiPanel, this.suggestionsPanel);
     this.root.replaceChildren(
       el(
         'div',
@@ -215,6 +256,9 @@ export class WebApp {
     guest.onSuggestionsChanged.on(() => {
       this.renderSuggestions();
     });
+    guest.onAiChanged.on(() => {
+      this.renderAi();
+    });
     guest.onSuggestingChanged.on(() => {
       this.renderStatus();
       this.renderFiles();
@@ -231,6 +275,7 @@ export class WebApp {
     this.renderFiles();
     this.renderComments();
     this.renderSuggestions();
+    this.renderAi();
     this.showNotice('Choose a file to open it.');
   }
 
@@ -763,6 +808,117 @@ export class WebApp {
       });
       this.suggestionList.append(item);
     }
+  }
+
+  private renderAi(): void {
+    const guest = this.guest;
+    if (guest === null) {
+      return;
+    }
+    const state = guest.ai.state();
+    const messages = guest.ai.messages();
+    const files = aiFileViews(guest.ai.files());
+    const canAsk = state !== null && guest.ai.canAsk();
+    const canReview = state !== null && guest.ai.canReview();
+    const signature = JSON.stringify([state, messages, files, canAsk, canReview]);
+    if (signature === this.renderedAi) {
+      return;
+    }
+    this.renderedAi = signature;
+    this.aiPanel.hidden = state === null;
+    this.aiBanner.textContent =
+      state === null ? '' : `${aiBannerText(state)}${state.busy ? ' Working…' : ''}`;
+    this.aiMessages.replaceChildren(
+      ...messages.map(([, message]) =>
+        el(
+          'article',
+          { className: `ai-message ${message.kind}` },
+          el('p', {
+            className: 'meta',
+            text: `${message.authorId === guest.userId ? 'You' : message.name} · ${clockTime(message.at)}`,
+          }),
+          el('p', { className: 'ai-text', text: message.text }),
+        ),
+      ),
+    );
+    this.aiFiles.replaceChildren();
+    if (files.length > 0) {
+      this.aiFiles.append(
+        el('p', {
+          className: 'meta',
+          text: canReview ? 'File changes waiting for you' : 'File changes waiting for review',
+        }),
+      );
+    }
+    for (const change of files) {
+      const actions = el('div', { className: 'actions' });
+      if (canReview) {
+        actions.append(
+          button(
+            'Accept',
+            () => {
+              this.decideAi(change.id, true);
+            },
+            'button primary',
+          ),
+          button('Decline', () => {
+            this.decideAi(change.id, false);
+          }),
+        );
+      }
+      this.aiFiles.append(
+        el(
+          'article',
+          { className: 'suggestion' },
+          el('p', { text: change.label }),
+          change.preview.length > 0 && el('pre', { className: 'ai-preview', text: change.preview }),
+          actions,
+        ),
+      );
+    }
+    this.aiComposer.hidden = !canAsk;
+    this.aiMessages.lastElementChild?.scrollIntoView({ block: 'nearest' });
+  }
+
+  private askAi(): void {
+    const { guest, open } = this;
+    const text = this.aiInput.value.trim();
+    if (guest === null || text.length === 0) {
+      return;
+    }
+    let lines: { start: number; end: number } | null = null;
+    if (open !== null) {
+      const range = open.editor.view.state.selection.main;
+      const content = open.live.toJSON();
+      lines = {
+        start: lineAt(content, this.toLive(range.from)),
+        end: lineAt(content, this.toLive(range.to)),
+      };
+    }
+    this.aiInput.value = '';
+    this.runAi(guest.ai.ask({ text, fileId: open?.fileId ?? null, lines }));
+  }
+
+  private decideAi(id: string, accept: boolean): void {
+    const guest = this.guest;
+    if (guest !== null) {
+      this.runAi(guest.ai.decide(id, accept));
+    }
+  }
+
+  private runAi(work: Promise<AiOutcome>): void {
+    this.aiError.textContent = '';
+    work.then(
+      (outcome) => {
+        if (!outcome.ok) {
+          this.aiError.textContent = aiErrorText(outcome.error);
+        }
+      },
+      (failure: unknown) => {
+        this.aiError.textContent =
+          failure instanceof Error ? failure.message : 'The host did not answer.';
+      },
+    );
   }
 
   private runSuggestion(work: Promise<SuggestionOutcome>): void {

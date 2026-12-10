@@ -214,6 +214,7 @@ export const filePayloadSchemas = {
     chunk: z.string().max(MAX_RUN_CHUNK_LENGTH),
   }),
   'ai-ask': z.strictObject({ requestId: requestIdSchema, ask: aiAskSchema }),
+  'ai-file': z.strictObject({ requestId: requestIdSchema, id: idSchema, accept: z.boolean() }),
   'ai-result': z.discriminatedUnion('ok', [
     z.strictObject({ requestId: requestIdSchema, ok: z.literal(true), askId: idSchema }),
     z.strictObject({

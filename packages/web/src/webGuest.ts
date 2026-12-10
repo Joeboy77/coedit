@@ -5,6 +5,7 @@ import {
   Emitter,
   encodeFilePayload,
   decodeFilePayload,
+  GuestAiRoom,
   GuestComments,
   GuestSuggestions,
   Presence,
@@ -53,6 +54,7 @@ export interface WebPerson {
   readonly isYou: boolean;
   readonly fileId: string | null;
   readonly state: PresenceState | null;
+  readonly isAi: boolean;
 }
 
 export class WebJoinError extends Error {
@@ -89,6 +91,8 @@ export class WebGuest {
   readonly onEnded = new Emitter<string>();
   readonly onSuggestionsChanged = new Emitter<undefined>();
   readonly onSuggestingChanged = new Emitter<boolean>();
+  readonly onAiChanged = new Emitter<undefined>();
+  readonly ai: GuestAiRoom;
   readonly comments: GuestComments;
   readonly suggestions: GuestSuggestions;
   readonly presence: Presence;
@@ -138,6 +142,13 @@ export class WebGuest {
       textOf: (fileId) => this.docs.get(fileId)?.getText('content') ?? null,
       hostUserId: meta.hostUserId,
     });
+    this.ai = new GuestAiRoom({
+      roomId,
+      roomDoc,
+      client,
+      userId,
+      hostUserId: meta.hostUserId,
+    });
     const manifest = roomDoc.getMap<unknown>(ROOM_MAPS.manifest);
     const locks = roomDoc.getMap<unknown>(ROOM_MAPS.locks);
     const onManifest = (): void => {
@@ -179,6 +190,10 @@ export class WebGuest {
         people();
       }),
       client.onParticipantJoined.on(people),
+      this.ai.onDidChange.on(() => {
+        this.onAiChanged.emit(undefined);
+        people();
+      }),
       this.suggestions.onDidChange.on(() => {
         this.onSuggestionsChanged.emit(undefined);
       }),
@@ -337,7 +352,23 @@ export class WebGuest {
     const ids = [this.userId, ...this.client.participants].filter(
       (id, index, all) => all.indexOf(id) === index,
     );
-    const colors = assignColors(ids);
+    const ai = this.ai.state();
+    const colors = assignColors(ai === null ? ids : [...ids, ai.aiId]);
+    const aiPeople: WebPerson[] =
+      ai === null
+        ? []
+        : [
+            {
+              userId: ai.aiId,
+              name: ai.name,
+              role: 'editor',
+              color: colors.get(ai.aiId) ?? 0,
+              isYou: false,
+              fileId: ai.presence?.fileId ?? null,
+              state: ai.presence,
+              isAi: true,
+            },
+          ];
     return ids
       .map((userId) => {
         const isYou = userId === this.userId;
@@ -352,8 +383,10 @@ export class WebGuest {
           isYou,
           fileId: state?.fileId ?? null,
           state,
+          isAi: false,
         };
       })
+      .concat(aiPeople)
       .sort((first, second) =>
         first.isYou === second.isYou ? first.name.localeCompare(second.name) : first.isYou ? -1 : 1,
       );
@@ -450,6 +483,7 @@ export class WebGuest {
       unsubscribe();
     }
     this.comments.dispose();
+    this.ai.dispose();
     this.suggestions.flushDrafts();
     this.suggestions.dispose();
     this.presence.dispose();

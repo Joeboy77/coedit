@@ -79,6 +79,7 @@ export const COMMAND_IDS = {
   aiToggleDirect: 'coedit.ai.toggleDirect',
   aiChooseAskers: 'coedit.ai.chooseAskers',
   aiShowChat: 'coedit.ai.showChat',
+  aiReviewFileChanges: 'coedit.ai.reviewFileChanges',
   undo: 'coedit.undo',
   redo: 'coedit.redo',
 } as const;

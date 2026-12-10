@@ -8,15 +8,19 @@ import { ROOM_MAPS } from '../roomDocument.js';
 import { readSuggesters } from '../suggestions/suggestionRoom.js';
 import {
   aiAskSchema,
+  describeFileChange,
+  MAX_AI_FILE_CHANGES,
   MAX_AI_MESSAGES,
   MAX_AI_TEXT,
   mayAsk,
   RateLimit,
+  readAiFiles,
   readAiMessages,
   readAiState,
   writeAiRoom,
   type AiAskers,
   type AiAskInput,
+  type AiFileChange,
   type AiMessage,
   type AiOutcome,
   type AiState,
@@ -52,6 +56,7 @@ export interface AiReply {
 
 export interface AiHandler {
   answer(ask: AiAsk, state: AiState): Promise<AiReply>;
+  applyFile(change: AiFileChange, state: AiState): Promise<string | null>;
 }
 
 export interface AiService {
@@ -60,7 +65,10 @@ export interface AiService {
   state(): AiState | null;
   messages(): [string, AiMessage][];
   canAsk(): boolean;
+  canReview(): boolean;
+  files(): Map<string, AiFileChange>;
   ask(input: AiAskInput): Promise<AiOutcome>;
+  decide(id: string, accept: boolean): Promise<AiOutcome>;
   dispose(): void;
 }
 
@@ -112,7 +120,17 @@ abstract class RoomAi implements AiService {
     return this.allowed(this.options.userId);
   }
 
+  canReview(): boolean {
+    return this.reviewer(this.options.userId);
+  }
+
+  files(): Map<string, AiFileChange> {
+    return readAiFiles(this.options.roomDoc);
+  }
+
   abstract ask(input: AiAskInput): Promise<AiOutcome>;
+
+  abstract decide(id: string, accept: boolean): Promise<AiOutcome>;
 
   dispose(): void {
     if (this.disposed) {
@@ -137,6 +155,17 @@ abstract class RoomAi implements AiService {
     );
   }
 
+  protected reviewer(userId: string): boolean {
+    if (userId === this.options.hostUserId) {
+      return true;
+    }
+    return (
+      this.state() !== null &&
+      this.options.client.roleOf(userId) === 'editor' &&
+      !readSuggesters(this.options.roomDoc).has(userId)
+    );
+  }
+
   protected changed(_name: string, _local: boolean): void {
     this.onDidChange.emit(undefined);
   }
@@ -151,6 +180,7 @@ interface Queued {
 export class HostAiRoom extends RoomAi {
   private current: AiState | null = null;
   private chat = new Map<string, AiMessage>();
+  private changes = new Map<string, AiFileChange>();
   private handler: AiHandler | null = null;
   private readonly limits: RateLimit;
   private readonly waiting = new Set<string>();
@@ -165,6 +195,31 @@ export class HostAiRoom extends RoomAi {
 
   override state(): AiState | null {
     return this.current;
+  }
+
+  override files(): Map<string, AiFileChange> {
+    return new Map(this.changes);
+  }
+
+  propose(askId: string, changes: readonly Omit<AiFileChange, 'askId' | 'at'>[]): string[] {
+    if (this.current === null) {
+      return [];
+    }
+    const ids: string[] = [];
+    for (const change of changes) {
+      if (this.changes.size >= MAX_AI_FILE_CHANGES) {
+        break;
+      }
+      const id = this.newId();
+      this.changes.set(id, { ...change, askId, at: this.now() });
+      ids.push(id);
+    }
+    this.write();
+    return ids;
+  }
+
+  decide(id: string, accept: boolean): Promise<AiOutcome> {
+    return this.review(this.options.userId, id, accept);
   }
 
   setHandler(handler: AiHandler | null): void {
@@ -184,6 +239,7 @@ export class HostAiRoom extends RoomAi {
     };
     this.current = state;
     this.chat.clear();
+    this.changes.clear();
     this.write();
     return state;
   }
@@ -191,6 +247,7 @@ export class HostAiRoom extends RoomAi {
   remove(): void {
     this.current = null;
     this.chat.clear();
+    this.changes.clear();
     this.queue.length = 0;
     this.waiting.clear();
     this.write();
@@ -229,6 +286,15 @@ export class HostAiRoom extends RoomAi {
   }
 
   protected receive(message: ReceivedMessage): void {
+    if (message.type === 'ai-file') {
+      const payload = decodeFilePayload('ai-file', message.payload);
+      if (payload !== null) {
+        void this.review(message.from, payload.id, payload.accept).then((outcome) => {
+          this.answerRequest(message.from, payload.requestId, outcome);
+        });
+      }
+      return;
+    }
     if (message.type !== 'ai-ask') {
       return;
     }
@@ -236,18 +302,85 @@ export class HostAiRoom extends RoomAi {
     if (payload === null) {
       return;
     }
-    const outcome = this.accept(message.from, payload.ask, null);
+    this.answerRequest(
+      message.from,
+      payload.requestId,
+      this.accept(message.from, payload.ask, null),
+    );
+  }
+
+  private answerRequest(to: string, requestId: string, outcome: AiOutcome): void {
+    if (this.disposed) {
+      return;
+    }
     this.options.client.send(
       'ai-result',
       this.options.roomId,
       encodeFilePayload(
         'ai-result',
         outcome.ok
-          ? { requestId: payload.requestId, ok: true, askId: outcome.askId }
-          : { requestId: payload.requestId, ok: false, error: outcome.error },
+          ? { requestId, ok: true, askId: outcome.askId }
+          : { requestId, ok: false, error: outcome.error },
       ),
-      message.from,
+      to,
     );
+  }
+
+  private async review(userId: string, id: string, accept: boolean): Promise<AiOutcome> {
+    const state = this.current;
+    if (state === null || this.disposed) {
+      return { ok: false, error: 'no_ai' };
+    }
+    if (!this.reviewer(userId)) {
+      return { ok: false, error: 'forbidden' };
+    }
+    const change = this.changes.get(id);
+    if (change === undefined) {
+      return { ok: false, error: 'not_found' };
+    }
+    this.changes.delete(id);
+    this.write();
+    const who = this.nameOf(userId);
+    const what = describeFileChange(change);
+    if (!accept) {
+      this.notice(state, change.askId, `${who} declined: ${what}.`);
+      return { ok: true, askId: id };
+    }
+    const handler = this.handler;
+    const failure =
+      handler === null
+        ? 'The AI is not connected right now.'
+        : await handler
+            .applyFile(change, state)
+            .catch((error: unknown) => (error instanceof Error ? error.message : String(error)));
+    if (failure !== null) {
+      this.notice(state, change.askId, `Could not ${what}: ${failure}`);
+      return { ok: false, error: 'failed' };
+    }
+    this.notice(state, change.askId, `${who} accepted: ${what}.`);
+    return { ok: true, askId: id };
+  }
+
+  notice(state: AiState, askId: string, text: string): void {
+    if (!this.present(state.aiId)) {
+      return;
+    }
+    this.post(this.newId(), {
+      kind: 'notice',
+      authorId: state.aiId,
+      name: state.name,
+      text: clipText(text),
+      at: this.now(),
+      askId,
+      fileId: null,
+      suggestionIds: [],
+    });
+  }
+
+  private nameOf(userId: string): string {
+    return userId === this.options.userId
+      ? this.host.displayName
+      : (this.options.client.profileOf(userId)?.name ?? 'Guest');
   }
 
   private accept(userId: string, raw: AiAskInput, threadId: string | null): AiOutcome {
@@ -269,10 +402,7 @@ export class HostAiRoom extends RoomAi {
       return { ok: false, error: 'rate_limited' };
     }
     const askId = this.newId();
-    const name =
-      userId === this.options.userId
-        ? this.host.displayName
-        : (this.options.client.profileOf(userId)?.name ?? 'Guest');
+    const name = this.nameOf(userId);
     const ask: AiAsk = { ...parsed.data, askId, userId, name, threadId };
     this.waiting.add(userId);
     this.post(askId, {
@@ -359,7 +489,7 @@ export class HostAiRoom extends RoomAi {
     if (this.disposed) {
       return;
     }
-    writeAiRoom(this.options.roomDoc, this.current, this.chat);
+    writeAiRoom(this.options.roomDoc, this.current, this.chat, this.changes);
   }
 
   private newId(): string {
@@ -387,6 +517,28 @@ export class GuestAiRoom extends RoomAi {
   private readonly pending = new Map<string, Pending>();
 
   ask(input: AiAskInput): Promise<AiOutcome> {
+    return this.send((requestId) => {
+      this.options.client.send(
+        'ai-ask',
+        this.options.roomId,
+        encodeFilePayload('ai-ask', { requestId, ask: input }),
+        this.options.hostUserId,
+      );
+    });
+  }
+
+  decide(id: string, accept: boolean): Promise<AiOutcome> {
+    return this.send((requestId) => {
+      this.options.client.send(
+        'ai-file',
+        this.options.roomId,
+        encodeFilePayload('ai-file', { requestId, id, accept }),
+        this.options.hostUserId,
+      );
+    });
+  }
+
+  private send(deliver: (requestId: string) => void): Promise<AiOutcome> {
     const requestId = (this.options.newId ?? (() => randomId()))();
     return new Promise<AiOutcome>((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -394,12 +546,7 @@ export class GuestAiRoom extends RoomAi {
         reject(new Error('The host did not answer. Try again in a moment.'));
       }, this.options.timeoutMs ?? AI_TIMEOUT_MS);
       this.pending.set(requestId, { resolve, reject, timer });
-      this.options.client.send(
-        'ai-ask',
-        this.options.roomId,
-        encodeFilePayload('ai-ask', { requestId, ask: input }),
-        this.options.hostUserId,
-      );
+      deliver(requestId);
     });
   }
 

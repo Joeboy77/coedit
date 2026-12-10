@@ -8,11 +8,14 @@ import {
   encodeFilePayload,
   GuestAiRoom,
   HostAiRoom,
+  describeFileChange,
   MAX_AI_ASK,
+  MAX_AI_FILE_CHANGES,
   MAX_AI_MESSAGES,
   MAX_AI_TEXT,
   mayAsk,
   RateLimit,
+  readAiFiles,
   readAiMessages,
   readAiState,
   ROOM_MAPS,
@@ -94,6 +97,7 @@ function setup(limit = 3) {
       }
       return { text: `answer to ${ask.text}`, fileId: ask.fileId, suggestionIds: ['s1'] };
     },
+    applyFile: (change) => Promise.resolve(change.path === 'broken.ts' ? 'disk full' : null),
   };
   room.setHandler(handler);
   const tick = (ms: number) => {
@@ -263,6 +267,7 @@ describe('ai room', () => {
         await new Promise<void>((resolve) => setTimeout(resolve, 5));
         return { text: 'too late', fileId: null, suggestionIds: [] };
       },
+      applyFile: () => Promise.resolve(null),
     });
     await room.ask({ text: 'slow', fileId: null, lines: null });
     room.remove();
@@ -278,6 +283,7 @@ describe('ai room', () => {
     room.setHandler({
       answer: () =>
         Promise.resolve({ text: 'y'.repeat(MAX_AI_TEXT + 10), fileId: null, suggestionIds: [] }),
+      applyFile: () => Promise.resolve(null),
     });
     for (let index = 0; index < MAX_AI_MESSAGES; index += 1) {
       await room.ask({ text: `q${String(index)}`, fileId: null, lines: null });
@@ -372,5 +378,113 @@ describe('ai room', () => {
       'did not answer',
     );
     timed.dispose();
+  });
+
+  it('proposes file changes that reviewers accept or decline', async () => {
+    const { roomDoc, fake, room } = setup();
+    expect(room.propose('a0', [{ kind: 'create', path: 'x.ts', to: null, content: '' }])).toEqual(
+      [],
+    );
+    await expect(room.decide('nothing', true)).resolves.toEqual({ ok: false, error: 'no_ai' });
+    room.invite('GPT', 'GPT (AI)');
+    const ids = room.propose('a1', [
+      { kind: 'create', path: 'new.ts', to: null, content: 'x' },
+      { kind: 'rename', path: 'a.ts', to: 'b.ts', content: null },
+      { kind: 'delete', path: 'old.ts', to: null, content: null },
+      { kind: 'create', path: 'broken.ts', to: null, content: '' },
+    ]);
+    expect(ids).toHaveLength(4);
+    expect([...readAiFiles(roomDoc).values()].map(describeFileChange)).toEqual([
+      'create new.ts',
+      'rename a.ts to b.ts',
+      'delete old.ts',
+      'create broken.ts',
+    ]);
+    expect(room.files().size).toBe(4);
+    expect(room.canReview()).toBe(true);
+    await expect(room.decide(ids[0] ?? '', true)).resolves.toMatchObject({ ok: true });
+    await expect(room.decide(ids[0] ?? '', true)).resolves.toEqual({
+      ok: false,
+      error: 'not_found',
+    });
+    await expect(room.decide(ids[3] ?? '', true)).resolves.toEqual({
+      ok: false,
+      error: 'failed',
+    });
+    const reply = (from: string, requestId: string, id: string, accept: boolean) => {
+      fake.onMessage.emit(
+        message(from, 'ai-file', encodeFilePayload('ai-file', { requestId, id, accept })),
+      );
+    };
+    reply('kofi', 'k1', ids[1] ?? '', true);
+    writeSuggester(roomDoc, 'ama', { byRoom: false });
+    reply('ama', 'a1', ids[1] ?? '', true);
+    writeSuggester(roomDoc, 'ama', null);
+    reply('ama', 'a2', ids[2] ?? '', false);
+    fake.onMessage.emit(message('ama', 'ai-file', new TextEncoder().encode('{}')));
+    await settle();
+    const results = fake.sent
+      .filter((item) => item.type === 'ai-result')
+      .map((item) => decodeFilePayload('ai-result', item.payload));
+    expect(results).toEqual([
+      { requestId: 'k1', ok: false, error: 'forbidden' },
+      { requestId: 'a1', ok: false, error: 'forbidden' },
+      { requestId: 'a2', ok: true, askId: ids[2] },
+    ]);
+    expect(readAiFiles(roomDoc).size).toBe(1);
+    const notices = readAiMessages(roomDoc)
+      .filter(([, item]) => item.kind === 'notice')
+      .map(([, item]) => item.text);
+    expect(notices).toEqual([
+      'Host accepted: create new.ts.',
+      'Could not create broken.ts: disk full',
+      'Name ama declined: delete old.ts.',
+    ]);
+    room.setHandler(null);
+    await expect(room.decide(ids[1] ?? '', true)).resolves.toEqual({
+      ok: false,
+      error: 'failed',
+    });
+    const many = Array.from({ length: MAX_AI_FILE_CHANGES + 5 }, (_, index) => ({
+      kind: 'delete' as const,
+      path: `f${String(index)}.ts`,
+      to: null,
+      content: null,
+    }));
+    expect(room.propose('a2', many)).toHaveLength(MAX_AI_FILE_CHANGES);
+    room.remove();
+    expect(readAiFiles(roomDoc).size).toBe(0);
+  });
+
+  it('sends file decisions from a guest to the host', async () => {
+    const roomDoc = new Y.Doc();
+    const guestFake = fakeClient({ host: 'host', ama: 'editor' });
+    const guest = new GuestAiRoom({
+      roomId: 'room',
+      roomDoc,
+      client: guestFake.client,
+      userId: 'ama',
+      hostUserId: 'host',
+      newId: () => 'req',
+    });
+    expect(guest.canReview()).toBe(false);
+    expect(guest.files().size).toBe(0);
+    const decision = guest.decide('change1', false);
+    const sent = guestFake.sent[0];
+    expect(sent?.type).toBe('ai-file');
+    expect(decodeFilePayload('ai-file', sent?.payload ?? new Uint8Array())).toEqual({
+      requestId: 'req',
+      id: 'change1',
+      accept: false,
+    });
+    guestFake.onMessage.emit(
+      message(
+        'host',
+        'ai-result',
+        encodeFilePayload('ai-result', { requestId: 'req', ok: true, askId: 'change1' }),
+      ),
+    );
+    await expect(decision).resolves.toEqual({ ok: true, askId: 'change1' });
+    guest.dispose();
   });
 });

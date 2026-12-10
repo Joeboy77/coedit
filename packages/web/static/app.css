@@ -399,3 +399,53 @@ header .status {
   display: flex;
   gap: 0.5rem;
 }
+
+.ai {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.ai-banner {
+  font-size: 0.85em;
+  opacity: 0.8;
+  margin: 0 0 0.5rem;
+}
+
+.ai-messages {
+  max-height: 18rem;
+  overflow-y: auto;
+}
+
+.ai-message {
+  padding: 0.25rem 0;
+}
+
+.ai-message .meta {
+  font-size: 0.85em;
+  opacity: 0.75;
+  margin: 0;
+}
+
+.ai-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+  margin: 0.15rem 0;
+}
+
+.ai-message.error .ai-text {
+  color: var(--error, #d1242f);
+}
+
+.ai-message.notice .ai-text {
+  font-style: italic;
+  opacity: 0.85;
+}
+
+.ai-preview {
+  max-height: 10rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: 0.85em;
+  margin: 0.25rem 0;
+}

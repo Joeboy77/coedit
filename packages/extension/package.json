@@ -561,6 +561,11 @@
         "command": "coedit.ai.showChat",
         "title": "Show AI Chat",
         "category": "CoEdit"
+      },
+      {
+        "command": "coedit.ai.reviewFileChanges",
+        "title": "Review File Changes from the AI\u2026",
+        "category": "CoEdit"
       }
     ],
     "menus": {
@@ -588,6 +593,10 @@
         {
           "command": "coedit.ai.showChat",
           "when": "coedit.inSession"
+        },
+        {
+          "command": "coedit.ai.reviewFileChanges",
+          "when": "coedit.inSession && coedit.ai.present"
         },
         {
           "command": "coedit.debug.openFrame",

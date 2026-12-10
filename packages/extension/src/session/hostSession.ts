@@ -9,6 +9,8 @@ import {
   HostAiRoom,
   HostDebugRoom,
   writeCredit,
+  toBase64,
+  type AiFileChange,
   type AiState,
   ROOM_MAPS,
   StoredDocs,
@@ -33,7 +35,13 @@ import * as vscode from 'vscode';
 import * as Y from 'yjs';
 import { SharedTexts } from '../files/sharedTexts.js';
 import { canonicalRoot } from '../host/canonicalRoot.js';
-import { HostFiles, maxTextBytes, type DocTracker, type HostScope } from '../host/hostFiles.js';
+import {
+  FileServiceError,
+  HostFiles,
+  maxTextBytes,
+  type DocTracker,
+  type HostScope,
+} from '../host/hostFiles.js';
 import type { KeptRoom } from '../host/keptRooms.js';
 import {
   mergeOnReturn,
@@ -1036,6 +1044,8 @@ export class HostSession implements Session {
       suggestions: this.suggestions,
       comments: this.comments,
       sharedFiles: () => this.files.sharedTextFiles(),
+      canCreate: (path) => this.files.canCreate(path),
+      changeFile: (change, aiId) => this.changeFile(change, aiId),
       load: async (fileId) => (await this.texts.ensure(fileId))?.text ?? null,
       readMasker: () =>
         readMasker(this.room.scope.root, this.files.protectedFilePaths(), () => undefined),
@@ -1069,6 +1079,37 @@ export class HostSession implements Session {
       this.ai.remove();
       this.room.connection.registry.flush();
     }
+  }
+
+  private async changeFile(change: AiFileChange, aiId: string): Promise<string | null> {
+    try {
+      switch (change.kind) {
+        case 'create':
+          await this.files.createWithFolders(
+            change.path,
+            toBase64(new TextEncoder().encode(change.content ?? '')),
+          );
+          break;
+        case 'rename':
+          await this.files.perform({ op: 'rename', from: change.path, to: change.to ?? '' });
+          break;
+        case 'delete':
+          await this.files.perform({ op: 'delete', path: change.path });
+          return null;
+      }
+    } catch (error) {
+      return error instanceof FileServiceError
+        ? `the change was refused (${error.code.replace(/_/g, ' ')})`
+        : error instanceof Error
+          ? error.message
+          : String(error);
+    }
+    const fileId = this.files.fileIdOf(change.kind === 'rename' ? (change.to ?? '') : change.path);
+    if (fileId !== null && change.kind === 'create') {
+      this.creditFile(fileId, aiId);
+    }
+    this.room.connection.registry.flush();
+    return null;
   }
 
   private creditFile(fileId: string, authorId: string): void {

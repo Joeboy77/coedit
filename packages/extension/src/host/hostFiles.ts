@@ -375,7 +375,31 @@ export class HostFiles implements vscode.Disposable {
 
   async apply(from: string, operation: FsOperation): Promise<void> {
     const role = this.options.connection.client.roleOf(from);
-    if (role === null || !canEdit(role) || this.isFileScope) {
+    if (role === null || !canEdit(role)) {
+      throw new FileServiceError('forbidden');
+    }
+    await this.perform(operation);
+  }
+
+  canCreate(path: string): boolean {
+    return (
+      !this.isFileScope && this.reviewable(path, false) === 'text' && this.fileIdOf(path) === null
+    );
+  }
+
+  async createWithFolders(path: string, content: string): Promise<void> {
+    const parts = path.split('/');
+    for (let index = 1; index < parts.length; index += 1) {
+      const folder = parts.slice(0, index).join('/');
+      if (this.entryAt(folder) === null) {
+        await this.perform({ op: 'create', path: folder, kind: 'dir' });
+      }
+    }
+    await this.perform({ op: 'create', path, kind: 'file', content });
+  }
+
+  async perform(operation: FsOperation): Promise<void> {
+    if (this.isFileScope) {
       throw new FileServiceError('forbidden');
     }
     const touched = operation.op === 'rename' ? [operation.from, operation.to] : [operation.path];
@@ -581,6 +605,7 @@ export class HostFiles implements vscode.Disposable {
       case 'debug-result':
       case 'debug-output':
       case 'ai-ask':
+      case 'ai-file':
       case 'ai-result':
       case 'port-open':
       case 'port-data':

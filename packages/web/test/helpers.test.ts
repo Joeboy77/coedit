@@ -7,6 +7,9 @@ import { DEVICE_KEY_ITEM, loadDeviceKeys } from '../src/deviceKeys.js';
 import { buildTree, openability } from '../src/fileTree.js';
 import { languageOf, languageSupport } from '../src/languages.js';
 import {
+  aiBannerText,
+  aiErrorText,
+  aiFileViews,
   clockTime,
   commentErrorText,
   lineAt,
@@ -204,5 +207,37 @@ describe('view model', () => {
     expect(lineAt('a\nb', 0)).toBe(1);
     expect(lineAt('a\nb', 2)).toBe(2);
     expect(commentErrorText('forbidden')).toMatch(/cannot/);
+  });
+});
+
+describe('ai panel', () => {
+  it('describes the AI, its errors and the files it proposes', () => {
+    const state = {
+      aiId: 'ai1',
+      name: 'Helper (AI)',
+      model: 'Helper',
+      direct: false,
+      askers: 'editors' as const,
+      busy: false,
+      presence: null,
+      joinedAt: 0,
+    };
+    expect(aiBannerText(state)).toContain('arrive as suggestions');
+    expect(aiBannerText({ ...state, direct: true })).toContain('applied directly');
+    expect(aiErrorText('not_found')).toMatch(/already accepted/);
+    const views = aiFileViews(
+      new Map([
+        ['b', { kind: 'delete', path: 'old.ts', to: null, content: null, askId: 'a', at: 2 }],
+        [
+          'a',
+          { kind: 'create', path: 'new.ts', to: null, content: 'x'.repeat(20), askId: 'a', at: 1 },
+        ],
+      ]),
+      10,
+    );
+    expect(views).toEqual([
+      { id: 'a', label: 'Create new.ts', preview: `${'x'.repeat(10)}\n…` },
+      { id: 'b', label: 'Delete old.ts', preview: '' },
+    ]);
   });
 });

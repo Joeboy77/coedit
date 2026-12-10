@@ -1,5 +1,5 @@
 import * as assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -254,5 +254,105 @@ describe('AI participant', () => {
     yaw.ai.dispose();
     ama.peer.client.close();
     yaw.peer.client.close();
+  });
+
+  it('creates, renames and deletes files once someone accepts, and remembers the conversation', async function () {
+    this.timeout(60_000);
+    const api = await coeditApi();
+    const root = mkdtempSync(join(tmpdir(), 'coedit-ai-files-'));
+    writeFileSync(join(root, 'app.js'), APP);
+    writeFileSync(join(root, 'old.js'), 'module.exports = 1;\n');
+    writeFileSync(join(root, 'unused.js'), 'module.exports = 2;\n');
+    writeFileSync(join(root, '.env'), `API_TOKEN=${SECRET}\n`);
+    api.setApprovals(answerJoinsWith({ accept: true, role: 'editor' }));
+    const session = await api.sessions.host(
+      folderShareRequest(vscode.Uri.file(root)),
+      relay.serverUrl,
+    );
+    const invite = parseInviteLink(linkOf(session));
+    assert.ok(invite);
+    const identity = await signInPeer(relay, 'Ama');
+    const peer = await connectPeer(relay, identity, invite.roomId, invite.key, {
+      kind: 'invite',
+      inviteToken: invite.inviteToken,
+    });
+    const roomDoc = new Y.Doc();
+    peer.registry.register(invite.roomId, roomDoc);
+    await peer.registry.whenSynced(invite.roomId);
+    const ai = new GuestAiRoom({
+      roomId: invite.roomId,
+      roomDoc,
+      client: peer.client,
+      userId: identity.userId,
+      hostUserId: readRoomMeta(roomDoc)?.hostUserId ?? '',
+    });
+    const prompts: string[] = [];
+    const replies = [
+      [
+        'I added a helper, renamed old.js and removed unused.js.',
+        'CREATE FILE: lib/helper.js',
+        '<<<<<<< CONTENT',
+        'module.exports = (value) => value * 2;',
+        '>>>>>>> END',
+        'RENAME FILE: old.js -> legacy.js',
+        'DELETE FILE: unused.js',
+        'DELETE FILE: .env',
+        'CREATE FILE: app.js',
+        '<<<<<<< CONTENT',
+        'overwrite',
+        '>>>>>>> END',
+      ].join('\n'),
+      'Yes, the helper doubles a value.',
+    ];
+    const state = session.inviteAi(fakeModel(prompts, replies));
+    await waitFor(() => ai.state()?.aiId === state.aiId, 'the AI to arrive');
+    assert.equal((await ai.ask({ text: 'Tidy up the files', fileId: null, lines: null })).ok, true);
+    await waitFor(() => ai.files().size === 3, 'three file proposals');
+    const reply = ai.messages().find(([, item]) => item.kind === 'reply')?.[1];
+    assert.ok(reply?.text.includes('could not propose 2 file changes'));
+    assert.equal(existsSync(join(root, 'lib', 'helper.js')), false);
+    const byPath = (path: string) =>
+      [...ai.files()].find(([, change]) => change.path === path)?.[0] ?? '';
+    assert.equal(ai.canReview(), true);
+    const helperId = byPath('lib/helper.js');
+    assert.deepEqual(await ai.decide(helperId, true), { ok: true, askId: helperId });
+    await waitFor(() => existsSync(join(root, 'lib', 'helper.js')), 'the new file on disk');
+    assert.equal(
+      readFileSync(join(root, 'lib', 'helper.js'), 'utf8'),
+      'module.exports = (value) => value * 2;',
+    );
+    await waitFor(
+      () => [...readManifest(roomDoc).values()].some((entry) => entry.path === 'lib/helper.js'),
+      'the new file to be shared',
+    );
+    assert.equal((await ai.decide(byPath('old.js'), true)).ok, true);
+    await waitFor(
+      () => existsSync(join(root, 'legacy.js')) && !existsSync(join(root, 'old.js')),
+      'the rename on disk',
+    );
+    assert.equal((await ai.decide(byPath('unused.js'), false)).ok, true);
+    assert.equal(existsSync(join(root, 'unused.js')), true);
+    await waitFor(() => ai.files().size === 0, 'no proposals left');
+    const notices = ai
+      .messages()
+      .filter(([, item]) => item.kind === 'notice')
+      .map(([, item]) => item.text);
+    assert.equal(notices.length, 3);
+    assert.ok(notices[2]?.includes('declined: delete unused.js'));
+
+    assert.equal(
+      (await ai.ask({ text: 'What does the helper do?', fileId: null, lines: null })).ok,
+      true,
+    );
+    await waitFor(() => prompts.length === 2, 'the second request');
+    const second = prompts[1] ?? '';
+    assert.ok(second.includes('Conversation so far'));
+    assert.ok(second.includes('Ama: Tidy up the files'));
+    assert.ok(second.includes('I added a helper'));
+    assert.equal(second.includes('Ama: What does the helper do?'), false);
+    assert.equal(second.includes(SECRET), false);
+
+    ai.dispose();
+    peer.client.close();
   });
 });

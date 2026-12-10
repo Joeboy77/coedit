@@ -1,6 +1,7 @@
 import { createServer, type AddressInfo } from 'node:net';
 import {
   DocRegistry,
+  HostAiRoom,
   HostComments,
   HostSuggestions,
   RelayApi,
@@ -78,6 +79,7 @@ export interface TestHost {
   readonly roomDoc: Y.Doc;
   readonly comments: HostComments;
   readonly suggestions: HostSuggestions;
+  readonly ai: HostAiRoom;
   readonly invite: WebInvite;
   readonly fileIds: ReadonlyMap<string, string>;
   text(path: string): Y.Text;
@@ -170,6 +172,15 @@ export async function hostRoom(
       registry.flush();
     },
   });
+  const ai = new HostAiRoom({
+    roomId: room.roomId,
+    roomDoc,
+    client,
+    userId: session.userId,
+    hostUserId: session.userId,
+    displayName: 'Hana',
+    limit: () => 30,
+  });
   return {
     userId: session.userId,
     client,
@@ -177,6 +188,7 @@ export async function hostRoom(
     roomDoc,
     comments,
     suggestions,
+    ai,
     invite: {
       serverUrl: relay.serverUrl,
       roomId: room.roomId,
@@ -195,6 +207,7 @@ export async function hostRoom(
     close: () => {
       comments.dispose();
       suggestions.dispose();
+      ai.dispose();
       registry.dispose();
       client.close();
     },

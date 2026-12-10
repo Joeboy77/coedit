@@ -3,6 +3,7 @@ import {
   toAbsoluteIndex,
   toRelativePosition,
   type AiAsk,
+  type AiFileChange,
   type AiHandler,
   type AiReply,
   type AiState,
@@ -24,6 +25,7 @@ import {
   mentionedPaths,
   parseReply,
   replyWithNotes,
+  type HistoryEntry,
   type PromptFile,
 } from './aiPrompt.js';
 
@@ -53,6 +55,8 @@ export interface HostAiOptions {
   readonly suggestions: HostSuggestions;
   readonly comments: HostComments;
   readonly sharedFiles: () => SharedTextFile[];
+  readonly canCreate: (path: string) => boolean;
+  readonly changeFile: (change: AiFileChange, aiId: string) => Promise<string | null>;
   readonly load: (fileId: string) => Promise<Y.Text | null>;
   readonly readMasker: () => Promise<Masking>;
   readonly credit: (fileId: string, authorId: string) => void;
@@ -134,6 +138,7 @@ export class HostAi implements AiHandler {
         files: contents,
         focus: focusFile === null ? null : { path: focusFile.path, lines: ask.lines },
         thread: this.threadContext(ask),
+        history: this.history(ask),
         direct: state.direct,
       },
       (text) => masker.mask(text),
@@ -198,7 +203,34 @@ export class HostAi implements AiHandler {
     } else {
       this.moveTo(state, focusFile?.fileId ?? null, ask.lines?.start ?? null, false);
     }
-    const text = replyWithNotes(parsed.text, failed, applied);
+    const refused: string[] = [];
+    const proposals: Omit<AiFileChange, 'askId' | 'at'>[] = [];
+    const paths = new Set(files.map((file) => file.path));
+    for (const op of parsed.fileOps) {
+      const allowed =
+        op.kind === 'create'
+          ? this.options.canCreate(op.path)
+          : paths.has(op.path) && (op.kind === 'delete' || this.options.canCreate(op.to));
+      if (!allowed) {
+        refused.push(op.kind === 'rename' ? `${op.path} -> ${op.to}` : op.path);
+        continue;
+      }
+      proposals.push({
+        kind: op.kind,
+        path: op.path,
+        to: op.kind === 'rename' ? op.to : null,
+        content: op.kind === 'create' ? op.content : null,
+      });
+    }
+    const proposed = this.options.room.propose(ask.askId, proposals).length;
+    const text = replyWithNotes(
+      parsed.text.length === 0 && proposed > 0
+        ? `I proposed ${String(proposed)} file change${proposed === 1 ? '' : 's'}.`
+        : parsed.text,
+      failed,
+      applied,
+      refused,
+    );
     if (ask.threadId !== null) {
       this.options.comments.replyAs(
         { userId: state.aiId, name: state.name, role: 'editor' },
@@ -208,6 +240,16 @@ export class HostAi implements AiHandler {
       this.options.flush();
     }
     return { text, fileId: firstFile ?? ask.fileId, suggestionIds };
+  }
+
+  async applyFile(change: AiFileChange, state: AiState): Promise<string | null> {
+    const failure = await this.options.changeFile(change, state.aiId);
+    if (failure === null && change.kind !== 'delete') {
+      const path = change.kind === 'rename' ? change.to : change.path;
+      const fileId = this.options.sharedFiles().find((file) => file.path === path)?.fileId ?? null;
+      this.moveTo(state, fileId, 1, false);
+    }
+    return failure;
   }
 
   dispose(): void {
@@ -313,6 +355,15 @@ export class HostAi implements AiHandler {
         typingAt: typing ? (this.options.now ?? Date.now)() : null,
       });
     });
+  }
+
+  private history(ask: AiAsk): HistoryEntry[] {
+    return this.options.room
+      .messages()
+      .map(([, message]) => message)
+      .filter((message) => message.askId !== ask.askId && message.kind !== 'error')
+      .sort((left, right) => left.at - right.at)
+      .map((message) => ({ name: message.name, text: message.text }));
   }
 
   private threadContext(ask: AiAsk): string[] {
