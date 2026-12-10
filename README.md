@@ -98,6 +98,8 @@ pnpm check
 pnpm test:extension
 ```
 
+Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request. To report a security problem, follow [SECURITY.md](SECURITY.md) instead of opening an issue.
+
 ## Licence
 
 MIT
