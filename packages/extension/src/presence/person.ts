@@ -21,6 +21,7 @@ export interface Person {
   readonly rttMs: number | null;
   readonly canRun: boolean;
   readonly canType: boolean;
+  readonly suggesting: boolean;
   readonly followedByYou: boolean;
   readonly followsYou: boolean;
 }
@@ -29,7 +30,8 @@ export function contextValueOf(person: Person): string {
   if (person.isSelf) {
     return 'coedit.self';
   }
-  return `coedit.participant.${person.role}${person.canRun ? '.runner' : ''}${person.canType ? '.terminal' : ''}`;
+  const role = person.suggesting ? 'suggester' : person.role;
+  return `coedit.participant.${role}${person.canRun ? '.runner' : ''}${person.canType ? '.terminal' : ''}`;
 }
 
 export function isTyping(typingAt: number | null, now: number): boolean {
@@ -44,7 +46,9 @@ export function describePerson(person: Person): string {
   if (person.github !== null) {
     parts.push(`✓ ${person.github.login}`);
   }
-  if (person.role !== 'editor') {
+  if (person.suggesting) {
+    parts.push('suggesting');
+  } else if (person.role !== 'editor') {
     parts.push(person.role);
   }
   if (person.canRun && person.role !== 'host') {

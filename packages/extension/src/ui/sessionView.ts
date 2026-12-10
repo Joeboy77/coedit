@@ -14,6 +14,7 @@ export function snapshotOf(session: Session, now: number): SessionSnapshot {
     link: session.status.state,
     people: session.presence.people().length,
     recording: session.recording,
+    openSuggestions: session.suggestions.suggestions().size,
     now,
   };
   if (session instanceof HostSession) {
@@ -27,6 +28,7 @@ export function snapshotOf(session: Session, now: number): SessionSnapshot {
       invite: current === undefined ? null : { expiresAt: current.expiresAt },
       keepAlive: session.keepAlive,
       restriction: session.restriction,
+      suggestEveryone: session.suggestions.everyone,
       ports: session.ports.shared(),
     };
   }
@@ -38,7 +40,11 @@ export function snapshotOf(session: Session, now: number): SessionSnapshot {
       ...base,
       role: 'guest',
       label: `${session.hostName}'s session`,
-      guestRole: session.ownRole === 'editor' ? 'editor' : 'viewer',
+      guestRole: session.suggestions.suggesting
+        ? 'suggesting'
+        : session.ownRole === 'editor'
+          ? 'editor'
+          : 'viewer',
       ports: session.ports.shared().map((port) => {
         const localPort = forwarded.get(port.port);
         return localPort === undefined ? port : { ...port, localPort };
@@ -116,6 +122,7 @@ export class SessionView implements vscode.TreeDataProvider<SessionRow>, vscode.
         session.presence.onChange.on(refresh),
         session.status.onChange.on(refresh),
         session.onDidChangeRecording.on(refresh),
+        session.suggestions.onDidChange.on(refresh),
       ];
       if (session instanceof HostSession) {
         stops.push(

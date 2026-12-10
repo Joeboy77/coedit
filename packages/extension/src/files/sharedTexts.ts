@@ -41,6 +41,12 @@ export interface SharedTextLoader {
   readonly load: (fileId: string) => Promise<void>;
 }
 
+export interface TextRedirect {
+  readonly textFor: (fileId: string, live: Y.Text) => Y.Text;
+  readonly toLive: (fileId: string, offset: number) => number;
+  readonly toEditor: (fileId: string, offset: number) => number;
+}
+
 interface Tracked {
   readonly fileId: string;
   uri: vscode.Uri;
@@ -54,6 +60,7 @@ export class SharedTexts {
 
   private readonly byId = new Map<string, Tracked>();
   private loader: SharedTextLoader | null = null;
+  private redirect: TextRedirect | null = null;
 
   constructor(private readonly bindings: DocumentBindings) {}
 
@@ -79,8 +86,33 @@ export class SharedTexts {
         text.unobserve(observer);
       },
     });
-    this.bindings.track(uri, text);
+    this.trackBinding(fileId, uri, text);
     this.onDidChangeSet.emit(undefined);
+  }
+
+  setRedirect(redirect: TextRedirect | null): void {
+    this.redirect = redirect;
+    for (const tracked of this.byId.values()) {
+      this.bindings.untrack(tracked.uri);
+      this.trackBinding(tracked.fileId, tracked.uri, tracked.text);
+    }
+  }
+
+  toLive(fileId: string, offset: number): number {
+    return this.redirect?.toLive(fileId, offset) ?? offset;
+  }
+
+  toEditor(fileId: string, offset: number): number {
+    return this.redirect?.toEditor(fileId, offset) ?? offset;
+  }
+
+  private trackBinding(fileId: string, uri: vscode.Uri, text: Y.Text): void {
+    const { redirect } = this;
+    if (redirect === null) {
+      this.bindings.track(uri, text);
+    } else {
+      this.bindings.track(uri, redirect.textFor(fileId, text), { guarded: false });
+    }
   }
 
   move(fileId: string, uri: vscode.Uri): void {
@@ -90,7 +122,7 @@ export class SharedTexts {
     }
     this.bindings.untrack(tracked.uri);
     tracked.uri = uri;
-    this.bindings.track(uri, tracked.text);
+    this.trackBinding(fileId, uri, tracked.text);
     this.onDidChangeSet.emit(undefined);
   }
 
@@ -162,6 +194,7 @@ export class SharedTexts {
       this.remove(fileId);
     }
     this.loader = null;
+    this.redirect = null;
     this.onDidChangeText.clear();
     this.onDidChangeSet.clear();
   }

@@ -75,6 +75,8 @@ describe('sidebar', () => {
       'invite',
       'keepAlive',
       'restriction',
+      'suggestMode',
+      'suggestions',
       'recording',
       'ports',
       'history',

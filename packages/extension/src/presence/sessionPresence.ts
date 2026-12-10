@@ -6,6 +6,7 @@ import {
   LOCAL_ORIGIN,
   Presence,
   readRunners,
+  readSuggesters,
   readTerminal,
   ROOM_MAPS,
   type Participant,
@@ -22,7 +23,7 @@ import { FollowMode } from './followMode.js';
 import { RecentChanges } from './recentChanges.js';
 import { isTyping, type Person, type PersonRole } from './person.js';
 import { toRelativePosition } from './positions.js';
-import { nextLabelExpiry, remoteMarksFor } from './remoteMarks.js';
+import { editorMarks, nextLabelExpiry, remoteMarksFor } from './remoteMarks.js';
 
 export interface SessionPresenceOptions {
   readonly connection: RoomConnection;
@@ -131,9 +132,12 @@ export class SessionPresence implements vscode.Disposable {
     runnersMap.observe(onRunners);
     const terminalMap = roomDoc.getMap<unknown>(ROOM_MAPS.terminal);
     terminalMap.observe(onRunners);
+    const suggestersMap = roomDoc.getMap<unknown>(ROOM_MAPS.suggesters);
+    suggestersMap.observe(onRunners);
     this.unsubscribes.push(() => {
       runnersMap.unobserve(onRunners);
       terminalMap.unobserve(onRunners);
+      suggestersMap.unobserve(onRunners);
     });
     this.unsubscribes.push(
       texts.onDidChangeText.on((change) => {
@@ -177,6 +181,7 @@ export class SessionPresence implements vscode.Disposable {
     const now = Date.now();
     const runners = readRunners(this.options.roomDoc);
     const writers = new Set(readTerminal(this.options.roomDoc)?.writers ?? []);
+    const suggesters = readSuggesters(this.options.roomDoc);
     const self: Person = {
       userId: this.options.userId,
       name: this.options.displayName,
@@ -189,6 +194,7 @@ export class SessionPresence implements vscode.Disposable {
       rttMs: this.options.connection.client.rttMs,
       canRun: runners.has(this.options.userId),
       canType: writers.has(this.options.userId),
+      suggesting: suggesters.has(this.options.userId),
       followedByYou: false,
       followsYou: false,
     };
@@ -213,6 +219,7 @@ export class SessionPresence implements vscode.Disposable {
         rttMs: participant.state.rttMs ?? null,
         canRun: runners.has(participant.userId),
         canType: writers.has(participant.userId),
+        suggesting: suggesters.has(participant.userId),
         followedByYou: this.follow.following === participant.userId,
         followsYou: participant.state.following === this.options.userId,
       });
@@ -278,7 +285,7 @@ export class SessionPresence implements vscode.Disposable {
       return false;
     }
     const document = await vscode.workspace.openTextDocument(shared.uri);
-    const position = document.positionAt(head);
+    const position = document.positionAt(this.options.texts.toEditor(fileId, head));
     const editor = await vscode.window.showTextDocument(document);
     editor.selection = new vscode.Selection(position, position);
     editor.revealRange(new vscode.Range(position, position), vscode.TextEditorRevealType.InCenter);
@@ -367,7 +374,8 @@ export class SessionPresence implements vscode.Disposable {
       }
       return;
     }
-    const offset = (position: vscode.Position): number => editor.document.offsetAt(position);
+    const offset = (position: vscode.Position): number =>
+      texts.toLive(shared.fileId, editor.document.offsetAt(position));
     const visibleRange = editor.visibleRanges[0];
     this.presence.update({
       fileId: shared.fileId,
@@ -398,7 +406,9 @@ export class SessionPresence implements vscode.Disposable {
         editor,
         shared === null
           ? []
-          : remoteMarksFor(participants, shared.fileId, shared.text, colors, now),
+          : remoteMarksFor(participants, shared.fileId, shared.text, colors, now).map((marks) =>
+              editorMarks(marks, (offset) => this.options.texts.toEditor(shared.fileId, offset)),
+            ),
       );
     }
     this.scheduleLabelExpiry(participants, now);

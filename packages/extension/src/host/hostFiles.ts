@@ -8,6 +8,7 @@ import {
   ProtectionRules,
   readManifest,
   REMOTE_ORIGIN,
+  AcceptedSuggestion,
   LOCAL_ORIGIN,
   ROOM_MAPS,
   toBase64,
@@ -555,6 +556,8 @@ export class HostFiles implements vscode.Disposable {
       case 'changes-data':
       case 'lock-op':
       case 'lock-result':
+      case 'suggest-op':
+      case 'suggest-result':
       case 'terminal-input':
       case 'terminal-output':
       case 'port-open':
@@ -633,7 +636,10 @@ export class HostFiles implements vscode.Disposable {
       replaceText(text, content, LOCAL_ORIGIN);
     }
     const observer = (_event: Y.YTextEvent, transaction: Y.Transaction): void => {
-      if (transaction.origin === REMOTE_ORIGIN) {
+      if (
+        transaction.origin === REMOTE_ORIGIN ||
+        transaction.origin instanceof AcceptedSuggestion
+      ) {
         const current = this.entryOf(fileId)?.path;
         if (current !== undefined && isRuleFile(current)) {
           this.remoteRuleEdits.add(current);

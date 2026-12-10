@@ -360,3 +360,42 @@ header .status {
     width: 13rem;
   }
 }
+
+.cm-suggest-removed {
+  text-decoration: line-through;
+  background: color-mix(in srgb, #d73a49 18%, transparent);
+}
+
+.cm-suggest-added {
+  color: var(--coedit-color);
+  background: color-mix(in srgb, #2ea043 18%, transparent);
+  border-bottom: 1px dashed var(--coedit-color);
+  white-space: pre;
+}
+
+.cm-suggest-own {
+  background: color-mix(in srgb, #2ea043 18%, transparent);
+  outline: 1px dashed color-mix(in srgb, #2ea043 60%, transparent);
+}
+
+.suggestions {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.suggestion {
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.suggestion .meta {
+  font-size: 0.85em;
+  opacity: 0.75;
+  margin: 0;
+}
+
+.suggestion .actions {
+  display: flex;
+  gap: 0.5rem;
+}

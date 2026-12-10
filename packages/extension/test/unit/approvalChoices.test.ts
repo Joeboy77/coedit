@@ -5,6 +5,11 @@ describe('approval choices', () => {
   it('turn each button into a decision, and a dismissal into none', () => {
     expect(decisionFor(APPROVAL_CHOICES.edit)).toEqual({ accept: true, role: 'editor' });
     expect(decisionFor(APPROVAL_CHOICES.view)).toEqual({ accept: true, role: 'viewer' });
+    expect(decisionFor(APPROVAL_CHOICES.suggest)).toEqual({
+      accept: true,
+      role: 'editor',
+      suggest: true,
+    });
     expect(decisionFor(APPROVAL_CHOICES.decline)?.accept).toBe(false);
     expect(decisionFor(undefined)).toBeNull();
   });

@@ -1,12 +1,16 @@
 import {
+  suggestionRange,
   toAbsoluteIndex,
   type CommentError,
+  type FileDraft,
+  type Suggestion,
+  type SuggestionError,
   type CommentThread,
   type Lock,
   type PresenceState,
 } from '@coedit/core';
 import type * as Y from 'yjs';
-import type { LockBand, RemoteMark } from './editor.js';
+import type { LockBand, RemoteMark, SuggestionMark } from './editor.js';
 
 export interface PersonView {
   readonly userId: string;
@@ -112,4 +116,94 @@ const commentErrors: Readonly<Record<CommentError, string>> = {
 
 export function commentErrorText(error: CommentError): string {
   return commentErrors[error];
+}
+
+export interface SuggestionView {
+  readonly id: string;
+  readonly suggestion: Suggestion;
+  readonly from: number;
+  readonly to: number;
+  readonly stale: boolean;
+}
+
+export function suggestionsForFile(
+  suggestions: ReadonlyMap<string, Suggestion>,
+  fileId: string,
+  text: Y.Text,
+): SuggestionView[] {
+  const content = text.toJSON();
+  return [...suggestions]
+    .filter(([, suggestion]) => suggestion.fileId === fileId)
+    .flatMap(([id, suggestion]) => {
+      const range = suggestionRange(text, suggestion);
+      return range === null
+        ? []
+        : [
+            {
+              id,
+              suggestion,
+              from: range.from,
+              to: range.to,
+              stale: content.slice(range.from, range.to) !== suggestion.original,
+            },
+          ];
+    })
+    .sort((first, second) => first.from - second.from);
+}
+
+export function suggestionMarks(
+  views: readonly SuggestionView[],
+  colorOf: (userId: string) => number,
+): SuggestionMark[] {
+  return views.map((view) => ({
+    from: view.from,
+    to: view.to,
+    insert: view.suggestion.insert,
+    color: colorOf(view.suggestion.authorId),
+    label: `${view.suggestion.name} suggests this${view.stale ? ' (out of date)' : ''}`,
+    own: false,
+  }));
+}
+
+export function ownSuggestionMarks(draft: FileDraft): SuggestionMark[] {
+  let shift = 0;
+  return draft.resolved().map((hunk) => {
+    const from = hunk.from + shift;
+    shift += hunk.insert.length - (hunk.to - hunk.from);
+    return {
+      from,
+      to: from + hunk.insert.length,
+      insert: hunk.insert,
+      color: 0,
+      label: 'Your suggestion, waiting for review',
+      own: true,
+    };
+  });
+}
+
+function snippet(text: string, length = 40): string {
+  const flat = text.replace(/\r?\n/g, '⏎');
+  return flat.length > length ? `${flat.slice(0, length - 1)}…` : flat;
+}
+
+export function describeChange(original: string, insert: string): string {
+  if (original === '') {
+    return `Add “${snippet(insert)}”`;
+  }
+  if (insert === '') {
+    return `Delete “${snippet(original)}”`;
+  }
+  return `Replace “${snippet(original)}” with “${snippet(insert)}”`;
+}
+
+const suggestionErrors: Readonly<Record<SuggestionError, string>> = {
+  not_found: 'That suggestion is no longer open.',
+  forbidden: 'Only the host and editors can accept suggestions.',
+  too_many: 'This session has too many suggestions waiting.',
+  stale: 'The code changed since this was suggested, so it can only be rejected.',
+  invalid_range: 'That suggestion no longer matches the file.',
+};
+
+export function suggestionErrorText(error: SuggestionError): string {
+  return suggestionErrors[error];
 }

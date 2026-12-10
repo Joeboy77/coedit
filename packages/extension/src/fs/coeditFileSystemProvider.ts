@@ -1,5 +1,6 @@
 import { LOCAL_ORIGIN, toBase64 } from '@coedit/core';
 import * as vscode from 'vscode';
+import type * as Y from 'yjs';
 import { replaceText } from '../binding/replaceText.js';
 import {
   GuestFileError,
@@ -28,11 +29,16 @@ export const FS_MESSAGES = {
   tooLarge: 'This file is too large to share.',
   unavailable: 'The host did not answer. Try again in a moment.',
   hostAway: 'The host is away. This needs their computer, so try again when they are back.',
+  suggesting:
+    'You are suggesting changes, so you cannot create, rename or delete files. Ask an editor or the host.',
 } as const;
+
+export type DraftText = (fileId: string) => Promise<Y.Text | null>;
 
 export interface Mount {
   readonly uri: vscode.Uri;
   setReadOnly(readOnly: boolean): void;
+  setDrafts(drafts: DraftText | null): void;
   dispose(): void;
 }
 
@@ -42,6 +48,7 @@ interface MountedRoom {
   readonly mtimes: Map<string, number>;
   readonly stop: () => void;
   readOnly: boolean;
+  drafts: DraftText | null;
 }
 
 interface Resolved {
@@ -112,6 +119,7 @@ export class CoEditFileSystemProvider implements vscode.FileSystemProvider {
     const room: MountedRoom = {
       files,
       readOnly,
+      drafts: null,
       mountedAt: Date.now(),
       mtimes: new Map(),
       stop: files.onDidChangePaths.on((paths) => {
@@ -133,6 +141,9 @@ export class CoEditFileSystemProvider implements vscode.FileSystemProvider {
             files.entries().map(({ entry }) => ({ path: entry.path, kind: 'changed' })),
           );
         }
+      },
+      setDrafts: (drafts) => {
+        room.drafts = drafts;
       },
       dispose: () => {
         if (this.rooms.get(authority) === room) {
@@ -208,6 +219,25 @@ export class CoEditFileSystemProvider implements vscode.FileSystemProvider {
     content: Uint8Array,
     options: { readonly create: boolean; readonly overwrite: boolean },
   ): Promise<void> {
+    const suggesting = this.resolve(uri);
+    const { drafts } = suggesting.room;
+    if (drafts !== null && !suggesting.room.readOnly) {
+      const existing = suggesting.room.files.entryAt(suggesting.path);
+      if (existing === null || !options.overwrite) {
+        throw vscode.FileSystemError.NoPermissions(FS_MESSAGES.suggesting);
+      }
+      this.requireEditable(existing, uri);
+      const draft = await guarded(uri, () => drafts(existing.fileId));
+      if (draft === null) {
+        throw vscode.FileSystemError.NoPermissions(FS_MESSAGES.suggesting);
+      }
+      replaceText(draft, decoder.decode(content), LOCAL_ORIGIN);
+      suggesting.room.mtimes.set(
+        suggesting.path,
+        Math.max(Date.now(), (suggesting.room.mtimes.get(suggesting.path) ?? 0) + 1),
+      );
+      return;
+    }
     const { room, path } = this.resolveWritable(uri);
     const shared = room.files.entryAt(path);
     if (shared === null) {
@@ -282,6 +312,9 @@ export class CoEditFileSystemProvider implements vscode.FileSystemProvider {
     const resolved = this.resolve(uri);
     if (resolved.room.readOnly) {
       throw vscode.FileSystemError.NoPermissions(FS_MESSAGES.viewer);
+    }
+    if (resolved.room.drafts !== null) {
+      throw vscode.FileSystemError.NoPermissions(FS_MESSAGES.suggesting);
     }
     return resolved;
   }

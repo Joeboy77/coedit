@@ -26,7 +26,9 @@ export interface SessionSnapshot {
   readonly label: string;
   readonly link: LinkState;
   readonly people: number;
-  readonly guestRole?: 'editor' | 'viewer';
+  readonly guestRole?: 'editor' | 'viewer' | 'suggesting';
+  readonly suggestEveryone?: boolean;
+  readonly openSuggestions?: number;
   readonly invite?: { readonly expiresAt: number | null } | null;
   readonly keepAlive?: boolean;
   readonly restriction?: RoomRestriction | null;
@@ -49,6 +51,16 @@ function portName(port: PortSnapshot): string {
   return port.label === ''
     ? `Port ${String(port.port)}`
     : `${port.label} (port ${String(port.port)})`;
+}
+
+function suggestionsRow(count: number): SessionRow {
+  return {
+    id: 'suggestions',
+    label: 'Suggestions',
+    description: count === 0 ? 'none waiting' : `${String(count)} waiting`,
+    icon: 'git-pull-request-draft',
+    command: 'coedit.reviewSuggestions',
+  };
 }
 
 export function sessionRows(snapshot: SessionSnapshot): SessionRow[] {
@@ -94,6 +106,17 @@ export function sessionRows(snapshot: SessionSnapshot): SessionRow[] {
         command: 'coedit.restrictJoining',
       },
       {
+        id: 'suggestMode',
+        label:
+          snapshot.suggestEveryone === true
+            ? 'Guests suggest changes for you to accept'
+            : 'Editors change files directly',
+        description: 'click to change',
+        icon: snapshot.suggestEveryone === true ? 'git-pull-request-draft' : 'edit',
+        command: 'coedit.toggleSuggestEveryone',
+      },
+      suggestionsRow(snapshot.openSuggestions ?? 0),
+      {
         id: 'recording',
         label: snapshot.recording ? 'Recording session history' : 'Not recording history',
         description: 'click to change',
@@ -127,6 +150,9 @@ export function sessionRows(snapshot: SessionSnapshot): SessionRow[] {
       description: `${snapshot.guestRole ?? 'viewer'} · ${status}`,
       icon: 'broadcast',
     },
+    ...((snapshot.openSuggestions ?? 0) > 0 || snapshot.guestRole === 'suggesting'
+      ? [suggestionsRow(snapshot.openSuggestions ?? 0)]
+      : []),
     ...(snapshot.recording
       ? [
           {

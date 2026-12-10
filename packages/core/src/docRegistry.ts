@@ -167,6 +167,8 @@ export class DocRegistry {
       case 'changes-data':
       case 'lock-op':
       case 'lock-result':
+      case 'suggest-op':
+      case 'suggest-result':
       case 'terminal-input':
       case 'terminal-output':
       case 'port-open':

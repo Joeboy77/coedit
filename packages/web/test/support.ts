@@ -2,6 +2,7 @@ import { createServer, type AddressInfo } from 'node:net';
 import {
   DocRegistry,
   HostComments,
+  HostSuggestions,
   RelayApi,
   RoomClient,
   writeManifestEntry,
@@ -76,6 +77,7 @@ export interface TestHost {
   readonly registry: DocRegistry;
   readonly roomDoc: Y.Doc;
   readonly comments: HostComments;
+  readonly suggestions: HostSuggestions;
   readonly invite: WebInvite;
   readonly fileIds: ReadonlyMap<string, string>;
   text(path: string): Y.Text;
@@ -151,12 +153,30 @@ export async function hostRoom(
     userId: session.userId,
     displayName: 'Hana',
   });
+  const textOf = (fileId: string): Y.Text | null => docs.get(fileId)?.getText('content') ?? null;
+  const suggestions = new HostSuggestions({
+    roomId: room.roomId,
+    roomDoc,
+    client,
+    userId: session.userId,
+    displayName: 'Hana',
+    textOf,
+    load: (fileId) => Promise.resolve(textOf(fileId)),
+    setRole: (userId, role) => {
+      client.sendControl('role-set', { userId, role });
+    },
+    credit: () => undefined,
+    flush: () => {
+      registry.flush();
+    },
+  });
   return {
     userId: session.userId,
     client,
     registry,
     roomDoc,
     comments,
+    suggestions,
     invite: {
       serverUrl: relay.serverUrl,
       roomId: room.roomId,
@@ -174,6 +194,7 @@ export async function hostRoom(
     },
     close: () => {
       comments.dispose();
+      suggestions.dispose();
       registry.dispose();
       client.close();
     },

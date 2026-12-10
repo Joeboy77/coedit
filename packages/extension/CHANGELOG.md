@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Suggestion mode.** Let people propose changes instead of editing your files directly, like suggesting in a shared document. Choose **Allow Suggesting** when someone asks to join, right-click a participant and choose **Switch to Suggesting**, or turn it on for every guest with **CoEdit: Suggestion Mode for Everyone (On/Off)**. Suggestions show as struck-through text and new text in the author's colour. Accept or reject them from the hover or with **CoEdit: Review Suggestions…**, **Accept All Suggestions…** and **Reject All Suggestions…**. Accepted suggestions land exactly as suggested and credit their author. The relay treats suggesting guests as viewers, so a modified client cannot change your files. Browser guests can suggest too, and browser editors can review suggestions.
+
 ## 2.0.0
 
 - **Join from a browser.** Invite links now offer **Join in this browser instead**, so people without VS Code can edit with you from a web page with live cursors, follow mode and comments. The session key never leaves the link, and you still approve everyone.

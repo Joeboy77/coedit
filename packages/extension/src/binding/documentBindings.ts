@@ -16,6 +16,7 @@ export type EditGuard = (uri: vscode.Uri, edit: EditExtent) => boolean;
 export class DocumentBindings implements vscode.Disposable {
   readonly onDidChange = new Emitter<undefined>();
   private readonly tracked = new Map<string, Y.Text>();
+  private readonly unguarded = new Set<string>();
   private readonly active = new Map<string, BoundText>();
   private readonly subscriptions: vscode.Disposable[];
   private guard: EditGuard | null = null;
@@ -36,9 +37,14 @@ export class DocumentBindings implements vscode.Disposable {
     ];
   }
 
-  track(uri: vscode.Uri, text: Y.Text): void {
+  track(uri: vscode.Uri, text: Y.Text, options: { readonly guarded?: boolean } = {}): void {
     const key = uri.toString();
     this.tracked.set(key, text);
+    if (options.guarded === false) {
+      this.unguarded.add(key);
+    } else {
+      this.unguarded.delete(key);
+    }
     const open = vscode.workspace.textDocuments.find((document) => document.uri.toString() === key);
     if (open !== undefined) {
       this.bindIfTracked(open);
@@ -48,6 +54,7 @@ export class DocumentBindings implements vscode.Disposable {
   untrack(uri: vscode.Uri): void {
     const key = uri.toString();
     this.tracked.delete(key);
+    this.unguarded.delete(key);
     this.unbind(key);
   }
 
@@ -81,7 +88,7 @@ export class DocumentBindings implements vscode.Disposable {
       return;
     }
     const binding = new DocumentBinding(text, new VscodeBoundDocument(document), {
-      isLocked: (edit) => this.guard?.(document.uri, edit) ?? false,
+      isLocked: (edit) => !this.unguarded.has(key) && (this.guard?.(document.uri, edit) ?? false),
       onTrace: (event) => {
         this.log.debug(`Binding ${document.uri.path}: ${event}`);
       },

@@ -373,6 +373,7 @@ describe('terminal text', () => {
       rttMs: null,
       canRun: true,
       canType: true,
+      suggesting: false,
       followedByYou: false,
       followsYou: false,
     };

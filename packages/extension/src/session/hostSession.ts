@@ -54,6 +54,7 @@ import { lowDataMode } from './networkMode.js';
 import { formatInviteLink } from './inviteLink.js';
 import { HostComments } from '../comments/commentService.js';
 import { HostLocks } from '../locks/lockService.js';
+import { HostSuggestions } from '../suggestions/suggestionService.js';
 import { HostTerminal } from '../terminal/terminalService.js';
 import { startShell, shellName } from '../terminal/shell.js';
 import { HistoryRecorder } from '../history/historyRecorder.js';
@@ -69,6 +70,7 @@ import { openRoomConnection, type RoomConnection } from './roomConnection.js';
 import { sessionEndReason } from './closeReasons.js';
 import { ConnectionStatus } from './connectionStatus.js';
 import type {
+  JoinDecision,
   Session,
   SessionEnd,
   SessionEnvironment,
@@ -311,6 +313,7 @@ export class HostSession implements Session {
   private readonly invites: HostInvites;
   readonly comments: HostComments;
   readonly locks: HostLocks;
+  readonly suggestions: HostSuggestions;
   readonly terminal: HostTerminal;
   readonly onDidChangeRecording = new Emitter<boolean>();
   readonly onDidChangeShared = new Emitter<undefined>();
@@ -361,6 +364,29 @@ export class HostSession implements Session {
         environment.log.warn(
           `Reverted an edit by ${name} inside a line lock held by ${lock.name}.`,
         );
+      },
+    });
+    this.suggestions = new HostSuggestions({
+      roomId: room.roomId,
+      roomDoc: room.roomDoc,
+      client: room.connection.client,
+      userId: environment.userId,
+      displayName: environment.displayName,
+      textOf: (fileId) => parts.texts.get(fileId)?.text ?? null,
+      load: async (fileId) => (await parts.texts.ensure(fileId))?.text ?? null,
+      setRole: (userId, role) => {
+        this.setRole(userId, role);
+      },
+      credit: (fileId, authorId) => {
+        const uri = parts.files.uriOfFile(fileId);
+        if (uri !== null) {
+          void environment.authorship
+            .record(uri, [contributorOf(room.roomDoc, room.connection.client, authorId)])
+            .catch(() => undefined);
+        }
+      },
+      flush: () => {
+        room.connection.registry.flush();
       },
     });
     this.terminal = new HostTerminal({
@@ -1057,13 +1083,17 @@ export class HostSession implements Session {
     await this.environment.leaveStore.clear(this.roomId);
   }
 
-  private async answer(
-    userId: string,
-    decision: Promise<{ accept: boolean; role: GuestRole } | null>,
-  ): Promise<void> {
+  private async answer(userId: string, decision: Promise<JoinDecision | null>): Promise<void> {
     const answer = await decision;
     if (answer !== null && !this.ended) {
-      this.room.connection.client.sendControl('join-decision', { userId, ...answer });
+      const role = answer.accept
+        ? this.suggestions.admit(userId, answer.role, answer.suggest === true)
+        : answer.role;
+      this.room.connection.client.sendControl('join-decision', {
+        userId,
+        accept: answer.accept,
+        role,
+      });
     }
   }
 
@@ -1085,6 +1115,7 @@ export class HostSession implements Session {
     this.runner.dispose();
     this.comments.dispose();
     this.locks.dispose();
+    this.suggestions.dispose();
     this.terminal.dispose();
     this.status.dispose();
     this.compactor.dispose();

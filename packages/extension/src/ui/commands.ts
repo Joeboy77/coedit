@@ -226,7 +226,19 @@ function hostAndTarget(sessions: SessionManager, item: unknown): [HostSession, P
 
 function setRole(sessions: SessionManager, item: unknown, role: GuestRole): void {
   const target = hostAndTarget(sessions, item);
-  target?.[0].setRole(target[1].userId, role);
+  if (target === null) {
+    return;
+  }
+  const [session, person] = target;
+  if (session.suggestions.isSuggesting(person.userId)) {
+    session.suggestions.setSuggesting(person.userId, false);
+  }
+  session.setRole(person.userId, role);
+}
+
+function setSuggesting(sessions: SessionManager, item: unknown, on: boolean): void {
+  const target = hostAndTarget(sessions, item);
+  target?.[0].suggestions.setSuggesting(target[1].userId, on);
 }
 
 async function removeParticipant(sessions: SessionManager, item: unknown): Promise<void> {
@@ -425,6 +437,12 @@ export function registerCommands(
     }),
     vscode.commands.registerCommand(COMMAND_IDS.makeViewer, (item: unknown) => {
       setRole(sessions, item, 'viewer');
+    }),
+    vscode.commands.registerCommand(COMMAND_IDS.switchToSuggesting, (item: unknown) => {
+      setSuggesting(sessions, item, true);
+    }),
+    vscode.commands.registerCommand(COMMAND_IDS.letEditDirectly, (item: unknown) => {
+      setSuggesting(sessions, item, false);
     }),
     vscode.commands.registerCommand(
       COMMAND_IDS.removeParticipant,

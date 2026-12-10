@@ -406,6 +406,49 @@
         "title": "Give Back Control of the Shared Terminal",
         "category": "CoEdit",
         "icon": "$(play)"
+      },
+      {
+        "command": "coedit.acceptSuggestion",
+        "title": "Accept Suggestion",
+        "category": "CoEdit",
+        "icon": "$(check)"
+      },
+      {
+        "command": "coedit.rejectSuggestion",
+        "title": "Reject Suggestion",
+        "category": "CoEdit",
+        "icon": "$(close)"
+      },
+      {
+        "command": "coedit.acceptAllSuggestions",
+        "title": "Accept All Suggestions\u2026",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.rejectAllSuggestions",
+        "title": "Reject All Suggestions\u2026",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.reviewSuggestions",
+        "title": "Review Suggestions\u2026",
+        "category": "CoEdit",
+        "icon": "$(git-pull-request-draft)"
+      },
+      {
+        "command": "coedit.toggleSuggestEveryone",
+        "title": "Suggestion Mode for Everyone (On/Off)",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.switchToSuggesting",
+        "title": "Switch to Suggesting",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.letEditDirectly",
+        "title": "Let Edit Directly",
+        "category": "CoEdit"
       }
     ],
     "menus": {
@@ -613,6 +656,38 @@
         {
           "command": "coedit.giveTerminalControl",
           "when": "coedit.isHost"
+        },
+        {
+          "command": "coedit.acceptSuggestion",
+          "when": "coedit.inSession"
+        },
+        {
+          "command": "coedit.rejectSuggestion",
+          "when": "coedit.inSession"
+        },
+        {
+          "command": "coedit.acceptAllSuggestions",
+          "when": "coedit.inSession"
+        },
+        {
+          "command": "coedit.rejectAllSuggestions",
+          "when": "coedit.inSession"
+        },
+        {
+          "command": "coedit.reviewSuggestions",
+          "when": "coedit.inSession"
+        },
+        {
+          "command": "coedit.toggleSuggestEveryone",
+          "when": "coedit.isHost"
+        },
+        {
+          "command": "coedit.switchToSuggesting",
+          "when": "false"
+        },
+        {
+          "command": "coedit.letEditDirectly",
+          "when": "false"
         }
       ],
       "explorer/context": [
@@ -652,12 +727,12 @@
         },
         {
           "command": "coedit.makeEditor",
-          "when": "view == coedit.participants && coedit.isHost && viewItem =~ /^coedit\\.participant\\.viewer/",
+          "when": "view == coedit.participants && coedit.isHost && viewItem =~ /^coedit\\.participant\\.(viewer|suggester)/",
           "group": "1_role@1"
         },
         {
           "command": "coedit.makeViewer",
-          "when": "view == coedit.participants && coedit.isHost && viewItem =~ /^coedit\\.participant\\.editor/",
+          "when": "view == coedit.participants && coedit.isHost && viewItem =~ /^coedit\\.participant\\.(editor|suggester)/",
           "group": "1_role@1"
         },
         {
@@ -709,6 +784,16 @@
           "command": "coedit.disallowTerminal",
           "when": "view == coedit.participants && coedit.isHost && viewItem =~ /\\.terminal$/",
           "group": "1_role@3"
+        },
+        {
+          "command": "coedit.switchToSuggesting",
+          "when": "view == coedit.participants && coedit.isHost && viewItem =~ /^coedit\\.participant\\.(editor|viewer)/",
+          "group": "1_role@1"
+        },
+        {
+          "command": "coedit.letEditDirectly",
+          "when": "view == coedit.participants && coedit.isHost && viewItem =~ /^coedit\\.participant\\.suggester/",
+          "group": "1_role@1"
         }
       ],
       "comments/commentThread/context": [
@@ -779,6 +864,11 @@
           "command": "coedit.releaseLock",
           "when": "coedit.inSession && resourceScheme != output",
           "group": "coedit@2"
+        },
+        {
+          "command": "coedit.reviewSuggestions",
+          "when": "coedit.inSession && resourceScheme != output",
+          "group": "coedit@3"
         }
       ]
     },
@@ -913,7 +1003,7 @@
         "coedit.perUserUndo": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "In shared files, undo and redo only your own changes, never someone else\u2019s. Turn off to use VS Code\u2019s normal undo, which can undo other people\u2019s typing."
+          "markdownDescription": "In shared files, undo and redo only your own changes, never someone else’s. Turn off to use VS Code’s normal undo, which can undo other people’s typing."
         },
         "coedit.offerProblemReports": {
           "type": "boolean",

@@ -143,6 +143,10 @@ describe('review workflow', () => {
     await share(root, false);
     const uri = vscode.Uri.file(join(root, 'app.ts'));
     await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    await waitFor(
+      () => (api.sessions.current?.texts.at(uri) ?? null) !== null,
+      'the file to share',
+    );
     await api.comments.addComment(uri, new vscode.Range(1, 0, 1, 5), 'Why two?');
     await api.comments.addComment(uri, new vscode.Range(0, 0, 0, 5), 'Move the token out');
 

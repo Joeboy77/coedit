@@ -50,6 +50,7 @@ export class NotificationApprovals implements ApprovalPrompt {
     const choice = await vscode.window.showInformationMessage(
       describeRequest(request),
       APPROVAL_CHOICES.edit,
+      APPROVAL_CHOICES.suggest,
       APPROVAL_CHOICES.view,
       APPROVAL_CHOICES.decline,
     );

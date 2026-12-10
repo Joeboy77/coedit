@@ -1,4 +1,9 @@
-import { toAbsoluteIndex, toRelativePosition, type CommentOutcome } from '@coedit/core';
+import {
+  toAbsoluteIndex,
+  toRelativePosition,
+  type CommentOutcome,
+  type SuggestionOutcome,
+} from '@coedit/core';
 import type { ViewUpdate } from '@codemirror/view';
 import type { PresenceState } from '@coedit/core';
 import type * as Y from 'yjs';
@@ -7,7 +12,18 @@ import { DISPLAY_NAME_ITEM, loadDeviceKeys } from './deviceKeys.js';
 import { button, clear, el } from './dom.js';
 import { createEditor, type EditorHandle } from './editor.js';
 import { buildTree, openability, type TreeNode } from './fileTree.js';
-import { commentErrorText, lineAt, lockBands, remoteMarks, threadsForFile } from './viewModel.js';
+import {
+  commentErrorText,
+  describeChange,
+  lineAt,
+  lockBands,
+  ownSuggestionMarks,
+  remoteMarks,
+  suggestionErrorText,
+  suggestionMarks,
+  suggestionsForFile,
+  threadsForFile,
+} from './viewModel.js';
 import { WebGuest } from './webGuest.js';
 import type { WebInvite } from './webInvite.js';
 
@@ -27,6 +43,7 @@ interface OpenFile {
   readonly fileId: string;
   readonly path: string;
   readonly editor: EditorHandle;
+  readonly live: Y.Text;
 }
 
 export class WebApp {
@@ -53,6 +70,16 @@ export class WebApp {
     this.threadList,
   );
   private renderedThreads = '';
+  private renderedSuggestions = '';
+  private readonly suggestionError = el('p', { className: 'error' });
+  private readonly suggestionList = el('div', { className: 'suggestion-list' });
+  private readonly suggestionsPanel = el(
+    'section',
+    { className: 'suggestions' },
+    el('h2', { text: 'Suggestions' }),
+    this.suggestionError,
+    this.suggestionList,
+  );
 
   constructor(
     private readonly root: HTMLElement,
@@ -156,6 +183,7 @@ export class WebApp {
       this.files,
     );
     const main = el('section', { className: 'main' }, this.fileTitle, this.notice, this.editorHost);
+    this.comments.prepend(this.suggestionsPanel);
     this.root.replaceChildren(
       el(
         'div',
@@ -184,6 +212,14 @@ export class WebApp {
     guest.comments.onDidChange.on(() => {
       this.renderComments();
     });
+    guest.onSuggestionsChanged.on(() => {
+      this.renderSuggestions();
+    });
+    guest.onSuggestingChanged.on(() => {
+      this.renderStatus();
+      this.renderFiles();
+      void this.reopen();
+    });
     guest.onFollowedTo.on((state) => {
       void this.followTo(state);
     });
@@ -194,7 +230,28 @@ export class WebApp {
     this.renderPeople();
     this.renderFiles();
     this.renderComments();
+    this.renderSuggestions();
     this.showNotice('Choose a file to open it.');
+  }
+
+  private async reopen(): Promise<void> {
+    const fileId = this.open?.fileId ?? null;
+    this.closeEditor();
+    if (fileId !== null) {
+      await this.openFile(fileId);
+    } else {
+      this.renderSuggestions();
+    }
+  }
+
+  private toEditor(offset: number): number {
+    const { guest, open } = this;
+    return open === null ? offset : (guest?.draftOf(open.fileId)?.toDraft(offset) ?? offset);
+  }
+
+  private toLive(offset: number): number {
+    const { guest, open } = this;
+    return open === null ? offset : (guest?.draftOf(open.fileId)?.toLive(offset) ?? offset);
   }
 
   private renderStatus(): void {
@@ -202,7 +259,7 @@ export class WebApp {
     if (guest === null) {
       return;
     }
-    const role = guest.canEdit ? 'editor' : 'viewer';
+    const role = guest.suggesting ? 'suggesting' : guest.canEdit ? 'editor' : 'viewer';
     const link = !guest.client.isOpen
       ? 'reconnecting…'
       : guest.hostPresent
@@ -316,13 +373,13 @@ export class WebApp {
       return null;
     }
     if (this.open?.fileId === fileId) {
-      return this.open.editor.text;
+      return this.open.live;
     }
     const entry = guest.files().get(fileId);
     if (entry === undefined) {
       return null;
     }
-    const kind = openability(entry, guest.canEdit);
+    const kind = openability(entry, guest.canType);
     if (kind === 'protected') {
       this.showNotice(`${entry.path} is protected. Its contents never leave the host's computer.`);
       return null;
@@ -332,9 +389,9 @@ export class WebApp {
       return null;
     }
     this.showNotice(`Opening ${entry.path}…`);
-    let text: Y.Text;
+    let live: Y.Text;
     try {
-      text = await guest.openText(fileId);
+      live = await guest.openText(fileId);
     } catch (error) {
       this.showNotice(error instanceof Error ? error.message : 'Could not open this file.');
       return null;
@@ -342,6 +399,7 @@ export class WebApp {
     this.closeEditor();
     this.notice.hidden = true;
     clear(this.editorHost);
+    const text = guest.editorText(fileId, live);
     const editor = createEditor({
       parent: this.editorHost,
       styleNonce: styleNonce(),
@@ -355,14 +413,20 @@ export class WebApp {
         this.status.textContent = 'Someone has locked those lines.';
       },
     });
-    this.open = { fileId, path: entry.path, editor };
-    this.fileTitle.textContent = kind === 'read_only' ? `${entry.path} (read-only)` : entry.path;
+    this.open = { fileId, path: entry.path, editor, live };
+    this.fileTitle.textContent =
+      kind === 'read_only'
+        ? `${entry.path} (read-only)`
+        : guest.suggesting
+          ? `${entry.path} (suggesting)`
+          : entry.path;
     this.renderFiles();
     this.renderRemote();
     this.renderLocks();
     this.renderComments();
+    this.renderSuggestions();
     this.sharePresence(false);
-    return text;
+    return live;
   }
 
   private closeEditor(): void {
@@ -389,7 +453,7 @@ export class WebApp {
     const open = this.open;
     const entry = open === null ? undefined : this.guest?.files().get(open.fileId);
     if (open !== null && entry !== undefined && this.guest !== null) {
-      open.editor.setReadOnly(openability(entry, this.guest.canEdit) !== 'editable');
+      open.editor.setReadOnly(openability(entry, this.guest.canType) !== 'editable');
     }
   }
 
@@ -398,7 +462,14 @@ export class WebApp {
     if (guest === null || open === null) {
       return;
     }
-    open.editor.setRemote(remoteMarks(guest.people(), open.fileId, open.editor.text));
+    open.editor.setRemote(
+      remoteMarks(guest.people(), open.fileId, open.live).map((mark) => ({
+        ...mark,
+        from: this.toEditor(mark.from),
+        to: this.toEditor(mark.to),
+        head: this.toEditor(mark.head),
+      })),
+    );
   }
 
   private renderLocks(): void {
@@ -411,15 +482,16 @@ export class WebApp {
       lockBands(
         guest.locks(open.fileId),
         guest.userId,
-        open.editor.text,
+        open.live,
         (userId) => colors.get(userId) ?? 0,
-      ),
+      ).map((band) => ({ ...band, from: this.toEditor(band.from), to: this.toEditor(band.to) })),
     );
   }
 
   private activity(update: ViewUpdate): void {
     if (update.docChanged) {
       this.renderComments();
+      this.renderSuggestions();
     }
     if (update.selectionSet || update.docChanged || update.viewportChanged) {
       const typed = update.transactions.some(
@@ -443,16 +515,18 @@ export class WebApp {
         guest.presence.update({ fileId: null, selections: [], visible: null });
         return;
       }
-      const { text, view } = open.editor;
+      const { view } = open.editor;
+      const text = open.live;
+      const at = (offset: number) => toRelativePosition(text, this.toLive(offset));
       guest.presence.update({
         fileId: open.fileId,
         selections: view.state.selection.ranges.slice(0, 64).map((range) => ({
-          anchor: toRelativePosition(text, range.anchor),
-          head: toRelativePosition(text, range.head),
+          anchor: at(range.anchor),
+          head: at(range.head),
         })),
         visible: {
-          start: toRelativePosition(text, view.viewport.from),
-          end: toRelativePosition(text, view.viewport.to),
+          start: at(view.viewport.from),
+          end: at(view.viewport.to),
         },
         ...(typed ? { typingAt: Date.now() } : {}),
       });
@@ -471,7 +545,7 @@ export class WebApp {
     const position = state.selections[0]?.head ?? state.visible?.start;
     const index = position === undefined ? null : toAbsoluteIndex(text, position);
     if (index !== null) {
-      open.editor.reveal(index);
+      open.editor.reveal(this.toEditor(index));
     }
   }
 
@@ -485,7 +559,7 @@ export class WebApp {
       );
       return;
     }
-    const views = threadsForFile(guest.comments.threads(), open.fileId, open.editor.text);
+    const views = threadsForFile(guest.comments.threads(), open.fileId, open.live);
     open.editor.setCommentLines(
       views
         .filter((view) => !view.thread.resolved && view.line !== null)
@@ -573,13 +647,13 @@ export class WebApp {
       return;
     }
     const range = open.editor.view.state.selection.main;
-    const { text } = open.editor;
+    const text = open.live;
     this.runComment(
       guest.comments.request({
         kind: 'add',
         fileId: open.fileId,
-        start: toRelativePosition(text, range.from),
-        end: toRelativePosition(text, range.to),
+        start: toRelativePosition(text, this.toLive(range.from)),
+        end: toRelativePosition(text, this.toLive(range.to)),
         body,
       }),
     );
@@ -606,7 +680,7 @@ export class WebApp {
     if (open === null || line === null) {
       return null;
     }
-    const content = open.editor.text.toJSON();
+    const content = open.live.toJSON();
     let offset = 0;
     for (let current = 1; current < line; current += 1) {
       const next = content.indexOf('\n', offset);
@@ -615,7 +689,95 @@ export class WebApp {
       }
       offset = next + 1;
     }
-    return lineAt(content, offset) === line ? offset : null;
+    return lineAt(content, offset) === line ? this.toEditor(offset) : null;
+  }
+
+  private renderSuggestions(): void {
+    const { guest, open } = this;
+    if (guest === null) {
+      return;
+    }
+    const colors = new Map(guest.people().map((person) => [person.userId, person.color]));
+    const draft = open === null ? null : guest.draftOf(open.fileId);
+    const views =
+      open === null
+        ? []
+        : suggestionsForFile(guest.suggestions.suggestions(), open.fileId, open.live);
+    if (open !== null) {
+      open.editor.setSuggestions(
+        draft === null
+          ? suggestionMarks(views, (userId) => colors.get(userId) ?? 0)
+          : ownSuggestionMarks(draft),
+      );
+    }
+    const canReview = guest.suggestions.canReview();
+    const all = [...guest.suggestions.suggestions()].filter(
+      ([, suggestion]) => canReview || suggestion.authorId === guest.userId,
+    );
+    const signature = JSON.stringify([all, canReview, guest.suggesting]);
+    if (signature === this.renderedSuggestions) {
+      return;
+    }
+    this.renderedSuggestions = signature;
+    this.suggestionsPanel.hidden = all.length === 0 && !guest.suggesting;
+    this.suggestionList.replaceChildren();
+    if (all.length === 0) {
+      this.suggestionList.append(
+        el('p', {
+          className: 'note',
+          text: guest.suggesting
+            ? 'You are suggesting. Type in a file and the host or an editor accepts your changes.'
+            : 'No suggestions waiting.',
+        }),
+      );
+    }
+    for (const [id, suggestion] of all) {
+      const mine = suggestion.authorId === guest.userId;
+      const actions = el('div', { className: 'actions' });
+      if (canReview) {
+        actions.append(
+          button(
+            'Accept',
+            () => {
+              this.runSuggestion(guest.suggestions.request({ kind: 'accept', ids: [id] }));
+            },
+            'button primary',
+          ),
+        );
+      }
+      actions.append(
+        button(mine && !canReview ? 'Withdraw' : 'Reject', () => {
+          this.runSuggestion(guest.suggestions.request({ kind: 'reject', ids: [id] }));
+        }),
+      );
+      const path = guest.files().get(suggestion.fileId)?.path ?? 'a shared file';
+      const item = el(
+        'article',
+        { className: 'suggestion' },
+        el('p', { className: 'meta', text: `${mine ? 'You' : suggestion.name} · ${path}` }),
+        el('p', { text: describeChange(suggestion.original, suggestion.insert) }),
+        actions,
+      );
+      item.addEventListener('dblclick', () => {
+        void this.openFile(suggestion.fileId);
+      });
+      this.suggestionList.append(item);
+    }
+  }
+
+  private runSuggestion(work: Promise<SuggestionOutcome>): void {
+    this.suggestionError.textContent = '';
+    work.then(
+      (outcome) => {
+        if (!outcome.ok) {
+          this.suggestionError.textContent = suggestionErrorText(outcome.error);
+        }
+      },
+      (failure: unknown) => {
+        this.suggestionError.textContent =
+          failure instanceof Error ? failure.message : 'The host did not answer.';
+      },
+    );
   }
 
   private end(message: string): void {

@@ -11,6 +11,8 @@ export const ROOM_MAPS = {
   ports: 'ports',
   locks: 'locks',
   terminal: 'terminal',
+  suggestions: 'suggestions',
+  suggesters: 'suggesters',
 } as const;
 
 const scopeKindSchema = z.enum(['file', 'files', 'folder', 'workspace']);
@@ -22,6 +24,7 @@ const roomMetaSchema = z.object({
   keepAlive: z.boolean(),
   scopeKind: scopeKindSchema,
   recording: z.boolean().optional(),
+  suggestEveryone: z.boolean().optional(),
 });
 
 const manifestEntrySchema = z.object({
@@ -71,4 +74,8 @@ export function readManifest(roomDoc: Y.Doc): Map<string, ManifestEntry> {
     }
   }
   return manifest;
+}
+
+export function setSuggestEveryone(roomDoc: Y.Doc, on: boolean): void {
+  roomDoc.getMap<unknown>(ROOM_MAPS.meta).set('suggestEveryone', on);
 }

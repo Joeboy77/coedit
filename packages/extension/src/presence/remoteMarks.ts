@@ -63,3 +63,15 @@ export function nextLabelExpiry(participants: readonly Participant[], now: numbe
     .map((typingAt) => typingAt + NAME_LABEL_MS);
   return expiries.length === 0 ? null : Math.min(...expiries);
 }
+
+export function editorMarks(marks: RemoteMarks, toEditor: (offset: number) => number): RemoteMarks {
+  return {
+    ...marks,
+    cursors: marks.cursors.map(toEditor),
+    selections: marks.selections.map((selection) => ({
+      ...selection,
+      start: toEditor(selection.start),
+      end: toEditor(selection.end),
+    })),
+  };
+}

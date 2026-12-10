@@ -3,6 +3,7 @@ import type { JoinDecision } from '../session/session.js';
 
 export const APPROVAL_CHOICES = {
   edit: 'Allow Editing',
+  suggest: 'Allow Suggesting',
   view: 'Allow Viewing',
   decline: 'Decline',
 } as const;
@@ -15,6 +16,7 @@ export function describeRequest(request: JoinRequest): string {
 
 const decisions: Readonly<Record<string, JoinDecision>> = {
   [APPROVAL_CHOICES.edit]: { accept: true, role: 'editor' },
+  [APPROVAL_CHOICES.suggest]: { accept: true, role: 'editor', suggest: true },
   [APPROVAL_CHOICES.view]: { accept: true, role: 'viewer' },
   [APPROVAL_CHOICES.decline]: { accept: false, role: 'viewer' },
 };

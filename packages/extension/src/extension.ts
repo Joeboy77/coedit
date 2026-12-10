@@ -32,6 +32,7 @@ import { SharedUndo } from './undo/sharedUndo.js';
 import { join } from 'node:path';
 import { CommentsView } from './comments/commentsView.js';
 import { LocksView } from './locks/locksView.js';
+import { SuggestionsView } from './suggestions/suggestionsView.js';
 import { SharedTerminals } from './terminal/terminalView.js';
 import { HistoryPanels } from './history/historyPanel.js';
 import { FileBadges } from './presence/fileBadges.js';
@@ -50,6 +51,7 @@ export interface CoEditApi {
   readonly sidebar: Sidebar;
   readonly comments: CommentsView;
   readonly locks: LocksView;
+  readonly suggestions: SuggestionsView;
   readonly terminals: SharedTerminals;
   readonly recordingStatus: RecordingStatus;
   readonly fileBadges: FileBadges;
@@ -144,6 +146,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
   const locks = new LocksView(sessions, bindings, (error) => {
     void problems.showError(log.clean(error instanceof Error ? error.message : String(error)));
   });
+  const suggestions = new SuggestionsView(sessions, (error) => {
+    void problems.showError(log.clean(error instanceof Error ? error.message : String(error)));
+  });
   const terminals = new SharedTerminals(sessions, (error) => {
     void problems.showError(log.clean(error instanceof Error ? error.message : String(error)));
   });
@@ -164,6 +169,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     historyPanels,
     comments,
     locks,
+    suggestions,
     terminals,
     undo,
     vscode.commands.registerCommand(COMMAND_IDS.openHistory, async () => {
@@ -254,6 +260,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     reviews: reviewBases,
     comments,
     locks,
+    suggestions,
     terminals,
     profiles,
     log,

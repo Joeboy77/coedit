@@ -2,6 +2,11 @@ import { idSchema } from '@coedit/protocol';
 import { z } from 'zod';
 import { COMMENT_ERRORS, commentOperationSchema } from '../comments/commentRoom.js';
 import { LOCK_ERRORS, lockOperationSchema } from '../locks/lockRoom.js';
+import {
+  MAX_SUGGESTIONS,
+  SUGGESTION_ERRORS,
+  suggestionOperationSchema,
+} from '../suggestions/suggestionRoom.js';
 import { portNumberSchema } from '../ports/portRoom.js';
 import { terminalLineSchema } from '../terminal/terminalRoom.js';
 import {
@@ -174,6 +179,22 @@ export const filePayloadSchemas = {
       requestId: requestIdSchema,
       ok: z.literal(false),
       error: z.enum(LOCK_ERRORS),
+    }),
+  ]),
+  'suggest-op': z.strictObject({
+    requestId: requestIdSchema,
+    operation: suggestionOperationSchema,
+  }),
+  'suggest-result': z.discriminatedUnion('ok', [
+    z.strictObject({
+      requestId: requestIdSchema,
+      ok: z.literal(true),
+      ids: z.array(idSchema).max(MAX_SUGGESTIONS),
+    }),
+    z.strictObject({
+      requestId: requestIdSchema,
+      ok: z.literal(false),
+      error: z.enum(SUGGESTION_ERRORS),
     }),
   ]),
   'run-state': z.strictObject({

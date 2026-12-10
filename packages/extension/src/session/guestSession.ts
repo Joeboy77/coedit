@@ -29,6 +29,8 @@ import {
 import { ConnectionStatus } from './connectionStatus.js';
 import { GuestComments } from '../comments/commentService.js';
 import { GuestLocks } from '../locks/lockService.js';
+import { GuestSuggestions } from '../suggestions/suggestionService.js';
+import { suggestionErrorText } from '../suggestions/suggestionText.js';
 import { GuestTerminal } from '../terminal/terminalService.js';
 import { requestChanges } from '../review/changesShare.js';
 import { requestHistory } from '../history/historyShare.js';
@@ -88,6 +90,7 @@ export class GuestSession implements Session {
   readonly runs: GuestRunner;
   readonly comments: GuestComments;
   readonly locks: GuestLocks;
+  readonly suggestions: GuestSuggestions;
   readonly terminal: GuestTerminal;
   readonly ports: PortGuest;
   readonly onDidChangeRecording = new Emitter<boolean>();
@@ -97,6 +100,7 @@ export class GuestSession implements Session {
   private readonly stopFollowing: () => void;
   private readonly stopWatchingMeta: () => void;
   private ended = false;
+  private sendFailureShown = false;
 
   private constructor(
     readonly roomId: string,
@@ -145,6 +149,25 @@ export class GuestSession implements Session {
       },
       meta.hostUserId,
     );
+    this.suggestions = new GuestSuggestions({
+      roomId,
+      roomDoc: kept.roomDoc,
+      client: connection.client,
+      userId: environment.userId,
+      displayName: environment.displayName,
+      textOf: (fileId) => texts.get(fileId)?.text ?? null,
+      hostUserId: meta.hostUserId,
+      onSendFailed: (error) => {
+        environment.log.warn(`A suggestion was not delivered: ${error}`);
+        if (!this.sendFailureShown && error !== 'timeout') {
+          this.sendFailureShown = true;
+          void vscode.window.showWarningMessage(suggestionErrorText(error));
+        }
+      },
+    });
+    this.suggestions.onDidChangeMode.on((on) => {
+      this.applySuggesting(on, true);
+    });
     this.terminal = new GuestTerminal({
       roomId,
       roomDoc: kept.roomDoc,
@@ -188,6 +211,40 @@ export class GuestSession implements Session {
     this.status.onChange.on(() => {
       this.offline.setOffline(this.status.state !== 'connected');
     });
+    if (this.suggestions.suggesting) {
+      this.applySuggesting(true, false);
+    }
+  }
+
+  private applySuggesting(on: boolean, announce: boolean): void {
+    if (this.ended) {
+      return;
+    }
+    const { suggestions, texts, mount } = this;
+    if (on) {
+      publishCredit(this.kept.roomDoc, this.environment);
+      texts.setRedirect({
+        textFor: (fileId, live) => suggestions.ensureDraft(fileId, live).draft,
+        toLive: (fileId, offset) => suggestions.draftOf(fileId)?.toLive(offset) ?? offset,
+        toEditor: (fileId, offset) => suggestions.draftOf(fileId)?.toDraft(offset) ?? offset,
+      });
+      mount.setDrafts(async (fileId) => {
+        const shared = await texts.ensure(fileId);
+        return shared === null ? null : suggestions.ensureDraft(fileId, shared.text).draft;
+      });
+    } else {
+      suggestions.closeDrafts();
+      texts.setRedirect(null);
+      mount.setDrafts(null);
+    }
+    this.refreshLink();
+    if (announce) {
+      void vscode.window.showInformationMessage(
+        on
+          ? `${this.hostName} switched you to suggesting. Your changes are sent as suggestions that the host or an editor accepts.`
+          : `${this.hostName} let you edit directly again.`,
+      );
+    }
   }
 
   static async join(
@@ -406,7 +463,7 @@ export class GuestSession implements Session {
     this.status.setHostAway(away);
     const role = client.role ?? 'viewer';
     const kept = this.isKeptRoom;
-    this.mount.setReadOnly((away && !kept) || !canEdit(role));
+    this.mount.setReadOnly((away && !kept) || (!canEdit(role) && !this.suggestions.suggesting));
     this.kept.compactor.setEnabled(kept && canEdit(role));
     if (away && !wasAway) {
       void vscode.window.showWarningMessage(
@@ -433,6 +490,7 @@ export class GuestSession implements Session {
     this.runs.dispose();
     this.comments.dispose();
     this.locks.dispose();
+    this.suggestions.dispose();
     this.terminal.dispose();
     this.ports.dispose();
     for (const cancel of this.historyRequests) {

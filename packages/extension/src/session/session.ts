@@ -9,6 +9,7 @@ import type { SharedTexts } from '../files/sharedTexts.js';
 import type { PendingStore } from '../guest/offlineEdits.js';
 import type { CommentService } from '../comments/commentService.js';
 import type { LockService } from '../locks/lockService.js';
+import type { SuggestionService } from '../suggestions/suggestionService.js';
 import type { TerminalService } from '../terminal/terminalService.js';
 import type { HistoryStore } from '../history/historyStore.js';
 import type { KeptRooms } from '../host/keptRooms.js';
@@ -54,6 +55,7 @@ export interface Session {
   readonly runs: RunService;
   readonly comments: CommentService;
   readonly locks: LockService;
+  readonly suggestions: SuggestionService;
   readonly terminal: TerminalService;
   readonly recording: boolean;
   readonly onDidChangeRecording: Emitter<boolean>;
@@ -69,6 +71,7 @@ export interface Session {
 export interface JoinDecision {
   readonly accept: boolean;
   readonly role: GuestRole;
+  readonly suggest?: boolean;
 }
 
 export interface ApprovalPrompt {

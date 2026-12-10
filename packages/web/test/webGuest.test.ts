@@ -186,4 +186,41 @@ describe('WebGuest', () => {
     await waitFor(() => wren.locks(fileId).length === 1, 'the lock');
     expect(wren.locks('other')).toEqual([]);
   });
+
+  it('suggests changes while suggesting and shows them once the host accepts', async () => {
+    const room = await host([{ path: 'app.ts', content: 'let total = 1;\n' }]);
+    const web = await guest(room);
+    room.suggestions.setSuggesting(web.userId, true);
+    room.registry.flush();
+    await waitFor(() => web.suggesting && web.role === 'viewer', 'the guest to suggest');
+    expect(web.canType).toBe(true);
+    const fileId = room.fileIds.get('app.ts') ?? '';
+    const live = await web.openText(fileId);
+    const draft = web.editorText(fileId, live);
+    expect(draft).not.toBe(live);
+    draft.doc?.transact(() => {
+      draft.delete(12, 1);
+      draft.insert(12, '2');
+    }, 'typing');
+    await waitFor(() => room.suggestions.suggestions().size === 1, 'the host to get it');
+    expect(room.text('app.ts').toJSON()).toBe('let total = 1;\n');
+    expect(live.toJSON()).toBe('let total = 1;\n');
+    const [id] = [...room.suggestions.suggestions().keys()];
+    expect(await room.suggestions.request({ kind: 'accept', ids: [id ?? ''] })).toEqual({
+      ok: true,
+      ids: [id],
+    });
+    room.registry.flush();
+    await waitFor(
+      () =>
+        live.toJSON() === 'let total = 2;\n' &&
+        draft.toJSON() === 'let total = 2;\n' &&
+        web.draftOf(fileId)?.list().length === 0,
+      'the accepted change to replace the suggestion',
+    );
+    room.suggestions.setSuggesting(web.userId, false);
+    room.registry.flush();
+    await waitFor(() => !web.suggesting && web.canEdit, 'the guest to edit directly again');
+    expect(web.draftOf(fileId)).toBeNull();
+  });
 });

@@ -17,6 +17,7 @@ const person: Person = {
   rttMs: null,
   canRun: false,
   canType: false,
+  suggesting: false,
   followedByYou: false,
   followsYou: false,
 };

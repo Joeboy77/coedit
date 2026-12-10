@@ -1,6 +1,7 @@
 import {
   encodeHistoryRecord,
   REMOTE_ORIGIN,
+  AcceptedSuggestion,
   type AppliedUpdate,
   type Emitter,
   type HistoryRecord,
@@ -82,12 +83,14 @@ export class HistoryRecorder {
     this.removeDoc(docId);
     const observer = (update: Uint8Array, origin: unknown): void => {
       if (this.on && origin !== REMOTE_ORIGIN) {
-        this.meet(this.options.hostUserId);
+        const userId =
+          origin instanceof AcceptedSuggestion ? origin.authorId : this.options.hostUserId;
+        this.meet(userId);
         this.push({
           kind: 'edit',
           ts: this.now(),
           docId,
-          userId: this.options.hostUserId,
+          userId,
           update,
         });
       }

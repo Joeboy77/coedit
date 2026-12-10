@@ -6,6 +6,7 @@ import {
   encodeFilePayload,
   decodeFilePayload,
   GuestComments,
+  GuestSuggestions,
   Presence,
   readLocks,
   readManifest,
@@ -17,6 +18,7 @@ import {
   writeCredit,
   type CloseInfo,
   type ConnectRelaySocket,
+  type FileDraft,
   type HttpFetch,
   type Lock,
   type ManifestEntry,
@@ -85,7 +87,10 @@ export class WebGuest {
   readonly onRoleChanged = new Emitter<Role>();
   readonly onFollowedTo = new Emitter<PresenceState>();
   readonly onEnded = new Emitter<string>();
+  readonly onSuggestionsChanged = new Emitter<undefined>();
+  readonly onSuggestingChanged = new Emitter<boolean>();
   readonly comments: GuestComments;
+  readonly suggestions: GuestSuggestions;
   readonly presence: Presence;
   private readonly docs = new Map<string, Y.Doc>();
   private readonly opening = new Map<string, Promise<Y.Text>>();
@@ -124,6 +129,15 @@ export class WebGuest {
       { roomId, roomDoc, client, userId, displayName: options.name },
       meta.hostUserId,
     );
+    this.suggestions = new GuestSuggestions({
+      roomId,
+      roomDoc,
+      client,
+      userId,
+      displayName: options.name,
+      textOf: (fileId) => this.docs.get(fileId)?.getText('content') ?? null,
+      hostUserId: meta.hostUserId,
+    });
     const manifest = roomDoc.getMap<unknown>(ROOM_MAPS.manifest);
     const locks = roomDoc.getMap<unknown>(ROOM_MAPS.locks);
     const onManifest = (): void => {
@@ -165,6 +179,17 @@ export class WebGuest {
         people();
       }),
       client.onParticipantJoined.on(people),
+      this.suggestions.onDidChange.on(() => {
+        this.onSuggestionsChanged.emit(undefined);
+      }),
+      this.suggestions.onDidChangeMode.on((on) => {
+        if (on) {
+          this.publishCredit();
+        } else {
+          this.suggestions.closeDrafts();
+        }
+        this.onSuggestingChanged.emit(on);
+      }),
       client.onConnectionChange.on((state) => {
         if (state === 'open') {
           this.presence.announce();
@@ -188,7 +213,7 @@ export class WebGuest {
         this.finish(closeMessage(info.code));
       }),
     );
-    if (canEdit(client.role ?? 'viewer')) {
+    if (canEdit(client.role ?? 'viewer') || this.suggestions.suggesting) {
       this.publishCredit();
     }
   }
@@ -260,6 +285,22 @@ export class WebGuest {
 
   get canEdit(): boolean {
     return canEdit(this.client.role ?? 'viewer');
+  }
+
+  get suggesting(): boolean {
+    return this.suggestions.suggesting;
+  }
+
+  get canType(): boolean {
+    return this.canEdit || this.suggesting;
+  }
+
+  editorText(fileId: string, live: Y.Text): Y.Text {
+    return this.suggesting ? this.suggestions.ensureDraft(fileId, live).draft : live;
+  }
+
+  draftOf(fileId: string): FileDraft | null {
+    return this.suggestions.draftOf(fileId);
   }
 
   get hostName(): string {
@@ -409,6 +450,8 @@ export class WebGuest {
       unsubscribe();
     }
     this.comments.dispose();
+    this.suggestions.flushDrafts();
+    this.suggestions.dispose();
     this.presence.dispose();
     this.registry.flush();
     this.registry.dispose();

@@ -47,6 +47,15 @@ export interface LockBand {
   readonly label: string;
 }
 
+export interface SuggestionMark {
+  readonly from: number;
+  readonly to: number;
+  readonly insert: string;
+  readonly color: number;
+  readonly label: string;
+  readonly own: boolean;
+}
+
 export interface EditorHandle {
   readonly view: EditorView;
   readonly text: Y.Text;
@@ -54,6 +63,7 @@ export interface EditorHandle {
   setLocks(locks: readonly LockBand[]): void;
   setReadOnly(readOnly: boolean): void;
   setCommentLines(lines: readonly number[]): void;
+  setSuggestions(marks: readonly SuggestionMark[]): void;
   reveal(index: number): void;
   destroy(): void;
 }
@@ -71,6 +81,78 @@ export interface EditorOptions {
 const setRemoteEffect = StateEffect.define<readonly RemoteMark[]>();
 const setLocksEffect = StateEffect.define<readonly LockBand[]>();
 const setCommentsEffect = StateEffect.define<readonly number[]>();
+const setSuggestionsEffect = StateEffect.define<readonly SuggestionMark[]>();
+
+class InsertWidget extends WidgetType {
+  constructor(
+    readonly text: string,
+    readonly color: number,
+    readonly label: string,
+  ) {
+    super();
+  }
+
+  override eq(other: InsertWidget): boolean {
+    return other.text === this.text && other.color === this.color && other.label === this.label;
+  }
+
+  toDOM(): HTMLElement {
+    const span = document.createElement('span');
+    span.className = `cm-suggest-added coedit-color-${String(this.color)}`;
+    span.textContent = this.text === '' ? '⌫' : this.text;
+    span.title = this.label;
+    return span;
+  }
+
+  override ignoreEvent(): boolean {
+    return true;
+  }
+}
+
+function suggestionDecorations(marks: readonly SuggestionMark[], length: number): DecorationSet {
+  const ranges = marks.flatMap((mark) => {
+    const from = clamp(mark.from, length);
+    const to = clamp(Math.max(mark.from, mark.to), length);
+    if (mark.own) {
+      return from === to
+        ? [Decoration.widget({ widget: new InsertWidget('', 0, mark.label), side: 1 }).range(from)]
+        : [
+            Decoration.mark({
+              class: 'cm-suggest-own',
+              attributes: { title: mark.label },
+            }).range(from, to),
+          ];
+    }
+    const insert = Decoration.widget({
+      widget: new InsertWidget(mark.insert, mark.color, mark.label),
+      side: 1,
+    }).range(to);
+    return from === to
+      ? [insert]
+      : [
+          Decoration.mark({
+            class: 'cm-suggest-removed',
+            attributes: { title: mark.label },
+          }).range(from, to),
+          ...(mark.insert === '' ? [] : [insert]),
+        ];
+  });
+  return Decoration.set(ranges, true);
+}
+
+const suggestionsField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update: (value, transaction) => {
+    let next = value.map(transaction.changes);
+    for (const effect of transaction.effects) {
+      if (effect.is(setSuggestionsEffect)) {
+        next = suggestionDecorations(effect.value, transaction.state.doc.length);
+      }
+    }
+    return next;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
 
 class CaretWidget extends WidgetType {
   constructor(
@@ -260,6 +342,7 @@ export function createEditor(options: EditorOptions): EditorHandle {
     remoteField,
     lockRangesField,
     commentLinesField,
+    suggestionsField,
     lockGuard,
     EditorView.updateListener.of(options.onActivity),
     ...(options.styleNonce === null ? [] : [EditorView.cspNonce.of(options.styleNonce)]),
@@ -282,6 +365,9 @@ export function createEditor(options: EditorOptions): EditorHandle {
     },
     setCommentLines: (lines) => {
       view.dispatch({ effects: setCommentsEffect.of(lines) });
+    },
+    setSuggestions: (marks) => {
+      view.dispatch({ effects: setSuggestionsEffect.of(marks) });
     },
     reveal: (index) => {
       view.dispatch({

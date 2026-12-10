@@ -75,7 +75,7 @@ export {
   type Visibility,
 } from './files/protection.js';
 export { isWithin, MAX_PATH_LENGTH, normaliseSharedPath, parentOf } from './files/sharedPath.js';
-export { LOCAL_ORIGIN, REMOTE_ORIGIN } from './origins.js';
+export { AcceptedSuggestion, LOCAL_ORIGIN, REMOTE_ORIGIN } from './origins.js';
 export { UNDO_CAPTURE_MS, UserUndo } from './undo/userUndo.js';
 export {
   readRunCommands,
@@ -206,6 +206,7 @@ export {
   readManifest,
   readRoomMeta,
   ROOM_MAPS,
+  setSuggestEveryone,
   writeManifestEntry,
   writeRoomMeta,
   type ManifestEntry,
@@ -276,3 +277,58 @@ export {
   writeTerminal,
   type TerminalState,
 } from './terminal/terminalRoom.js';
+export {
+  applyDraftEdits,
+  applyHunks,
+  deltaEdits,
+  draftToLive,
+  editHunks,
+  liveToDraft,
+  sortedHunks,
+  wholeFileHunk,
+  type DraftEdit,
+  type Hunk,
+  type TextDelta,
+} from './suggestions/draftHunks.js';
+export {
+  DRAFT_END_ASSOC,
+  DRAFT_ORIGIN,
+  FileDraft,
+  type ResolvedDraftSuggestion,
+} from './suggestions/fileDraft.js';
+export {
+  applySuggestionSet,
+  canRejectSuggestion,
+  canReviewSuggestions,
+  draftSuggestionSchema,
+  MAX_SUGGESTION_TEXT,
+  MAX_SUGGESTIONS,
+  MAX_SUGGESTIONS_PER_FILE,
+  readSuggesters,
+  readSuggestions,
+  SUGGESTION_ERRORS,
+  suggesterSchema,
+  suggestionOperationSchema,
+  suggestionSchema,
+  writeSuggester,
+  writeSuggestions,
+  type DraftSuggestion,
+  type Suggester,
+  type Suggestion,
+  type SuggestionActor,
+  type SuggestionError,
+  type SuggestionOperation,
+  type SuggestionOutcome,
+} from './suggestions/suggestionRoom.js';
+export {
+  GuestSuggestions,
+  HostSuggestions,
+  SUGGESTION_SEND_DELAY_MS,
+  SUGGESTION_TIMEOUT_MS,
+  suggestionRange,
+  type GuestSuggestionOptions,
+  type HostSuggestionOptions,
+  type SuggestionClient,
+  type SuggestionOptions,
+  type SuggestionService,
+} from './suggestions/suggestionService.js';
