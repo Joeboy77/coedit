@@ -14,7 +14,7 @@ import {
   type HostSuggestions,
   type Unsubscribe,
 } from '@coedit/core';
-import { randomId } from '@coedit/protocol';
+import { randomId, type AiProviderName } from '@coedit/protocol';
 import type * as vscode from 'vscode';
 import type * as Y from 'yjs';
 import {
@@ -30,6 +30,7 @@ import {
 } from './aiPrompt.js';
 
 export interface AiModel {
+  readonly provider: AiProviderName;
   readonly id: string;
   readonly name: string;
   readonly vendor: string;

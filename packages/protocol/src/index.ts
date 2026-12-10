@@ -81,6 +81,18 @@ export {
 export { canEdit, guestRoleSchema, roleSchema, type GuestRole, type Role } from './roles.js';
 export { PROTOCOL_VERSION } from './version.js';
 export {
+  AI_MESSAGE_TYPES,
+  AI_POLICY_MODES,
+  AI_POLICY_QUERY,
+  AI_PROVIDER_NAMES,
+  aiPolicyInfoSchema,
+  aiProviderAllowed,
+  OPEN_AI_POLICY,
+  relayPolicyWithAiSchema,
+  type AiPolicyInfo,
+  type AiPolicyMode,
+  type AiProviderName,
+  type RelayPolicyWithAi,
   CREATE_ROOM_MODES,
   emailDomainSchema,
   githubLoginSchema,

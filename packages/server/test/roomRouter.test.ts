@@ -1,4 +1,5 @@
 import {
+  AI_MESSAGE_TYPES,
   CLOSE_CODES,
   decodeControlBody,
   decodeEnvelope,
@@ -663,5 +664,27 @@ describe('RoomRouter host grace period', () => {
     fireTimers();
     expect(returning.peer.closed?.code).toBe(CLOSE_CODES.hostOffline);
     expect(directory.has(room.roomId)).toBe(false);
+  });
+});
+
+describe('RoomRouter AI policy', () => {
+  it('drops AI requests and answers when the relay forbids AI', async () => {
+    const fixture = await routerFixture({ blockedTypes: new Set(AI_MESSAGE_TYPES) });
+    const { room, client: host } = fixture.host();
+    const guest = fixture.invite(room, fixture.user('Ama'));
+    host.connection.receive(
+      controlFrame(room.roomId, host.user.userId, 'join-decision', {
+        userId: guest.user.userId,
+        accept: true,
+        role: 'editor',
+      }),
+    );
+    host.peer.clear();
+    const from = guest.user.userId;
+    for (const type of [...AI_MESSAGE_TYPES, 'awareness'] as const) {
+      guest.connection.receive(dataFrame({ roomId: room.roomId, from, docId: 'd', type }));
+    }
+    expect(host.peer.types()).toEqual(['awareness']);
+    expect(fixture.router.stats.dropped).toBe(AI_MESSAGE_TYPES.length);
   });
 });

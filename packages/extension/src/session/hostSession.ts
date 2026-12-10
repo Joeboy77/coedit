@@ -30,6 +30,8 @@ import {
   type GuestRole,
   type Role,
   type RoomRestriction,
+  aiProviderAllowed,
+  type AiPolicyInfo,
 } from '@coedit/protocol';
 import * as vscode from 'vscode';
 import * as Y from 'yjs';
@@ -72,6 +74,7 @@ import { HostSuggestions } from '../suggestions/suggestionService.js';
 import { HostTerminal } from '../terminal/terminalService.js';
 import { HostDebugger } from '../debug/hostDebugger.js';
 import { AI_CREDIT_EMAIL } from '../ai/aiPrompt.js';
+import { AI_FORBIDDEN, AI_PROVIDER_FORBIDDEN } from '../ai/aiText.js';
 import { HostAi, type AiModel } from '../ai/hostAi.js';
 import { startShell, shellName } from '../terminal/shell.js';
 import { HistoryRecorder } from '../history/historyRecorder.js';
@@ -1034,7 +1037,18 @@ export class HostSession implements Session {
     return this.room.connection.client.roleOf(userId);
   }
 
-  inviteAi(model: AiModel): AiState {
+  aiPolicy(): Promise<AiPolicyInfo> {
+    return this.environment.api.aiPolicy();
+  }
+
+  async inviteAi(model: AiModel): Promise<AiState> {
+    const policy = await this.aiPolicy();
+    if (policy.mode === 'forbid') {
+      throw new Error(AI_FORBIDDEN);
+    }
+    if (!aiProviderAllowed(policy, model.provider)) {
+      throw new Error(AI_PROVIDER_FORBIDDEN);
+    }
     this.removeAi();
     const state = this.ai.invite(model.name, aiName(model.name));
     writeCredit(this.room.roomDoc, state.aiId, { name: state.name, email: AI_CREDIT_EMAIL });

@@ -11,6 +11,7 @@ import {
 import { generateDeviceKeyPair, type Credential, type GuestRole } from '@coedit/protocol';
 import type { KeepAliveStore } from '@coedit/server/keepAliveStore';
 import { createLogger } from '@coedit/server/logger';
+import { policySchema } from '@coedit/server/policy';
 import { createRelayServer, type RelayServer } from '@coedit/server/relayServer';
 import * as vscode from 'vscode';
 import * as Y from 'yjs';
@@ -48,6 +49,7 @@ async function freePort(): Promise<number> {
 
 export interface LocalRelayOptions {
   readonly store?: KeepAliveStore;
+  readonly policy?: unknown;
 }
 
 export async function startLocalRelay(options: LocalRelayOptions = {}): Promise<LocalRelay> {
@@ -62,6 +64,7 @@ export async function startLocalRelay(options: LocalRelayOptions = {}): Promise<
       trustProxy: false,
       extensionId: EXTENSION_ID,
       maxRooms: 100,
+      ...(options.policy === undefined ? {} : { policy: policySchema.parse(options.policy) }),
     },
     createLogger((line) => logLines.push(line)),
     {

@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { AI_ASKERS, type AiOutcome, type AiState, type Unsubscribe } from '@coedit/core';
+import { aiProviderAllowed } from '@coedit/protocol';
 import * as vscode from 'vscode';
 import { z } from 'zod';
 import { VIEW_IDS } from '../constants.js';
@@ -13,6 +14,7 @@ import { combinedModels, providerModels, type ProviderKeys } from './providerMod
 import { checkBaseUrl, listModels, type ProviderFetch } from './providers.js';
 import {
   aiBanner,
+  AI_FORBIDDEN,
   aiErrorText,
   aiJoinedText,
   ASKERS_TEXT,
@@ -22,6 +24,7 @@ import {
   fileEntries,
   INVITE_CHOICE,
   inviteWarning,
+  NO_ALLOWED_MODELS,
   NO_MODELS,
   type ChatView,
 } from './aiText.js';
@@ -54,6 +57,7 @@ export const vscodeModels: AiModels = {
   list: async () => {
     const models = await vscode.lm.selectChatModels();
     return models.map((model): AiModel => ({
+      provider: 'vscode',
       id: model.id,
       name: model.name,
       vendor: model.vendor,
@@ -204,9 +208,14 @@ export class SharedAi implements vscode.WebviewViewProvider, vscode.Disposable {
 
   async invite(): Promise<AiState | null> {
     const session = this.requireHost();
-    const models = await this.models.list();
+    const policy = await session.aiPolicy();
+    if (policy.mode === 'forbid') {
+      throw new Error(AI_FORBIDDEN);
+    }
+    const all = await this.models.list();
+    const models = all.filter((model) => aiProviderAllowed(policy, model.provider));
     if (models.length === 0) {
-      void vscode.window.showWarningMessage(NO_MODELS);
+      void vscode.window.showWarningMessage(all.length === 0 ? NO_MODELS : NO_ALLOWED_MODELS);
       return null;
     }
     const picked =
@@ -229,7 +238,7 @@ export class SharedAi implements vscode.WebviewViewProvider, vscode.Disposable {
     if (choice !== INVITE_CHOICE) {
       return null;
     }
-    return session.inviteAi(picked);
+    return await session.inviteAi(picked);
   }
 
   async ask(given?: string): Promise<AiOutcome | null> {

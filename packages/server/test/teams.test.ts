@@ -112,6 +112,12 @@ describe('the relay policy file', () => {
       sso: { name: 'Acme SSO' },
       githubScopes: ['read:user', 'user:email', 'read:org'],
     });
+    expect(policy.ai).toEqual({ mode: 'allow', providers: [] });
+    expect(
+      policySchema.parse({ ai: { mode: 'forbid', providers: ['local', 'local', 'anthropic'] } }).ai,
+    ).toEqual({ mode: 'forbid', providers: ['local', 'anthropic'] });
+    expect(policySchema.safeParse({ ai: { mode: 'require' } }).success).toBe(false);
+    expect(policySchema.safeParse({ ai: { providers: ['skynet'] } }).success).toBe(false);
   });
 
   it('refuses unreadable, malformed and inconsistent files', async () => {
@@ -195,6 +201,13 @@ describe('sign-in and room policy over HTTP', () => {
       createRooms: 'github',
       sso: null,
       githubScopes: ['read:user', 'user:email', 'read:org'],
+    });
+    expect(await (await call(relay, 'GET', '/v1/policy?ai=1')).json()).toEqual({
+      signIn: 'open',
+      createRooms: 'github',
+      sso: null,
+      githubScopes: ['read:user', 'user:email', 'read:org'],
+      ai: { mode: 'allow', providers: [] },
     });
     const anonymous = await signInOver(relay);
     expect(anonymous.status).toBe(403);

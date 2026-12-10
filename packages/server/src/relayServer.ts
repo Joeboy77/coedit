@@ -1,7 +1,7 @@
 import { WebClient } from './http/webClient.js';
 import { randomBytes } from 'node:crypto';
 import type { Server } from 'node:http';
-import { authAudience, initCrypto } from '@coedit/protocol';
+import { AI_MESSAGE_TYPES, authAudience, initCrypto } from '@coedit/protocol';
 import { AuditLog, NO_AUDIT, type AuditSink } from './audit.js';
 import { AuthService } from './auth/authService.js';
 import { githubVerifier, type VerifyGitHub } from './auth/github.js';
@@ -149,6 +149,7 @@ export async function createRelayServer(
       directory,
       joinLimiter: new RateLimiter(RATE_LIMITS.joins),
       ...(keepAlive === null ? {} : { keepAlive }),
+      ...(policy.ai.mode === 'forbid' ? { blockedTypes: new Set<string>(AI_MESSAGE_TYPES) } : {}),
     },
   );
   const addressPolicy = {

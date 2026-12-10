@@ -1,4 +1,6 @@
 import {
+  aiProviderAllowed,
+  OPEN_AI_POLICY,
   fromBase64Url,
   generateDeviceKeyPair,
   initCrypto,
@@ -133,6 +135,26 @@ describe('RelayApi', () => {
     expect(await api.policy()).toEqual(OPEN_RELAY_POLICY);
     await expect(api.policy()).rejects.toMatchObject({ status: 503 });
     expect(calls[0]?.url).toBe('https://relay.example.com/v1/policy');
+  });
+
+  it('reads the AI policy only when asked, and treats older relays as allowing AI', async () => {
+    const base = { signIn: 'open', createRooms: 'anyone', sso: null, githubScopes: [] };
+    const { api, calls } = fakeServer([
+      [200, { ...base, ai: { mode: 'forbid', providers: [] } }],
+      [200, { ...base, ai: { mode: 'allow', providers: ['local'] } }],
+      [200, base],
+      [404, { error: 'not_found' }],
+      [503, { error: 'down' }],
+    ]);
+    expect(await api.aiPolicy()).toEqual({ mode: 'forbid', providers: [] });
+    expect(await api.aiPolicy()).toEqual({ mode: 'allow', providers: ['local'] });
+    expect(await api.aiPolicy()).toEqual(OPEN_AI_POLICY);
+    expect(await api.aiPolicy()).toEqual(OPEN_AI_POLICY);
+    await expect(api.aiPolicy()).rejects.toMatchObject({ status: 503 });
+    expect(calls[0]?.url).toBe('https://relay.example.com/v1/policy?ai=1');
+    expect(aiProviderAllowed({ mode: 'allow', providers: [] }, 'openai')).toBe(true);
+    expect(aiProviderAllowed({ mode: 'allow', providers: ['local'] }, 'openai')).toBe(false);
+    expect(aiProviderAllowed({ mode: 'forbid', providers: [] }, 'local')).toBe(false);
   });
 
   it('starts and follows a single sign-on flow with the public key only', async () => {

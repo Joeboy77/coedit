@@ -39,6 +39,38 @@ export const relayPolicyInfoSchema = z.strictObject({
 
 export type RelayPolicyInfo = z.infer<typeof relayPolicyInfoSchema>;
 
+export const AI_POLICY_MODES = ['allow', 'forbid'] as const;
+export type AiPolicyMode = (typeof AI_POLICY_MODES)[number];
+
+export const AI_PROVIDER_NAMES = ['vscode', 'anthropic', 'openai', 'google', 'local'] as const;
+export type AiProviderName = (typeof AI_PROVIDER_NAMES)[number];
+
+export const AI_MESSAGE_TYPES = ['ai-ask', 'ai-result', 'ai-file'] as const;
+
+export const AI_POLICY_QUERY = 'ai=1';
+
+export const aiPolicyInfoSchema = z.strictObject({
+  mode: z.enum(AI_POLICY_MODES),
+  providers: z.array(z.enum(AI_PROVIDER_NAMES)).max(AI_PROVIDER_NAMES.length),
+});
+
+export type AiPolicyInfo = z.infer<typeof aiPolicyInfoSchema>;
+
+export const OPEN_AI_POLICY: AiPolicyInfo = { mode: 'allow', providers: [] };
+
+export const relayPolicyWithAiSchema = relayPolicyInfoSchema.extend({
+  ai: aiPolicyInfoSchema.optional(),
+});
+
+export type RelayPolicyWithAi = z.infer<typeof relayPolicyWithAiSchema>;
+
+export function aiProviderAllowed(policy: AiPolicyInfo, provider: AiProviderName): boolean {
+  return (
+    policy.mode === 'allow' &&
+    (policy.providers.length === 0 || policy.providers.includes(provider))
+  );
+}
+
 export const ssoFlowSchema = z.strictObject({
   flowId: z.string().regex(/^[A-Za-z0-9_-]{16,64}$/),
   url: z.url({ protocol: /^https?$/ }),

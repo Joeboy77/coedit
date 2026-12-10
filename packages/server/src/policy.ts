@@ -1,10 +1,13 @@
 import { readFile } from 'node:fs/promises';
 import {
+  AI_POLICY_MODES,
+  AI_PROVIDER_NAMES,
   CREATE_ROOM_MODES,
   emailDomainSchema,
   githubLoginSchema,
   SIGN_IN_MODES,
   type RelayPolicyInfo,
+  type RelayPolicyWithAi,
 } from '@coedit/protocol';
 import { z } from 'zod';
 import { secureUrlSchema } from './auth/secureUrl.js';
@@ -17,6 +20,15 @@ const ssoSchema = z.strictObject({
     .array(z.string().regex(/^[A-Za-z0-9:_.-]{1,64}$/))
     .max(20)
     .default(['openid', 'email', 'profile']),
+});
+
+const aiSchema = z.strictObject({
+  mode: z.enum(AI_POLICY_MODES).default('allow'),
+  providers: z
+    .array(z.enum(AI_PROVIDER_NAMES))
+    .max(AI_PROVIDER_NAMES.length)
+    .default([])
+    .transform((providers) => [...new Set(providers)]),
 });
 
 const auditSchema = z.strictObject({
@@ -35,6 +47,7 @@ export const policySchema = z
     retentionDays: z.number().int().positive().max(3_650).optional(),
     sso: ssoSchema.optional(),
     audit: auditSchema.optional(),
+    ai: aiSchema.default({ mode: 'allow', providers: [] }),
   })
   .refine(
     (policy) =>
@@ -140,6 +153,10 @@ export function policyInfo(policy: RelayPolicy): RelayPolicyInfo {
     sso: policy.sso === undefined ? null : { name: policy.sso.name },
     githubScopes: githubScopesFor(policy),
   };
+}
+
+export function policyInfoWithAi(policy: RelayPolicy): RelayPolicyWithAi {
+  return { ...policyInfo(policy), ai: { mode: policy.ai.mode, providers: policy.ai.providers } };
 }
 
 export function domainOf(email: string): string | null {

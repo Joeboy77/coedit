@@ -81,7 +81,8 @@ A relay is open to anyone by default. To limit who can use your own relay, write
   "keepAlive": true,
   "retentionDays": 14,
   "sso": { "issuer": "https://login.acme.com", "clientId": "coedit", "name": "Acme SSO" },
-  "audit": { "path": "./data/audit.jsonl", "retentionDays": 90 }
+  "audit": { "path": "./data/audit.jsonl", "retentionDays": 90 },
+  "ai": { "mode": "allow", "providers": ["anthropic", "local"] }
 }
 ```
 
@@ -89,6 +90,7 @@ A relay is open to anyone by default. To limit who can use your own relay, write
 - `createRooms` (`anyone`, `github` or `sso`) sets the same requirement for hosting only.
 - `allowedGitHubOrgs` and `allowedEmailDomains` admit only members of those organizations or people with a verified email at those domains.
 - `maxParticipants`, `keepAlive` and `retentionDays` override the matching environment settings.
+- `ai.mode` is `allow` (the default) or `forbid`. With `forbid`, hosts cannot invite an AI into any room on the relay, and the relay drops every AI request and answer between participants. `ai.providers` limits which AI can be invited when it is allowed: any of `vscode` (models from other VS Code extensions, such as GitHub Copilot), `anthropic`, `openai`, `google` and `local`. Leave it out or empty to allow them all. Extensions older than 3.0.0 do not read this section, so on a relay that forbids AI they can still invite one, but guests cannot ask it anything.
 
 For single sign-on, register the relay as a confidential OpenID Connect client with the redirect URI `PUBLIC_URL/v1/sso/callback`, and set its secret in `SSO_CLIENT_SECRET`. CoEdit uses the authorization code flow with PKCE. Sign-in lasts 12 hours on each computer.
 

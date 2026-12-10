@@ -63,6 +63,7 @@ export interface RouterDependencies {
   readonly joinLimiter: RateLimiter;
   readonly keepAlive?: KeepAlive;
   readonly schedule?: (callback: () => void, delayMs: number) => () => void;
+  readonly blockedTypes?: ReadonlySet<string>;
 }
 
 export interface RouterStats {
@@ -597,6 +598,7 @@ export class RoomRouter {
       !isEncryptedType(envelope.type) ||
       envelope.docId === undefined ||
       envelope.nonce.length !== NONCE_BYTES ||
+      this.dependencies.blockedTypes?.has(envelope.type) === true ||
       (isWriteType(envelope.type) && !canEdit(sender.role))
     ) {
       this.droppedCount += 1;

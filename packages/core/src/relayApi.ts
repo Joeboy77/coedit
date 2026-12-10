@@ -1,12 +1,16 @@
 import {
+  AI_POLICY_QUERY,
   authAudience,
   fromBase64Url,
   idSchema,
+  OPEN_AI_POLICY,
   relayPolicyInfoSchema,
+  relayPolicyWithAiSchema,
   signChallenge,
   ssoFlowSchema,
   ssoFlowStatusSchema,
   toBase64Url,
+  type AiPolicyInfo,
   type DeviceKeyPair,
   type RelayPolicyInfo,
   type RoomRestriction,
@@ -109,6 +113,23 @@ export class RelayApi {
     } catch (error) {
       if (error instanceof RelayApiError && error.status === 404) {
         return OPEN_RELAY_POLICY;
+      }
+      throw error;
+    }
+  }
+
+  async aiPolicy(): Promise<AiPolicyInfo> {
+    try {
+      const policy = await this.call(
+        'GET',
+        `/v1/policy?${AI_POLICY_QUERY}`,
+        relayPolicyWithAiSchema,
+        null,
+      );
+      return policy.ai ?? OPEN_AI_POLICY;
+    } catch (error) {
+      if (error instanceof RelayApiError && error.status === 404) {
+        return OPEN_AI_POLICY;
       }
       throw error;
     }

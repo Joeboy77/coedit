@@ -6,7 +6,13 @@ import type { AuditLog, AuditSink } from '../audit.js';
 import { authRequestSchema, type AuthService, type Identity } from '../auth/authService.js';
 import type { VerifyGitHub } from '../auth/github.js';
 import { OidcError, type OidcClient } from '../auth/oidc.js';
-import { createRoomDenial, policyInfo, signInDenial, type RelayPolicy } from '../policy.js';
+import {
+  createRoomDenial,
+  policyInfo,
+  policyInfoWithAi,
+  signInDenial,
+  type RelayPolicy,
+} from '../policy.js';
 import type { RateLimiter } from '../rateLimiter.js';
 import type { RoomDirectory } from '../rooms/roomDirectory.js';
 import { sendLandingPage, type LandingPageOptions } from './landingPage.js';
@@ -275,8 +281,14 @@ export function apiRoutes(dependencies: ApiDependencies): Route[] {
     {
       method: 'GET',
       path: '/v1/policy',
-      handle: ({ response }) => {
-        sendJson(response, 200, policyInfo(dependencies.policy));
+      handle: ({ response, query }) => {
+        sendJson(
+          response,
+          200,
+          query.get('ai') === '1'
+            ? policyInfoWithAi(dependencies.policy)
+            : policyInfo(dependencies.policy),
+        );
       },
     },
     {

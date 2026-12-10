@@ -66,6 +66,7 @@ export function providerModel(
 ): AiModel {
   const info = PROVIDERS[connection.provider];
   return {
+    provider: connection.provider,
     id: `${connection.provider}:${model.id}`,
     name: model.name,
     vendor: `${info.company}, with your key`,

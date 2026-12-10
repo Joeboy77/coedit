@@ -58,6 +58,7 @@ export interface FixtureOptions {
   readonly maxParticipants?: number;
   readonly joinsPerMinute?: number;
   readonly keepAlive?: { readonly maxRoomBytes?: number; readonly maxMessageBytes?: number };
+  readonly blockedTypes?: ReadonlySet<string>;
 }
 
 interface Timer {
@@ -121,6 +122,7 @@ export async function routerFixture(options: FixtureOptions = {}): Promise<Route
       identify: (token) => auth.identify(token),
       directory,
       ...(keepAlive === null ? {} : { keepAlive }),
+      ...(options.blockedTypes === undefined ? {} : { blockedTypes: options.blockedTypes }),
       joinLimiter: new RateLimiter({
         capacity: options.joinsPerMinute ?? 1_000,
         refillPerMinute: options.joinsPerMinute ?? 1_000,

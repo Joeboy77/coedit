@@ -78,6 +78,7 @@ afterEach(async () => {
 
 function fakeModel(prompts: string[], replies: string[]): AiModel {
   return {
+    provider: 'vscode',
     id: 'fake-model',
     name: 'Fake Model',
     vendor: 'tests',
@@ -146,7 +147,7 @@ describe('AI participant', () => {
         '>>>>>>> REPLACE',
       ].join('\n'),
     ];
-    const state = session.inviteAi(fakeModel(prompts, replies));
+    const state = await session.inviteAi(fakeModel(prompts, replies));
     assert.equal(state.name, 'Fake Model (AI)');
     await waitFor(() => ama.ai.state()?.aiId === state.aiId, 'everyone to see the AI');
     assert.equal(ama.ai.canAsk(), true);
@@ -306,7 +307,7 @@ describe('AI participant', () => {
       ].join('\n'),
       'Yes, the helper doubles a value.',
     ];
-    const state = session.inviteAi(fakeModel(prompts, replies));
+    const state = await session.inviteAi(fakeModel(prompts, replies));
     await waitFor(() => ai.state()?.aiId === state.aiId, 'the AI to arrive');
     assert.equal((await ai.ask({ text: 'Tidy up the files', fileId: null, lines: null })).ok, true);
     await waitFor(() => ai.files().size === 3, 'three file proposals');
@@ -431,7 +432,7 @@ describe('AI participant', () => {
         userId: identity.userId,
         hostUserId: readRoomMeta(roomDoc)?.hostUserId ?? '',
       });
-      const state = session.inviteAi(model);
+      const state = await session.inviteAi(model);
       assert.equal(state.name, 'tiny-coder (AI)');
       await waitFor(() => ai.state()?.aiId === state.aiId, 'the AI to arrive');
       const fileId = [...readManifest(roomDoc)].find(([, entry]) => entry.path === 'app.js')?.[0];
@@ -469,5 +470,64 @@ describe('AI participant', () => {
       (await api.ai.availableModels()).some((item) => item.id.startsWith('local:')),
       false,
     );
+  });
+
+  it('keeps the AI out of every room when the relay policy forbids it, and limits providers', async function () {
+    this.timeout(60_000);
+    const api = await coeditApi();
+    const host = async (policy: unknown) => {
+      const policed = await startLocalRelay({ policy });
+      const root = mkdtempSync(join(tmpdir(), 'coedit-ai-policy-'));
+      writeFileSync(join(root, 'app.js'), APP);
+      const session = await api.sessions.host(
+        folderShareRequest(vscode.Uri.file(root)),
+        policed.serverUrl,
+      );
+      return { policed, session };
+    };
+    const forbidding = await host({ ai: { mode: 'forbid' } });
+    try {
+      assert.deepEqual(await forbidding.session.aiPolicy(), { mode: 'forbid', providers: [] });
+      await assert.rejects(forbidding.session.inviteAi(fakeModel([], [])), {
+        message: 'This relay does not allow AI in sessions.',
+      });
+      assert.equal(forbidding.session.ai.state(), null);
+      const invite = parseInviteLink(linkOf(forbidding.session));
+      assert.ok(invite);
+      api.setApprovals(answerJoinsWith({ accept: true, role: 'editor' }));
+      const identity = await signInPeer(forbidding.policed, 'Ama');
+      const peer = await connectPeer(forbidding.policed, identity, invite.roomId, invite.key, {
+        kind: 'invite',
+        inviteToken: invite.inviteToken,
+      });
+      const roomDoc = new Y.Doc();
+      peer.registry.register(invite.roomId, roomDoc);
+      await peer.registry.whenSynced(invite.roomId);
+      const ai = new GuestAiRoom({
+        roomId: invite.roomId,
+        roomDoc,
+        client: peer.client,
+        userId: identity.userId,
+        hostUserId: readRoomMeta(roomDoc)?.hostUserId ?? '',
+        timeoutMs: 1_500,
+      });
+      await assert.rejects(ai.ask({ text: 'hello', fileId: null, lines: null }), /did not answer/);
+      ai.dispose();
+      peer.client.close();
+    } finally {
+      api.sessions.end();
+      await forbidding.policed.server.close();
+    }
+    const limiting = await host({ ai: { providers: ['local'] } });
+    try {
+      await assert.rejects(limiting.session.inviteAi(fakeModel([], [])), {
+        message: 'This relay does not allow that AI provider.',
+      });
+      const state = await limiting.session.inviteAi({ ...fakeModel([], []), provider: 'local' });
+      assert.equal(state.name, 'Fake Model (AI)');
+    } finally {
+      api.sessions.end();
+      await limiting.policed.server.close();
+    }
   });
 });

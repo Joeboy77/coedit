@@ -53,6 +53,13 @@ export const NO_MODELS =
 
 export const INVITE_CHOICE = 'Invite AI';
 
+export const AI_FORBIDDEN = 'This relay does not allow AI in sessions.';
+
+export const AI_PROVIDER_FORBIDDEN = 'This relay does not allow that AI provider.';
+
+export const NO_ALLOWED_MODELS =
+  'None of your AI models comes from a provider this relay allows. Connect an allowed provider with CoEdit: Connect an AI with Your Own Key.';
+
 export function aiErrorText(error: AiError): string {
   return ERROR_TEXT[error];
 }
