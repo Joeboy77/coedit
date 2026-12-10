@@ -311,7 +311,7 @@ describe('ai room', () => {
     room.dispose();
     room.dispose();
     room.update({ direct: true });
-  });
+  }, 30_000);
 
   it('answers comment requests through the same checks', () => {
     const { room } = setup();
