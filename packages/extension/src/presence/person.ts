@@ -21,6 +21,7 @@ export interface Person {
   readonly rttMs: number | null;
   readonly canRun: boolean;
   readonly canType: boolean;
+  readonly canDebug: boolean;
   readonly suggesting: boolean;
   readonly followedByYou: boolean;
   readonly followsYou: boolean;
@@ -31,7 +32,7 @@ export function contextValueOf(person: Person): string {
     return 'coedit.self';
   }
   const role = person.suggesting ? 'suggester' : person.role;
-  return `coedit.participant.${role}${person.canRun ? '.runner' : ''}${person.canType ? '.terminal' : ''}`;
+  return `coedit.participant.${role}${person.canRun ? '.runner' : ''}${person.canType ? '.terminal' : ''}${person.canDebug ? '.debugger' : ''}`;
 }
 
 export function isTyping(typingAt: number | null, now: number): boolean {
@@ -56,6 +57,9 @@ export function describePerson(person: Person): string {
   }
   if (person.canType && person.role !== 'host') {
     parts.push('can use terminal');
+  }
+  if (person.canDebug && person.role !== 'host') {
+    parts.push('can debug');
   }
   if (!person.isSelf) {
     parts.push(person.filePath === null ? 'elsewhere' : `in ${person.filePath}`);

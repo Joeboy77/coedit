@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Debugging together.** When the host starts debugging, with any debugger VS Code supports, everyone sees in the new **Debugging** view that a session is running, where it stopped, the call stack, the variables where it stopped and the debug console. Guests see the stopped line highlighted, and following someone jumps to it. Breakpoints in shared files are shared. Right-click a participant and choose **Allow Debugging** to let them set and remove breakpoints, step, pause and continue; everyone else watches. Values that match your secrets are masked, and variables are not sent when execution stops outside the shared files.
 - **Suggestion mode.** Let people propose changes instead of editing your files directly, like suggesting in a shared document. Choose **Allow Suggesting** when someone asks to join, right-click a participant and choose **Switch to Suggesting**, or turn it on for every guest with **CoEdit: Suggestion Mode for Everyone (On/Off)**. Suggestions show as struck-through text and new text in the author's colour. Accept or reject them from the hover or with **CoEdit: Review Suggestions…**, **Accept All Suggestions…** and **Reject All Suggestions…**. Accepted suggestions land exactly as suggested and credit their author. The relay treats suggesting guests as viewers, so a modified client cannot change your files. Browser guests can suggest too, and browser editors can review suggestions.
 
 ## 2.0.0

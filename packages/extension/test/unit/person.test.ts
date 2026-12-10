@@ -19,6 +19,7 @@ const base: Person = {
   rttMs: null,
   canRun: false,
   canType: false,
+  canDebug: false,
   suggesting: false,
   followedByYou: false,
   followsYou: false,
@@ -35,6 +36,8 @@ describe('describePerson', () => {
     [{ role: 'viewer', filePath: null }, 'viewer · elsewhere'],
     [{ role: 'viewer', suggesting: true }, 'suggesting · in src/app.ts'],
     [{ canRun: true }, 'can run · in src/app.ts'],
+    [{ canDebug: true, canType: true }, 'can use terminal · can debug · in src/app.ts'],
+    [{ role: 'host', canDebug: true }, 'host · in src/app.ts'],
     [{ followedByYou: true, typing: true }, 'in src/app.ts · you follow · typing'],
     [{ followsYou: true }, 'in src/app.ts · follows you'],
     [{ role: 'host', canRun: true, isSelf: true }, 'you · host'],
@@ -56,6 +59,9 @@ describe('contextValueOf', () => {
     );
     expect(contextValueOf({ ...base, role: 'viewer', suggesting: true })).toBe(
       'coedit.participant.suggester',
+    );
+    expect(contextValueOf({ ...base, canRun: true, canType: true, canDebug: true })).toBe(
+      'coedit.participant.editor.runner.terminal.debugger',
     );
   });
 });

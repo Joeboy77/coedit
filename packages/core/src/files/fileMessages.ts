@@ -9,6 +9,7 @@ import {
 } from '../suggestions/suggestionRoom.js';
 import { portNumberSchema } from '../ports/portRoom.js';
 import { terminalLineSchema } from '../terminal/terminalRoom.js';
+import { DEBUG_ERRORS, debugOperationSchema } from '../debug/debugRoom.js';
 import {
   CHANGES_CHUNK_BYTES,
   CHANGES_ERRORS,
@@ -197,6 +198,20 @@ export const filePayloadSchemas = {
       error: z.enum(SUGGESTION_ERRORS),
     }),
   ]),
+  'debug-op': z.strictObject({ requestId: requestIdSchema, operation: debugOperationSchema }),
+  'debug-result': z.discriminatedUnion('ok', [
+    z.strictObject({ requestId: requestIdSchema, ok: z.literal(true) }),
+    z.strictObject({
+      requestId: requestIdSchema,
+      ok: z.literal(false),
+      error: z.enum(DEBUG_ERRORS),
+    }),
+  ]),
+  'debug-output': z.strictObject({
+    sessionId: idSchema,
+    seq: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+    chunk: z.string().max(MAX_RUN_CHUNK_LENGTH),
+  }),
   'run-state': z.strictObject({
     commandId: commandIdSchema,
     runId: runIdSchema.nullable(),

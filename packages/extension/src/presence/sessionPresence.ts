@@ -7,6 +7,7 @@ import {
   Presence,
   readRunners,
   readSuggesters,
+  readDebuggers,
   readTerminal,
   ROOM_MAPS,
   type Participant,
@@ -134,10 +135,13 @@ export class SessionPresence implements vscode.Disposable {
     terminalMap.observe(onRunners);
     const suggestersMap = roomDoc.getMap<unknown>(ROOM_MAPS.suggesters);
     suggestersMap.observe(onRunners);
+    const debugMap = roomDoc.getMap<unknown>(ROOM_MAPS.debug);
+    debugMap.observe(onRunners);
     this.unsubscribes.push(() => {
       runnersMap.unobserve(onRunners);
       terminalMap.unobserve(onRunners);
       suggestersMap.unobserve(onRunners);
+      debugMap.unobserve(onRunners);
     });
     this.unsubscribes.push(
       texts.onDidChangeText.on((change) => {
@@ -181,6 +185,7 @@ export class SessionPresence implements vscode.Disposable {
     const now = Date.now();
     const runners = readRunners(this.options.roomDoc);
     const writers = new Set(readTerminal(this.options.roomDoc)?.writers ?? []);
+    const debuggers = readDebuggers(this.options.roomDoc);
     const suggesters = readSuggesters(this.options.roomDoc);
     const self: Person = {
       userId: this.options.userId,
@@ -194,6 +199,7 @@ export class SessionPresence implements vscode.Disposable {
       rttMs: this.options.connection.client.rttMs,
       canRun: runners.has(this.options.userId),
       canType: writers.has(this.options.userId),
+      canDebug: debuggers.has(this.options.userId),
       suggesting: suggesters.has(this.options.userId),
       followedByYou: false,
       followsYou: false,
@@ -219,6 +225,7 @@ export class SessionPresence implements vscode.Disposable {
         rttMs: participant.state.rttMs ?? null,
         canRun: runners.has(participant.userId),
         canType: writers.has(participant.userId),
+        canDebug: debuggers.has(participant.userId),
         suggesting: suggesters.has(participant.userId),
         followedByYou: this.follow.following === participant.userId,
         followsYou: participant.state.following === this.options.userId,

@@ -192,6 +192,9 @@ async function fakeHost(
       case 'lock-result':
       case 'suggest-op':
       case 'suggest-result':
+      case 'debug-op':
+      case 'debug-result':
+      case 'debug-output':
       case 'terminal-input':
       case 'terminal-output':
       case 'port-open':

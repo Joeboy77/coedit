@@ -249,6 +249,16 @@ export class HostFiles implements vscode.Disposable {
       .map((entry) => entry.path);
   }
 
+  placeOf(uri: vscode.Uri): { readonly fileId: string } | 'hidden' | 'outside' {
+    const path = this.relativePath(uri);
+    if (path === null) {
+      return 'outside';
+    }
+    const fileId = this.fileIdOf(path);
+    const entry = fileId === null ? null : this.entryOf(fileId);
+    return fileId !== null && entry?.kind === 'text' && !entry.protected ? { fileId } : 'hidden';
+  }
+
   uriOfFile(fileId: string): vscode.Uri | null {
     const entry = this.entryOf(fileId);
     return entry?.kind === 'text' && !entry.protected ? this.uriOf(entry.path) : null;
@@ -560,6 +570,9 @@ export class HostFiles implements vscode.Disposable {
       case 'suggest-result':
       case 'terminal-input':
       case 'terminal-output':
+      case 'debug-op':
+      case 'debug-result':
+      case 'debug-output':
       case 'port-open':
       case 'port-data':
       case 'port-close':

@@ -4,6 +4,7 @@ import {
   readCredits,
   readManifest,
   readRoomMeta,
+  HostDebugRoom,
   ROOM_MAPS,
   StoredDocs,
   UpdateAuthors,
@@ -56,6 +57,7 @@ import { HostComments } from '../comments/commentService.js';
 import { HostLocks } from '../locks/lockService.js';
 import { HostSuggestions } from '../suggestions/suggestionService.js';
 import { HostTerminal } from '../terminal/terminalService.js';
+import { HostDebugger } from '../debug/hostDebugger.js';
 import { startShell, shellName } from '../terminal/shell.js';
 import { HistoryRecorder } from '../history/historyRecorder.js';
 import { HistorySharer } from '../history/historyShare.js';
@@ -315,6 +317,8 @@ export class HostSession implements Session {
   readonly locks: HostLocks;
   readonly suggestions: HostSuggestions;
   readonly terminal: HostTerminal;
+  readonly debug: HostDebugRoom;
+  private readonly debugger: HostDebugger;
   readonly onDidChangeRecording = new Emitter<boolean>();
   readonly onDidChangeShared = new Emitter<undefined>();
   readonly onDidChangeInvites = new Emitter<undefined>();
@@ -400,6 +404,20 @@ export class HostSession implements Session {
       readMasker: () =>
         readMasker(room.scope.root, parts.files.protectedFilePaths(), () => undefined),
       startShell: (handlers) => startShell(room.scope.root.fsPath, handlers),
+    });
+    this.debug = new HostDebugRoom({
+      roomId: room.roomId,
+      roomDoc: room.roomDoc,
+      client: room.connection.client,
+      userId: environment.userId,
+      hostUserId: environment.userId,
+    });
+    this.debugger = new HostDebugger({
+      room: this.debug,
+      placeOf: (uri) => parts.files.placeOf(uri),
+      uriOfFile: (fileId) => parts.files.uriOfFile(fileId),
+      readMasker: () =>
+        readMasker(room.scope.root, parts.files.protectedFilePaths(), () => undefined),
     });
     this.invites = new HostInvites(
       {
@@ -1117,6 +1135,8 @@ export class HostSession implements Session {
     this.locks.dispose();
     this.suggestions.dispose();
     this.terminal.dispose();
+    this.debugger.dispose();
+    this.debug.dispose();
     this.status.dispose();
     this.compactor.dispose();
     this.room.stored.dispose();

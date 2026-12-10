@@ -61,6 +61,11 @@
         {
           "id": "coedit.session",
           "name": "Session"
+        },
+        {
+          "id": "coedit.debug",
+          "name": "Debugging",
+          "when": "coedit.inSession"
         }
       ]
     },
@@ -79,6 +84,16 @@
         "view": "coedit.session",
         "contents": "Session details appear here once you share or join.",
         "when": "!coedit.inSession"
+      },
+      {
+        "view": "coedit.debug",
+        "contents": "Nothing is being debugged. Start debugging as usual and everyone in the session can follow along. Use Allow Debugging on a participant to let them step and set breakpoints.",
+        "when": "coedit.isHost && !coedit.debug.active"
+      },
+      {
+        "view": "coedit.debug",
+        "contents": "Nothing is being debugged. When the host starts debugging, the call stack, variables and console show here.",
+        "when": "!coedit.isHost && !coedit.debug.active"
       }
     ],
     "commands": [
@@ -449,10 +464,97 @@
         "command": "coedit.letEditDirectly",
         "title": "Let Edit Directly",
         "category": "CoEdit"
+      },
+      {
+        "command": "coedit.debug.continue",
+        "title": "Continue Shared Debugging",
+        "category": "CoEdit",
+        "icon": "$(debug-continue)"
+      },
+      {
+        "command": "coedit.debug.stepOver",
+        "title": "Step Over in Shared Debugging",
+        "category": "CoEdit",
+        "icon": "$(debug-step-over)"
+      },
+      {
+        "command": "coedit.debug.stepInto",
+        "title": "Step Into in Shared Debugging",
+        "category": "CoEdit",
+        "icon": "$(debug-step-into)"
+      },
+      {
+        "command": "coedit.debug.stepOut",
+        "title": "Step Out in Shared Debugging",
+        "category": "CoEdit",
+        "icon": "$(debug-step-out)"
+      },
+      {
+        "command": "coedit.debug.pause",
+        "title": "Pause Shared Debugging",
+        "category": "CoEdit",
+        "icon": "$(debug-pause)"
+      },
+      {
+        "command": "coedit.debug.showConsole",
+        "title": "Show Shared Debug Console",
+        "category": "CoEdit",
+        "icon": "$(debug-console)"
+      },
+      {
+        "command": "coedit.debug.openFrame",
+        "title": "Open Stack Frame",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.allowDebugging",
+        "title": "Allow Debugging",
+        "category": "CoEdit"
+      },
+      {
+        "command": "coedit.disallowDebugging",
+        "title": "Stop Allowing Debugging",
+        "category": "CoEdit"
       }
     ],
     "menus": {
       "commandPalette": [
+        {
+          "command": "coedit.debug.openFrame",
+          "when": "false"
+        },
+        {
+          "command": "coedit.debug.continue",
+          "when": "coedit.debug.canDebug && coedit.debug.stopped"
+        },
+        {
+          "command": "coedit.debug.stepOver",
+          "when": "coedit.debug.canDebug && coedit.debug.stopped"
+        },
+        {
+          "command": "coedit.debug.stepInto",
+          "when": "coedit.debug.canDebug && coedit.debug.stopped"
+        },
+        {
+          "command": "coedit.debug.stepOut",
+          "when": "coedit.debug.canDebug && coedit.debug.stopped"
+        },
+        {
+          "command": "coedit.debug.pause",
+          "when": "coedit.debug.canDebug && coedit.debug.active && !coedit.debug.stopped"
+        },
+        {
+          "command": "coedit.debug.showConsole",
+          "when": "coedit.inSession && !coedit.isHost"
+        },
+        {
+          "command": "coedit.allowDebugging",
+          "when": "coedit.isHost"
+        },
+        {
+          "command": "coedit.disallowDebugging",
+          "when": "coedit.isHost"
+        },
         {
           "command": "coedit.shareResource",
           "when": "!coedit.inSession"
@@ -737,12 +839,12 @@
         },
         {
           "command": "coedit.allowRun",
-          "when": "view == coedit.participants && coedit.isHost && viewItem =~ /^coedit\\.participant\\.(editor|viewer)(\\.terminal)?$/",
+          "when": "view == coedit.participants && coedit.isHost && viewItem =~ /^coedit\\.participant\\.(editor|viewer)(\\.terminal)?(\\.debugger)?$/",
           "group": "1_role@2"
         },
         {
           "command": "coedit.disallowRun",
-          "when": "view == coedit.participants && coedit.isHost && viewItem =~ /\\.runner(\\.terminal)?$/",
+          "when": "view == coedit.participants && coedit.isHost && viewItem =~ /\\.runner(\\.terminal)?(\\.debugger)?$/",
           "group": "1_role@2"
         },
         {
@@ -777,12 +879,12 @@
         },
         {
           "command": "coedit.allowTerminal",
-          "when": "view == coedit.participants && coedit.isHost && viewItem =~ /^coedit\\.participant\\.editor(\\.runner)?$/",
+          "when": "view == coedit.participants && coedit.isHost && viewItem =~ /^coedit\\.participant\\.editor(\\.runner)?(\\.debugger)?$/",
           "group": "1_role@3"
         },
         {
           "command": "coedit.disallowTerminal",
-          "when": "view == coedit.participants && coedit.isHost && viewItem =~ /\\.terminal$/",
+          "when": "view == coedit.participants && coedit.isHost && viewItem =~ /\\.terminal(\\.debugger)?$/",
           "group": "1_role@3"
         },
         {
@@ -794,6 +896,16 @@
           "command": "coedit.letEditDirectly",
           "when": "view == coedit.participants && coedit.isHost && viewItem =~ /^coedit\\.participant\\.suggester/",
           "group": "1_role@1"
+        },
+        {
+          "command": "coedit.allowDebugging",
+          "when": "view == coedit.participants && coedit.isHost && viewItem =~ /^coedit\\.participant\\.[a-z]+(\\.runner)?(\\.terminal)?$/",
+          "group": "1_role@4"
+        },
+        {
+          "command": "coedit.disallowDebugging",
+          "when": "view == coedit.participants && coedit.isHost && viewItem =~ /\\.debugger$/",
+          "group": "1_role@4"
         }
       ],
       "comments/commentThread/context": [
@@ -852,6 +964,36 @@
           "command": "coedit.reviewHostChanges",
           "when": "view == coedit.session && coedit.inSession && !coedit.isHost",
           "group": "navigation@1"
+        },
+        {
+          "command": "coedit.debug.continue",
+          "when": "view == coedit.debug && coedit.debug.canDebug && coedit.debug.stopped",
+          "group": "navigation@1"
+        },
+        {
+          "command": "coedit.debug.pause",
+          "when": "view == coedit.debug && coedit.debug.canDebug && coedit.debug.active && !coedit.debug.stopped",
+          "group": "navigation@1"
+        },
+        {
+          "command": "coedit.debug.stepOver",
+          "when": "view == coedit.debug && coedit.debug.canDebug && coedit.debug.stopped",
+          "group": "navigation@2"
+        },
+        {
+          "command": "coedit.debug.stepInto",
+          "when": "view == coedit.debug && coedit.debug.canDebug && coedit.debug.stopped",
+          "group": "navigation@3"
+        },
+        {
+          "command": "coedit.debug.stepOut",
+          "when": "view == coedit.debug && coedit.debug.canDebug && coedit.debug.stopped",
+          "group": "navigation@4"
+        },
+        {
+          "command": "coedit.debug.showConsole",
+          "when": "view == coedit.debug && !coedit.isHost",
+          "group": "navigation@5"
         }
       ],
       "editor/context": [

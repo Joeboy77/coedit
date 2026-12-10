@@ -8,5 +8,6 @@ export const VIEW_IDS = {
   participants: 'coedit.participants',
   sharedFiles: 'coedit.sharedFiles',
   session: 'coedit.session',
+  debug: 'coedit.debug',
 } as const;
 export const WALKTHROUGH_ID = `${EXTENSION_ID}#gettingStarted`;

@@ -13,6 +13,7 @@ export const ROOM_MAPS = {
   terminal: 'terminal',
   suggestions: 'suggestions',
   suggesters: 'suggesters',
+  debug: 'debug',
 } as const;
 
 const scopeKindSchema = z.enum(['file', 'files', 'folder', 'workspace']);

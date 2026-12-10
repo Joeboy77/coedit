@@ -3,6 +3,7 @@ import {
   Emitter,
   isCreditEmail,
   readRoomMeta,
+  GuestDebugRoom,
   ROOM_MAPS,
   RoomClientError,
   StoredDocs,
@@ -92,6 +93,7 @@ export class GuestSession implements Session {
   readonly locks: GuestLocks;
   readonly suggestions: GuestSuggestions;
   readonly terminal: GuestTerminal;
+  readonly debug: GuestDebugRoom;
   readonly ports: PortGuest;
   readonly onDidChangeRecording = new Emitter<boolean>();
   readonly onDidChangeShared = new Emitter<undefined>();
@@ -169,6 +171,13 @@ export class GuestSession implements Session {
       this.applySuggesting(on, true);
     });
     this.terminal = new GuestTerminal({
+      roomId,
+      roomDoc: kept.roomDoc,
+      client: connection.client,
+      userId: environment.userId,
+      hostUserId: meta.hostUserId,
+    });
+    this.debug = new GuestDebugRoom({
       roomId,
       roomDoc: kept.roomDoc,
       client: connection.client,
@@ -492,6 +501,7 @@ export class GuestSession implements Session {
     this.locks.dispose();
     this.suggestions.dispose();
     this.terminal.dispose();
+    this.debug.dispose();
     this.ports.dispose();
     for (const cancel of this.historyRequests) {
       cancel();

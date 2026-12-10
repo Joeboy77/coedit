@@ -159,6 +159,10 @@ export class SharedTexts {
     return this.loader?.pathOf(fileId) ?? null;
   }
 
+  fileIdAt(uri: vscode.Uri): string | null {
+    return this.at(uri)?.fileId ?? this.loader?.fileIdAt(uri) ?? null;
+  }
+
   isShared(uri: vscode.Uri): boolean {
     return this.at(uri) !== null || (this.loader?.fileIdAt(uri) ?? null) !== null;
   }
