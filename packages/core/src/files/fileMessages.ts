@@ -10,6 +10,7 @@ import {
 import { portNumberSchema } from '../ports/portRoom.js';
 import { terminalLineSchema } from '../terminal/terminalRoom.js';
 import { DEBUG_ERRORS, debugOperationSchema } from '../debug/debugRoom.js';
+import { AI_ERRORS, aiAskSchema } from '../ai/aiRoom.js';
 import {
   CHANGES_CHUNK_BYTES,
   CHANGES_ERRORS,
@@ -212,6 +213,15 @@ export const filePayloadSchemas = {
     seq: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
     chunk: z.string().max(MAX_RUN_CHUNK_LENGTH),
   }),
+  'ai-ask': z.strictObject({ requestId: requestIdSchema, ask: aiAskSchema }),
+  'ai-result': z.discriminatedUnion('ok', [
+    z.strictObject({ requestId: requestIdSchema, ok: z.literal(true), askId: idSchema }),
+    z.strictObject({
+      requestId: requestIdSchema,
+      ok: z.literal(false),
+      error: z.enum(AI_ERRORS),
+    }),
+  ]),
   'run-state': z.strictObject({
     commandId: commandIdSchema,
     runId: runIdSchema.nullable(),

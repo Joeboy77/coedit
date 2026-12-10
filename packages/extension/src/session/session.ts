@@ -11,7 +11,7 @@ import type { CommentService } from '../comments/commentService.js';
 import type { LockService } from '../locks/lockService.js';
 import type { SuggestionService } from '../suggestions/suggestionService.js';
 import type { TerminalService } from '../terminal/terminalService.js';
-import type { DebugService } from '@coedit/core';
+import type { AiService, DebugService } from '@coedit/core';
 import type { HistoryStore } from '../history/historyStore.js';
 import type { KeptRooms } from '../host/keptRooms.js';
 import type { LeaveStore } from '../host/leaveFiles.js';
@@ -59,6 +59,7 @@ export interface Session {
   readonly suggestions: SuggestionService;
   readonly terminal: TerminalService;
   readonly debug: DebugService;
+  readonly ai: AiService;
   readonly recording: boolean;
   readonly onDidChangeRecording: Emitter<boolean>;
   readonly onDidChangeShared: Emitter<undefined>;

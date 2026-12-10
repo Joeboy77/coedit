@@ -22,6 +22,7 @@ export interface Person {
   readonly canRun: boolean;
   readonly canType: boolean;
   readonly canDebug: boolean;
+  readonly isAi: boolean;
   readonly suggesting: boolean;
   readonly followedByYou: boolean;
   readonly followsYou: boolean;
@@ -30,6 +31,9 @@ export interface Person {
 export function contextValueOf(person: Person): string {
   if (person.isSelf) {
     return 'coedit.self';
+  }
+  if (person.isAi) {
+    return 'coedit.ai';
   }
   const role = person.suggesting ? 'suggester' : person.role;
   return `coedit.participant.${role}${person.canRun ? '.runner' : ''}${person.canType ? '.terminal' : ''}${person.canDebug ? '.debugger' : ''}`;
@@ -47,7 +51,9 @@ export function describePerson(person: Person): string {
   if (person.github !== null) {
     parts.push(`✓ ${person.github.login}`);
   }
-  if (person.suggesting) {
+  if (person.isAi) {
+    parts.push('AI, run by the host');
+  } else if (person.suggesting) {
     parts.push('suggesting');
   } else if (person.role !== 'editor') {
     parts.push(person.role);

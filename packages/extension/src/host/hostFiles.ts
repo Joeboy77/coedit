@@ -243,6 +243,13 @@ export class HostFiles implements vscode.Disposable {
     return !exists && this.rules.isShared(path) ? 'text' : null;
   }
 
+  sharedTextFiles(): { fileId: string; path: string }[] {
+    return [...this.manifest()]
+      .filter(([, entry]) => entry.kind === 'text' && !entry.protected)
+      .map(([fileId, entry]) => ({ fileId, path: entry.path }))
+      .sort((left, right) => left.path.localeCompare(right.path));
+  }
+
   protectedFilePaths(): string[] {
     return [...this.manifest().values()]
       .filter((entry) => entry.protected && entry.kind !== 'dir')
@@ -573,6 +580,8 @@ export class HostFiles implements vscode.Disposable {
       case 'debug-op':
       case 'debug-result':
       case 'debug-output':
+      case 'ai-ask':
+      case 'ai-result':
       case 'port-open':
       case 'port-data':
       case 'port-close':

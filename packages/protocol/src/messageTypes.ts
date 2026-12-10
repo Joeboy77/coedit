@@ -42,6 +42,8 @@ export const ENCRYPTED_TYPES = [
   'debug-op',
   'debug-result',
   'debug-output',
+  'ai-ask',
+  'ai-result',
   'terminal-input',
   'terminal-output',
   'history-request',

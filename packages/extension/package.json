@@ -66,6 +66,12 @@
           "id": "coedit.debug",
           "name": "Debugging",
           "when": "coedit.inSession"
+        },
+        {
+          "type": "webview",
+          "id": "coedit.aiChat",
+          "name": "AI",
+          "when": "coedit.inSession"
         }
       ]
     },
@@ -94,6 +100,11 @@
         "view": "coedit.debug",
         "contents": "Nothing is being debugged. When the host starts debugging, the call stack, variables and console show here.",
         "when": "!coedit.isHost && !coedit.debug.active"
+      },
+      {
+        "view": "coedit.aiChat",
+        "contents": "Start or join a CoEdit session to work with an AI.",
+        "when": "!coedit.inSession"
       }
     ],
     "commands": [
@@ -515,10 +526,69 @@
         "command": "coedit.disallowDebugging",
         "title": "Stop Allowing Debugging",
         "category": "CoEdit"
+      },
+      {
+        "command": "coedit.ai.invite",
+        "title": "Invite an AI\u2026",
+        "category": "CoEdit",
+        "icon": "$(sparkle)"
+      },
+      {
+        "command": "coedit.ai.remove",
+        "title": "Remove the AI",
+        "category": "CoEdit",
+        "icon": "$(close)"
+      },
+      {
+        "command": "coedit.ai.ask",
+        "title": "Ask the AI\u2026",
+        "category": "CoEdit",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "coedit.ai.toggleDirect",
+        "title": "Let the AI Edit Directly (On/Off)",
+        "category": "CoEdit",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "coedit.ai.chooseAskers",
+        "title": "Choose Who Can Ask the AI\u2026",
+        "category": "CoEdit",
+        "icon": "$(person)"
+      },
+      {
+        "command": "coedit.ai.showChat",
+        "title": "Show AI Chat",
+        "category": "CoEdit"
       }
     ],
     "menus": {
       "commandPalette": [
+        {
+          "command": "coedit.ai.invite",
+          "when": "coedit.isHost && !coedit.ai.present"
+        },
+        {
+          "command": "coedit.ai.remove",
+          "when": "coedit.isHost && coedit.ai.present"
+        },
+        {
+          "command": "coedit.ai.ask",
+          "when": "coedit.ai.canAsk"
+        },
+        {
+          "command": "coedit.ai.toggleDirect",
+          "when": "coedit.isHost && coedit.ai.present"
+        },
+        {
+          "command": "coedit.ai.chooseAskers",
+          "when": "coedit.isHost && coedit.ai.present"
+        },
+        {
+          "command": "coedit.ai.showChat",
+          "when": "coedit.inSession"
+        },
         {
           "command": "coedit.debug.openFrame",
           "when": "false"
@@ -906,6 +976,21 @@
           "command": "coedit.disallowDebugging",
           "when": "view == coedit.participants && coedit.isHost && viewItem =~ /\\.debugger$/",
           "group": "1_role@4"
+        },
+        {
+          "command": "coedit.ai.remove",
+          "when": "view == coedit.participants && coedit.isHost && viewItem == coedit.ai",
+          "group": "2_remove@1"
+        },
+        {
+          "command": "coedit.ai.chooseAskers",
+          "when": "view == coedit.participants && coedit.isHost && viewItem == coedit.ai",
+          "group": "1_role@1"
+        },
+        {
+          "command": "coedit.ai.toggleDirect",
+          "when": "view == coedit.participants && coedit.isHost && viewItem == coedit.ai",
+          "group": "1_role@2"
         }
       ],
       "comments/commentThread/context": [
@@ -994,6 +1079,26 @@
           "command": "coedit.debug.showConsole",
           "when": "view == coedit.debug && !coedit.isHost",
           "group": "navigation@5"
+        },
+        {
+          "command": "coedit.ai.invite",
+          "when": "view == coedit.aiChat && coedit.isHost && !coedit.ai.present",
+          "group": "navigation@1"
+        },
+        {
+          "command": "coedit.ai.chooseAskers",
+          "when": "view == coedit.aiChat && coedit.isHost && coedit.ai.present",
+          "group": "navigation@1"
+        },
+        {
+          "command": "coedit.ai.toggleDirect",
+          "when": "view == coedit.aiChat && coedit.isHost && coedit.ai.present",
+          "group": "navigation@2"
+        },
+        {
+          "command": "coedit.ai.remove",
+          "when": "view == coedit.aiChat && coedit.isHost && coedit.ai.present",
+          "group": "navigation@3"
         }
       ],
       "editor/context": [
@@ -1151,6 +1256,18 @@
           "type": "boolean",
           "default": false,
           "markdownDescription": "When a CoEdit command fails, offer to open a prefilled GitHub issue with the error, your CoEdit and VS Code versions and recent CoEdit log lines. Nothing is sent by CoEdit itself: the issue opens in your browser so you can check and edit it before you submit. Invite links, room keys and tokens are removed and your home folder is shortened to `~`."
+        },
+        "coedit.ai.requestsPerHour": {
+          "type": "integer",
+          "default": 20,
+          "minimum": 1,
+          "maximum": 1000,
+          "markdownDescription": "How many requests each guest can send to the AI you invite in an hour. Your own requests are not limited."
+        },
+        "coedit.ai.coAuthor": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Add the AI as a co-author when its changes land in your files. Turn off to leave it out of co-author lines."
         }
       }
     },

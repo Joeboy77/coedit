@@ -16,6 +16,7 @@ import {
   readSuggestions,
   writeSuggester,
   writeSuggestions,
+  type DraftSuggestion,
   type Suggester,
   type Suggestion,
   type SuggestionActor,
@@ -211,6 +212,32 @@ export class HostSuggestions extends RoomSuggestions {
 
   request(operation: SuggestionOperation): Promise<SuggestionOutcome> {
     return this.queue(() => this.apply(operation, this.actorOf(this.options.userId, 'host')));
+  }
+
+  suggestAs(
+    author: { readonly userId: string; readonly name: string },
+    fileId: string,
+    drafts: readonly DraftSuggestion[],
+  ): Promise<SuggestionOutcome> {
+    return this.queue(async () => {
+      const kept: DraftSuggestion[] = [...this.current]
+        .filter(([, item]) => item.authorId === author.userId && item.fileId === fileId)
+        .map(([id, item]) => ({
+          id,
+          start: item.start,
+          end: item.end,
+          insert: item.insert,
+          original: item.original,
+        }));
+      const outcome = await this.apply(
+        { kind: 'set', fileId, suggestions: [...kept, ...drafts] },
+        { userId: author.userId, name: author.name, role: 'editor', suggesting: true },
+      );
+      this.host.flush?.();
+      return outcome.ok
+        ? { ok: true, ids: outcome.ids.filter((id) => drafts.some((draft) => draft.id === id)) }
+        : outcome;
+    });
   }
 
   setSuggesting(userId: string, on: boolean, byRoom = false): void {

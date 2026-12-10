@@ -18,6 +18,7 @@ const person: Person = {
   canRun: false,
   canType: false,
   canDebug: false,
+  isAi: false,
   suggesting: false,
   followedByYou: false,
   followsYou: false,

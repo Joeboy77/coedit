@@ -115,6 +115,10 @@ export class HostComments extends RoomComments {
     );
   }
 
+  replyAs(actor: CommentActor, threadId: string, body: string): CommentOutcome {
+    return this.apply({ kind: 'reply', threadId, body }, actor);
+  }
+
   protected override changed(local: boolean): void {
     if (!local && !this.disposed) {
       writeCommentThreads(this.options.roomDoc, this.current);

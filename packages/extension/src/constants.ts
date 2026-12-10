@@ -9,5 +9,6 @@ export const VIEW_IDS = {
   sharedFiles: 'coedit.sharedFiles',
   session: 'coedit.session',
   debug: 'coedit.debug',
+  aiChat: 'coedit.aiChat',
 } as const;
 export const WALKTHROUGH_ID = `${EXTENSION_ID}#gettingStarted`;

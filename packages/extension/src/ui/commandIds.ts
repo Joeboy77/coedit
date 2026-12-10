@@ -73,6 +73,12 @@ export const COMMAND_IDS = {
   debugOpenFrame: 'coedit.debug.openFrame',
   allowDebugging: 'coedit.allowDebugging',
   disallowDebugging: 'coedit.disallowDebugging',
+  aiInvite: 'coedit.ai.invite',
+  aiRemove: 'coedit.ai.remove',
+  aiAsk: 'coedit.ai.ask',
+  aiToggleDirect: 'coedit.ai.toggleDirect',
+  aiChooseAskers: 'coedit.ai.chooseAskers',
+  aiShowChat: 'coedit.ai.showChat',
   undo: 'coedit.undo',
   redo: 'coedit.redo',
 } as const;

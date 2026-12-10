@@ -374,6 +374,7 @@ describe('terminal text', () => {
       canRun: true,
       canType: true,
       canDebug: false,
+      isAi: false,
       suggesting: false,
       followedByYou: false,
       followsYou: false,

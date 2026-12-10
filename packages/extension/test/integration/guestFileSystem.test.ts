@@ -195,6 +195,8 @@ async function fakeHost(
       case 'debug-op':
       case 'debug-result':
       case 'debug-output':
+      case 'ai-ask':
+      case 'ai-result':
       case 'terminal-input':
       case 'terminal-output':
       case 'port-open':

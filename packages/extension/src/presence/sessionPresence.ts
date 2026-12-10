@@ -7,6 +7,7 @@ import {
   Presence,
   readRunners,
   readSuggesters,
+  readAiState,
   readDebuggers,
   readTerminal,
   ROOM_MAPS,
@@ -77,14 +78,13 @@ export class SessionPresence implements vscode.Disposable {
     this.recentChanges = new RecentChanges({
       texts,
       applied: connection.registry.onApplied,
-      colorOf: (author) => this.colors(this.presence.participants()).get(author) ?? 0,
+      colorOf: (author) => this.colors(this.participants()).get(author) ?? 0,
       enabled: () =>
         vscode.workspace.getConfiguration('coedit').get<boolean>('highlightRecentChanges', true),
     });
     this.follow = new FollowMode({
       stateOf: (target) =>
-        this.presence.participants().find((participant) => participant.userId === target)?.state ??
-        null,
+        this.participants().find((participant) => participant.userId === target)?.state ?? null,
       ensure: (fileId) => texts.ensure(fileId),
       announce: (following) => {
         this.presence.update({ following });
@@ -137,11 +137,18 @@ export class SessionPresence implements vscode.Disposable {
     suggestersMap.observe(onRunners);
     const debugMap = roomDoc.getMap<unknown>(ROOM_MAPS.debug);
     debugMap.observe(onRunners);
+    const aiMap = roomDoc.getMap<unknown>(ROOM_MAPS.ai);
+    const onAi = (): void => {
+      this.render();
+      this.onChange.emit(undefined);
+    };
+    aiMap.observe(onAi);
     this.unsubscribes.push(() => {
       runnersMap.unobserve(onRunners);
       terminalMap.unobserve(onRunners);
       suggestersMap.unobserve(onRunners);
       debugMap.unobserve(onRunners);
+      aiMap.unobserve(onAi);
     });
     this.unsubscribes.push(
       texts.onDidChangeText.on((change) => {
@@ -179,8 +186,18 @@ export class SessionPresence implements vscode.Disposable {
     this.publishLocal();
   }
 
+  participants(): Participant[] {
+    const ai = readAiState(this.options.roomDoc);
+    const people = this.presence.participants();
+    const state = ai?.presence ?? null;
+    return ai === null || state === null
+      ? people
+      : [...people, { userId: ai.aiId, clientId: -1, state }];
+  }
+
   people(): Person[] {
-    const participants = this.presence.participants();
+    const ai = readAiState(this.options.roomDoc);
+    const participants = this.participants();
     const colors = this.colors(participants);
     const now = Date.now();
     const runners = readRunners(this.options.roomDoc);
@@ -200,6 +217,7 @@ export class SessionPresence implements vscode.Disposable {
       canRun: runners.has(this.options.userId),
       canType: writers.has(this.options.userId),
       canDebug: debuggers.has(this.options.userId),
+      isAi: false,
       suggesting: suggesters.has(this.options.userId),
       followedByYou: false,
       followsYou: false,
@@ -226,6 +244,7 @@ export class SessionPresence implements vscode.Disposable {
         canRun: runners.has(participant.userId),
         canType: writers.has(participant.userId),
         canDebug: debuggers.has(participant.userId),
+        isAi: participant.userId === ai?.aiId,
         suggesting: suggesters.has(participant.userId),
         followedByYou: this.follow.following === participant.userId,
         followsYou: participant.state.following === this.options.userId,
@@ -235,7 +254,7 @@ export class SessionPresence implements vscode.Disposable {
   }
 
   openFiles(): { uri: vscode.Uri; name: string; colorIndex: number }[] {
-    const participants = this.presence.participants();
+    const participants = this.participants();
     const colors = this.colors(participants);
     const seen = new Set<string>();
     return participants.flatMap((participant) => {
@@ -270,7 +289,7 @@ export class SessionPresence implements vscode.Disposable {
   }
 
   async jumpTo(userId: string): Promise<boolean> {
-    const participants = this.presence.participants();
+    const participants = this.participants();
     const target = participants.find((participant) => participant.userId === userId);
     const fileId = target?.state.fileId ?? null;
     if (target === undefined || fileId === null) {
@@ -357,7 +376,7 @@ export class SessionPresence implements vscode.Disposable {
   }
 
   colorOf(userId: string): number {
-    return this.colors(this.presence.participants()).get(userId) ?? 0;
+    return this.colors(this.participants()).get(userId) ?? 0;
   }
 
   private colors(participants: readonly Participant[]): Map<string, number> {
@@ -404,7 +423,7 @@ export class SessionPresence implements vscode.Disposable {
     if (this.disposed) {
       return;
     }
-    const participants = this.presence.participants();
+    const participants = this.participants();
     const now = Date.now();
     const colors = this.colors(participants);
     for (const editor of vscode.window.visibleTextEditors) {

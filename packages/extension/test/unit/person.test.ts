@@ -20,6 +20,7 @@ const base: Person = {
   canRun: false,
   canType: false,
   canDebug: false,
+  isAi: false,
   suggesting: false,
   followedByYou: false,
   followsYou: false,
@@ -38,6 +39,7 @@ describe('describePerson', () => {
     [{ canRun: true }, 'can run · in src/app.ts'],
     [{ canDebug: true, canType: true }, 'can use terminal · can debug · in src/app.ts'],
     [{ role: 'host', canDebug: true }, 'host · in src/app.ts'],
+    [{ isAi: true, typing: true }, 'AI, run by the host · in src/app.ts · typing'],
     [{ followedByYou: true, typing: true }, 'in src/app.ts · you follow · typing'],
     [{ followsYou: true }, 'in src/app.ts · follows you'],
     [{ role: 'host', canRun: true, isSelf: true }, 'you · host'],
@@ -63,6 +65,7 @@ describe('contextValueOf', () => {
     expect(contextValueOf({ ...base, canRun: true, canType: true, canDebug: true })).toBe(
       'coedit.participant.editor.runner.terminal.debugger',
     );
+    expect(contextValueOf({ ...base, isAi: true })).toBe('coedit.ai');
   });
 });
 

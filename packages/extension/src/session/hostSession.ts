@@ -4,7 +4,12 @@ import {
   readCredits,
   readManifest,
   readRoomMeta,
+  AI_REQUESTS_PER_HOUR,
+  aiName,
+  HostAiRoom,
   HostDebugRoom,
+  writeCredit,
+  type AiState,
   ROOM_MAPS,
   StoredDocs,
   UpdateAuthors,
@@ -58,6 +63,8 @@ import { HostLocks } from '../locks/lockService.js';
 import { HostSuggestions } from '../suggestions/suggestionService.js';
 import { HostTerminal } from '../terminal/terminalService.js';
 import { HostDebugger } from '../debug/hostDebugger.js';
+import { AI_CREDIT_EMAIL } from '../ai/aiPrompt.js';
+import { HostAi, type AiModel } from '../ai/hostAi.js';
 import { startShell, shellName } from '../terminal/shell.js';
 import { HistoryRecorder } from '../history/historyRecorder.js';
 import { HistorySharer } from '../history/historyShare.js';
@@ -176,6 +183,19 @@ function scopeKindOf(scope: HostScope): RoomMeta['scopeKind'] {
 
 function autoSaveEnabled(): boolean {
   return vscode.workspace.getConfiguration('coedit').get<boolean>('autoSaveSharedFiles', true);
+}
+
+function aiRequestsPerHour(): number {
+  const value = vscode.workspace
+    .getConfiguration('coedit')
+    .get<number>('ai.requestsPerHour', AI_REQUESTS_PER_HOUR);
+  return Number.isFinite(value)
+    ? Math.min(1_000, Math.max(1, Math.floor(value)))
+    : AI_REQUESTS_PER_HOUR;
+}
+
+function aiCoAuthor(): boolean {
+  return vscode.workspace.getConfiguration('coedit').get<boolean>('ai.coAuthor', true);
 }
 
 function recordHistoryByDefault(): boolean {
@@ -319,6 +339,8 @@ export class HostSession implements Session {
   readonly terminal: HostTerminal;
   readonly debug: HostDebugRoom;
   private readonly debugger: HostDebugger;
+  readonly ai: HostAiRoom;
+  private agent: HostAi | null = null;
   readonly onDidChangeRecording = new Emitter<boolean>();
   readonly onDidChangeShared = new Emitter<undefined>();
   readonly onDidChangeInvites = new Emitter<undefined>();
@@ -382,12 +404,7 @@ export class HostSession implements Session {
         this.setRole(userId, role);
       },
       credit: (fileId, authorId) => {
-        const uri = parts.files.uriOfFile(fileId);
-        if (uri !== null) {
-          void environment.authorship
-            .record(uri, [contributorOf(room.roomDoc, room.connection.client, authorId)])
-            .catch(() => undefined);
-        }
+        this.creditFile(fileId, authorId);
       },
       flush: () => {
         room.connection.registry.flush();
@@ -418,6 +435,15 @@ export class HostSession implements Session {
       uriOfFile: (fileId) => parts.files.uriOfFile(fileId),
       readMasker: () =>
         readMasker(room.scope.root, parts.files.protectedFilePaths(), () => undefined),
+    });
+    this.ai = new HostAiRoom({
+      roomId: room.roomId,
+      roomDoc: room.roomDoc,
+      client: room.connection.client,
+      userId: environment.userId,
+      hostUserId: environment.userId,
+      displayName: environment.displayName,
+      limit: aiRequestsPerHour,
     });
     this.invites = new HostInvites(
       {
@@ -666,7 +692,9 @@ export class HostSession implements Session {
       nameOf: (userId) =>
         userId === environment.userId
           ? environment.displayName
-          : (connection.client.profileOf(userId)?.name ?? null),
+          : (connection.client.profileOf(userId)?.name ??
+            readCredits(roomDoc).get(userId)?.name ??
+            null),
       onError: (error) => {
         environment.log.warn(`Could not write session history: ${messageOf(error)}`);
       },
@@ -998,6 +1026,64 @@ export class HostSession implements Session {
     return this.room.connection.client.roleOf(userId);
   }
 
+  inviteAi(model: AiModel): AiState {
+    this.removeAi();
+    const state = this.ai.invite(model.name, aiName(model.name));
+    writeCredit(this.room.roomDoc, state.aiId, { name: state.name, email: AI_CREDIT_EMAIL });
+    this.agent = new HostAi({
+      room: this.ai,
+      model,
+      suggestions: this.suggestions,
+      comments: this.comments,
+      sharedFiles: () => this.files.sharedTextFiles(),
+      load: async (fileId) => (await this.texts.ensure(fileId))?.text ?? null,
+      readMasker: () =>
+        readMasker(this.room.scope.root, this.files.protectedFilePaths(), () => undefined),
+      credit: (fileId, authorId) => {
+        this.creditFile(fileId, authorId);
+      },
+      flush: () => {
+        this.room.connection.registry.flush();
+      },
+      newToken: () => {
+        const source = new vscode.CancellationTokenSource();
+        return {
+          token: source.token,
+          cancel: () => {
+            source.cancel();
+          },
+          dispose: () => {
+            source.dispose();
+          },
+        };
+      },
+    });
+    this.room.connection.registry.flush();
+    return state;
+  }
+
+  removeAi(): void {
+    this.agent?.dispose();
+    this.agent = null;
+    if (this.ai.state() !== null) {
+      this.ai.remove();
+      this.room.connection.registry.flush();
+    }
+  }
+
+  private creditFile(fileId: string, authorId: string): void {
+    const credit = readCredits(this.room.roomDoc).get(authorId);
+    if (credit?.email === AI_CREDIT_EMAIL && !aiCoAuthor()) {
+      return;
+    }
+    const uri = this.files.uriOfFile(fileId);
+    if (uri !== null) {
+      void this.environment.authorship
+        .record(uri, [contributorOf(this.room.roomDoc, this.room.connection.client, authorId)])
+        .catch(() => undefined);
+    }
+  }
+
   setRole(userId: string, role: GuestRole): void {
     this.room.connection.client.sendControl('role-set', { userId, role });
   }
@@ -1136,6 +1222,9 @@ export class HostSession implements Session {
     this.suggestions.dispose();
     this.terminal.dispose();
     this.debugger.dispose();
+    this.agent?.dispose();
+    this.agent = null;
+    this.ai.dispose();
     this.debug.dispose();
     this.status.dispose();
     this.compactor.dispose();
