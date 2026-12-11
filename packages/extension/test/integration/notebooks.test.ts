@@ -100,6 +100,10 @@ function stateOf(notebook: vscode.NotebookDocument, doc: Y.Doc): () => string {
     `Editor: ${JSON.stringify(notebookSources(notebook))} Shared: ${JSON.stringify(sources(doc))}`;
 }
 
+function usesLf(notebook: vscode.NotebookDocument): boolean {
+  return notebook.getCells().every((cell) => cell.document.eol === vscode.EndOfLine.LF);
+}
+
 function fakeKernel(): vscode.NotebookController {
   const controller = vscode.notebooks.createNotebookController(
     'coedit-test-kernel',
@@ -173,6 +177,7 @@ describe('shared notebooks', () => {
       'the notebook at the guest',
     );
     const [, codeId = ''] = cellIds(doc);
+    await waitFor(() => usesLf(notebook), 'the host cells to use LF line endings');
 
     const codeCell = notebook.cellAt(1);
     const hostEdit = new vscode.WorkspaceEdit();
@@ -194,6 +199,7 @@ describe('shared notebooks', () => {
       stateOf(notebook, doc),
     );
 
+    await waitFor(() => usesLf(notebook), 'the new cell to use LF line endings');
     const typed = new vscode.WorkspaceEdit();
     typed.insert(notebook.cellAt(2).document.uri, new vscode.Position(0, 0), 'x = 0\n');
     await vscode.workspace.applyEdit(typed);
@@ -435,6 +441,7 @@ describe('shared notebooks', () => {
       notebooks: { bindingFor(uri: vscode.Uri): unknown };
     };
     await waitFor(() => guestSession.notebooks.bindingFor(uri) !== null, 'the notebook binding');
+    await waitFor(() => usesLf(notebook), 'the guest cells to use LF line endings');
 
     const typed = new vscode.WorkspaceEdit();
     typed.insert(notebook.cellAt(0).document.uri, new vscode.Position(0, 5), '\nb = a');

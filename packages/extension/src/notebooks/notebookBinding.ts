@@ -158,10 +158,6 @@ export class NotebookBinding implements vscode.Disposable {
   }
 
   private track(id: string, cell: vscode.NotebookCell): void {
-    const text = cellSource(this.options.doc, id);
-    if (text === null) {
-      return;
-    }
     const previous = this.uris.get(id);
     if (previous?.toString() === cell.document.uri.toString()) {
       return;
@@ -171,7 +167,19 @@ export class NotebookBinding implements vscode.Disposable {
     }
     this.uris.set(id, cell.document.uri);
     this.ids.set(cell.document.uri.toString(), id);
+    const text = cellSource(this.options.doc, id);
+    if (text === null) {
+      return;
+    }
     this.options.texts.addCell(this.options.fileId, cell.document.uri, text);
+    if (cell.document.eol === vscode.EndOfLine.CRLF) {
+      const edit = new vscode.WorkspaceEdit();
+      edit.set(cell.document.uri, [vscode.TextEdit.setEndOfLine(vscode.EndOfLine.LF)]);
+      void vscode.workspace.applyEdit(edit).then(
+        () => undefined,
+        () => undefined,
+      );
+    }
     const language = readCell(this.options.doc, id)?.language;
     if (language !== undefined && language !== cell.document.languageId) {
       void vscode.languages.setTextDocumentLanguage(cell.document, language).then(
@@ -213,12 +221,25 @@ export class NotebookBinding implements vscode.Disposable {
   private async edit(edits: vscode.NotebookEdit[]): Promise<boolean> {
     const edit = new vscode.WorkspaceEdit();
     edit.set(this.options.notebook.uri, edits);
+    const before = this.options.notebook.version;
     this.applying = true;
     try {
-      return await vscode.workspace.applyEdit(edit);
+      const applied = await vscode.workspace.applyEdit(edit);
+      return applied && (await this.caughtUp(before));
     } finally {
       this.applying = false;
     }
+  }
+
+  private async caughtUp(version: number): Promise<boolean> {
+    const deadline = Date.now() + SETTLE_MS;
+    while (this.options.notebook.version === version) {
+      if (Date.now() >= deadline || this.disposed) {
+        return false;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    return true;
   }
 
   private async settled(count: number): Promise<boolean> {
