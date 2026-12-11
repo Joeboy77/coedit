@@ -177,6 +177,7 @@ export class DocRegistry {
       case 'hand':
       case 'copy-sync':
       case 'copy-update':
+      case 'cell-run':
       case 'ai-result':
       case 'terminal-input':
       case 'terminal-output':

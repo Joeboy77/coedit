@@ -38,6 +38,7 @@ import { SharedDebugging } from './debug/debugView.js';
 import { SharedAi } from './ai/aiView.js';
 import { SharedClassroom } from './classroom/classroomView.js';
 import { COPY_SCHEME, CopyFileSystem } from './classroom/copyFiles.js';
+import { SharedTests } from './tests/testsView.js';
 import { ProviderKeys } from './ai/providerModels.js';
 import { nodeProviderFetch } from './ai/providers.js';
 import { HistoryPanels } from './history/historyPanel.js';
@@ -62,6 +63,7 @@ export interface CoEditApi {
   readonly debugging: SharedDebugging;
   readonly ai: SharedAi;
   readonly classroom: SharedClassroom;
+  readonly tests: SharedTests;
   readonly recordingStatus: RecordingStatus;
   readonly fileBadges: FileBadges;
   readonly historyPanels: HistoryPanels;
@@ -173,6 +175,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     nodeProviderFetch,
   );
   const copyFiles = new CopyFileSystem(bindings);
+  const tests = new SharedTests(sessions);
   const classroom = new SharedClassroom(sessions, copyFiles, context.globalStorageUri, (error) => {
     void problems.showError(log.clean(error instanceof Error ? error.message : String(error)));
   });
@@ -185,6 +188,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     }),
     vscode.workspace.registerFileSystemProvider(COPY_SCHEME, copyFiles, { isCaseSensitive: true }),
     copyFiles,
+    tests,
     bindings,
     sessions,
     statusBar,
@@ -294,6 +298,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     debugging,
     ai,
     classroom,
+    tests,
     profiles,
     log,
     credit,

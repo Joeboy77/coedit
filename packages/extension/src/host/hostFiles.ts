@@ -22,6 +22,7 @@ import {
   type Unsubscribe,
 } from '@coedit/core';
 import { canEdit, randomId } from '@coedit/protocol';
+import type { HostNotebooks } from '../notebooks/hostNotebooks.js';
 import * as vscode from 'vscode';
 import * as Y from 'yjs';
 import { replaceText } from '../binding/replaceText.js';
@@ -67,6 +68,7 @@ export interface HostFilesOptions {
   readonly docs?: DocTracker;
   readonly onSaved?: () => void;
   readonly diskPollMs?: number;
+  readonly notebooks?: HostNotebooks;
 }
 
 export const DISK_POLL_MS = 2_000;
@@ -238,7 +240,10 @@ export class HostFiles implements vscode.Disposable {
     }
     const entry = this.entryAt(path);
     if (entry !== null) {
-      return entry.protected || entry.kind === 'dir' ? null : entry.kind;
+      if (entry.protected || entry.kind === 'dir') {
+        return null;
+      }
+      return entry.kind === 'binary' ? 'binary' : 'text';
     }
     return !exists && this.rules.isShared(path) ? 'text' : null;
   }
@@ -325,6 +330,11 @@ export class HostFiles implements vscode.Disposable {
   }
 
   private async saveNow(fileId: string): Promise<void> {
+    if (this.options.notebooks?.has(fileId) === true) {
+      await this.options.notebooks.save(fileId);
+      this.options.onSaved?.();
+      return;
+    }
     const file = this.loaded.get(fileId);
     if (file === undefined) {
       return;
@@ -609,6 +619,7 @@ export class HostFiles implements vscode.Disposable {
       case 'hand':
       case 'copy-sync':
       case 'copy-update':
+      case 'cell-run':
       case 'ai-result':
       case 'port-open':
       case 'port-data':
@@ -652,6 +663,19 @@ export class HostFiles implements vscode.Disposable {
 
   private async load(fileId: string): Promise<void> {
     const entry = this.entryOf(fileId);
+    const { notebooks } = this.options;
+    if (
+      entry?.kind === 'notebook' &&
+      notebooks !== undefined &&
+      !entry.protected &&
+      this.rules.isShared(entry.path)
+    ) {
+      const uri = this.uriOf(entry.path);
+      if (await isPlainFile(uri)) {
+        await notebooks.open(fileId, uri);
+      }
+      return;
+    }
     if (
       entry === null ||
       entry.protected ||
@@ -734,6 +758,7 @@ export class HostFiles implements vscode.Disposable {
   }
 
   private unload(fileId: string): void {
+    this.options.notebooks?.close(fileId);
     const file = this.loaded.get(fileId);
     if (file === undefined) {
       return;
@@ -760,7 +785,7 @@ export class HostFiles implements vscode.Disposable {
           this.unload(fileId);
           map.delete(fileId);
         } else if (JSON.stringify(next) !== JSON.stringify(entry)) {
-          if (next.protected || next.kind !== 'text') {
+          if (next.protected || next.kind !== entry.kind || next.kind === 'binary') {
             this.unload(fileId);
           }
           writeManifestEntry(roomDoc, fileId, next);
@@ -869,6 +894,7 @@ export class HostFiles implements vscode.Disposable {
           file.uri = this.uriOf(path);
           this.options.texts.move(fileId, file.uri);
         }
+        this.options.notebooks?.move(fileId, this.uriOf(path));
       }
     });
   }

@@ -8,7 +8,7 @@ export type FollowEnd = 'stopped' | 'moved' | 'left';
 
 export interface FollowHost {
   readonly stateOf: (userId: string) => PresenceState | null;
-  readonly ensure: (fileId: string) => Promise<SharedText | null>;
+  readonly ensure: (fileId: string, state: PresenceState) => Promise<SharedText | null>;
   readonly announce: (following: string | null) => void;
 }
 
@@ -132,7 +132,7 @@ export class FollowMode implements vscode.Disposable {
     if (state.fileId === null) {
       return;
     }
-    const shared = await this.host.ensure(state.fileId);
+    const shared = await this.host.ensure(state.fileId, state);
     if (shared === null || this.target !== target) {
       return;
     }

@@ -96,4 +96,5 @@ export const COMMAND_IDS = {
   interviewEnd: 'coedit.interview.end',
   undo: 'coedit.undo',
   redo: 'coedit.redo',
+  testsShowFailures: 'coedit.tests.showFailures',
 } as const;

@@ -11,7 +11,13 @@ import type { CommentService } from '../comments/commentService.js';
 import type { LockService } from '../locks/lockService.js';
 import type { SuggestionService } from '../suggestions/suggestionService.js';
 import type { TerminalService } from '../terminal/terminalService.js';
-import type { AiService, DebugService, GuestClassroom, HostClassroom } from '@coedit/core';
+import type {
+  AiService,
+  DebugService,
+  GuestClassroom,
+  HostClassroom,
+  RoomTestResults,
+} from '@coedit/core';
 import type { HistoryStore } from '../history/historyStore.js';
 import type { KeptRooms } from '../host/keptRooms.js';
 import type { LeaveStore } from '../host/leaveFiles.js';
@@ -42,7 +48,7 @@ export interface SessionEnd {
 
 export interface SharedFileEntry {
   readonly path: string;
-  readonly kind: 'text' | 'binary' | 'dir';
+  readonly kind: 'text' | 'binary' | 'dir' | 'notebook';
   readonly protected: boolean;
 }
 
@@ -61,6 +67,7 @@ export interface Session {
   readonly debug: DebugService;
   readonly ai: AiService;
   readonly classroom: HostClassroom | GuestClassroom;
+  readonly tests: RoomTestResults;
   readonly recording: boolean;
   readonly onDidChangeRecording: Emitter<boolean>;
   readonly onDidChangeShared: Emitter<undefined>;

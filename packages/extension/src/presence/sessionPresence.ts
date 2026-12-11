@@ -13,19 +13,20 @@ import {
   readTerminal,
   ROOM_MAPS,
   type Participant,
+  type PresenceState,
   type Unsubscribe,
 } from '@coedit/core';
 import type { GitHubAccount } from '@coedit/protocol';
 import * as vscode from 'vscode';
 import type * as Y from 'yjs';
-import type { SharedTexts } from '../files/sharedTexts.js';
+import type { SharedText, SharedTexts } from '../files/sharedTexts.js';
 import type { RoomConnection } from '../session/roomConnection.js';
 import { LOW_DATA_PRESENCE_MS, rttWorthSharing } from '../session/connectionQuality.js';
 import { CursorDecorations } from './cursorDecorations.js';
 import { FollowMode } from './followMode.js';
 import { RecentChanges } from './recentChanges.js';
 import { isTyping, type Person, type PersonRole } from './person.js';
-import { toRelativePosition } from './positions.js';
+import { toAbsoluteIndex, toRelativePosition } from './positions.js';
 import { editorMarks, nextLabelExpiry, remoteMarksFor } from './remoteMarks.js';
 
 export interface SessionPresenceOptions {
@@ -86,7 +87,8 @@ export class SessionPresence implements vscode.Disposable {
     this.follow = new FollowMode({
       stateOf: (target) =>
         this.participants().find((participant) => participant.userId === target)?.state ?? null,
-      ensure: (fileId) => texts.ensure(fileId),
+      ensure: async (fileId, state) =>
+        (await texts.ensure(fileId)) ?? (await this.cellFor(fileId, state)),
       announce: (following) => {
         this.presence.update({ following });
       },
@@ -304,7 +306,7 @@ export class SessionPresence implements vscode.Disposable {
     }
     const shared = await this.options.texts.ensure(fileId);
     if (shared === null) {
-      return false;
+      return this.jumpToCell(target, fileId, this.colors(participants));
     }
     const marks = remoteMarksFor(
       [target],
@@ -323,6 +325,47 @@ export class SessionPresence implements vscode.Disposable {
     editor.selection = new vscode.Selection(position, position);
     editor.revealRange(new vscode.Range(position, position), vscode.TextEditorRevealType.InCenter);
     return true;
+  }
+
+  private async jumpToCell(
+    target: Participant,
+    fileId: string,
+    colors: ReadonlyMap<string, number>,
+  ): Promise<boolean> {
+    const cell = await this.cellFor(fileId, target.state);
+    const head =
+      cell === null
+        ? undefined
+        : remoteMarksFor([target], fileId, cell.text, colors, Date.now())[0]?.cursors[0];
+    if (cell === null || head === undefined) {
+      return false;
+    }
+    const document = await vscode.workspace.openTextDocument(cell.uri);
+    const position = document.positionAt(head);
+    const editor = await vscode.window.showTextDocument(document);
+    editor.selection = new vscode.Selection(position, position);
+    editor.revealRange(new vscode.Range(position, position), vscode.TextEditorRevealType.InCenter);
+    return true;
+  }
+
+  private async cellFor(fileId: string, state: PresenceState): Promise<SharedText | null> {
+    const { texts } = this.options;
+    const head = state.selections[0]?.head;
+    if (head === undefined) {
+      return null;
+    }
+    const find = (): SharedText | null =>
+      texts.cellsOf(fileId).find((cell) => toAbsoluteIndex(cell.text, head) !== null) ?? null;
+    const found = find();
+    const notebookUri = texts.locate(fileId);
+    if (found !== null || notebookUri === null) {
+      return found;
+    }
+    await vscode.window.showNotebookDocument(
+      await vscode.workspace.openNotebookDocument(notebookUri),
+      { preview: true },
+    );
+    return texts.whenCell(find);
   }
 
   dispose(): void {
@@ -399,7 +442,7 @@ export class SessionPresence implements vscode.Disposable {
     }
     const editor = vscode.window.activeTextEditor;
     const { texts } = this.options;
-    const shared = editor === undefined ? null : texts.at(editor.document.uri);
+    const shared = editor === undefined ? null : texts.textAt(editor.document.uri);
     if (editor === undefined || shared === null) {
       this.presence.update({ fileId: null, selections: [], visible: null });
       if (editor !== undefined && texts.isShared(editor.document.uri)) {
@@ -407,8 +450,11 @@ export class SessionPresence implements vscode.Disposable {
       }
       return;
     }
+    const isCell = texts.at(editor.document.uri) === null;
     const offset = (position: vscode.Position): number =>
-      texts.toLive(shared.fileId, editor.document.offsetAt(position));
+      isCell
+        ? editor.document.offsetAt(position)
+        : texts.toLive(shared.fileId, editor.document.offsetAt(position));
     const visibleRange = editor.visibleRanges[0];
     this.presence.update({
       fileId: shared.fileId,
@@ -434,13 +480,18 @@ export class SessionPresence implements vscode.Disposable {
     const now = Date.now();
     const colors = this.colors(participants);
     for (const editor of vscode.window.visibleTextEditors) {
-      const shared = this.options.texts.at(editor.document.uri);
+      const shared = this.options.texts.textAt(editor.document.uri);
+      const isCell = this.options.texts.at(editor.document.uri) === null;
       this.decorations.render(
         editor,
         shared === null
           ? []
           : remoteMarksFor(participants, shared.fileId, shared.text, colors, now).map((marks) =>
-              editorMarks(marks, (offset) => this.options.texts.toEditor(shared.fileId, offset)),
+              isCell
+                ? marks
+                : editorMarks(marks, (offset) =>
+                    this.options.texts.toEditor(shared.fileId, offset),
+                  ),
             ),
       );
     }

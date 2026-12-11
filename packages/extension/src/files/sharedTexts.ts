@@ -59,6 +59,7 @@ export class SharedTexts {
   readonly onDidChangeSet = new Emitter<undefined>();
 
   private readonly byId = new Map<string, Tracked>();
+  private readonly cells = new Map<string, SharedText>();
   private loader: SharedTextLoader | null = null;
   private redirect: TextRedirect | null = null;
 
@@ -137,6 +138,42 @@ export class SharedTexts {
     this.onDidChangeSet.emit(undefined);
   }
 
+  addCell(fileId: string, uri: vscode.Uri, text: Y.Text): void {
+    const key = uri.toString();
+    this.removeCell(uri);
+    this.cells.set(key, { fileId, uri, text });
+    this.bindings.track(uri, text, { guarded: false });
+  }
+
+  removeCell(uri: vscode.Uri): void {
+    const key = uri.toString();
+    if (this.cells.delete(key)) {
+      this.bindings.untrack(uri);
+    }
+  }
+
+  cellsOf(fileId: string): SharedText[] {
+    return [...this.cells.values()].filter((cell) => cell.fileId === fileId);
+  }
+
+  async whenCell<T>(find: () => T | null, timeoutMs = 3_000): Promise<T | null> {
+    const deadline = Date.now() + timeoutMs;
+    for (let found = find(); ; found = find()) {
+      if (found !== null || Date.now() >= deadline) {
+        return found;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+
+  cellAt(uri: vscode.Uri): SharedText | null {
+    return this.cells.get(uri.toString()) ?? null;
+  }
+
+  textAt(uri: vscode.Uri): SharedText | null {
+    return this.at(uri) ?? this.cellAt(uri);
+  }
+
   get(fileId: string): SharedText | null {
     return this.byId.get(fileId) ?? null;
   }
@@ -196,6 +233,9 @@ export class SharedTexts {
   dispose(): void {
     for (const fileId of [...this.byId.keys()]) {
       this.remove(fileId);
+    }
+    for (const cell of [...this.cells.values()]) {
+      this.removeCell(cell.uri);
     }
     this.loader = null;
     this.redirect = null;

@@ -636,6 +636,11 @@
         "command": "coedit.interview.end",
         "title": "End the Interview and Write a Summary",
         "category": "CoEdit"
+      },
+      {
+        "command": "coedit.tests.showFailures",
+        "title": "Show Shared Test Failures\u2026",
+        "category": "CoEdit"
       }
     ],
     "menus": {
@@ -715,6 +720,10 @@
         {
           "command": "coedit.interview.end",
           "when": "coedit.isHost && coedit.interview.on"
+        },
+        {
+          "command": "coedit.tests.showFailures",
+          "when": "coedit.inSession"
         },
         {
           "command": "coedit.debug.openFrame",
@@ -1311,6 +1320,26 @@
           "minimum": 64,
           "maximum": 3072,
           "markdownDescription": "Files larger than this, in KB, are shared read-only instead of being edited together, as are binary files. The limit is at most 3072 KB because a file is first sent in one message. Takes effect for files shared after you change it."
+        },
+        "coedit.shareTestResults": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "While hosting, watch the JUnit XML reports your tests write and show everyone which tests passed and failed, with failures marked at the failing line. Test names and messages are shared with secret values masked."
+        },
+        "coedit.testReports": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "**/junit*.xml",
+            "**/*junit*.xml",
+            "**/TEST-*.xml",
+            "**/test-results/**/*.xml",
+            "**/test-reports/**/*.xml",
+            "**/*test-report*.xml"
+          ],
+          "markdownDescription": "Glob patterns, relative to the shared folder, for the JUnit XML reports CoEdit reads when `#coedit.shareTestResults#` is on. Most test runners can write one, for example `pytest --junitxml=junit.xml`, Vitest or Jest with a JUnit reporter, Maven, Gradle, Go with `go-junit-report` and .NET with a JUnit logger."
         },
         "coedit.highlightRecentChanges": {
           "type": "boolean",

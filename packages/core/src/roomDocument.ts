@@ -18,6 +18,7 @@ export const ROOM_MAPS = {
   aiChat: 'aiChat',
   classroom: 'classroom',
   interview: 'interview',
+  tests: 'tests',
 } as const;
 
 const scopeKindSchema = z.enum(['file', 'files', 'folder', 'workspace']);
@@ -43,7 +44,7 @@ const manifestEntrySchema = z.object({
         error: 'path must be a normalised relative path',
       },
     ),
-  kind: z.enum(['text', 'binary', 'dir']),
+  kind: z.enum(['text', 'binary', 'dir', 'notebook']),
   size: z.number().int().nonnegative(),
   readOnly: z.boolean(),
   protected: z.boolean(),

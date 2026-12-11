@@ -3,6 +3,8 @@ import {
   Emitter,
   encodeFilePayload,
   fromBase64,
+  isNotebookDoc,
+  MAX_RUN_CELLS,
   normaliseSharedPath,
   readManifest,
   ROOM_MAPS,
@@ -86,7 +88,7 @@ export class GuestFiles {
 
   private byPath = new Map<string, SharedEntry>();
   private readonly docs = new Map<string, Y.Doc>();
-  private readonly opening = new Map<string, Promise<Y.Text>>();
+  private readonly opening = new Map<string, Promise<Y.Doc>>();
   private readonly fromStore = new Set<string>();
   private readonly requests = new Map<string, PendingRequest>();
   private readonly unsubscribes: Unsubscribe[] = [];
@@ -151,13 +153,28 @@ export class GuestFiles {
   }
 
   loadedText(fileId: string): Y.Text | null {
-    return this.docs.get(fileId)?.getText('content') ?? null;
+    const doc = this.docs.get(fileId);
+    return doc === undefined || isNotebookDoc(doc) ? null : doc.getText('content');
+  }
+
+  loadedDoc(fileId: string): Y.Doc | null {
+    return this.docs.get(fileId) ?? null;
   }
 
   async openText(fileId: string): Promise<Y.Text> {
-    const loaded = this.loadedText(fileId);
+    const doc = await this.openDoc(fileId);
+    const text = doc.getText('content');
+    const current = this.byId(fileId);
+    if (current?.entry.kind === 'text' && this.options.texts.get(fileId) === null) {
+      this.options.texts.add(fileId, this.options.uriOf(current.entry.path), text);
+    }
+    return text;
+  }
+
+  async openDoc(fileId: string): Promise<Y.Doc> {
+    const loaded = this.docs.get(fileId);
     if (
-      loaded !== null &&
+      loaded !== undefined &&
       (this.options.connection.registry.isSynced(fileId) || this.fromStore.has(fileId))
     ) {
       return loaded;
@@ -171,6 +188,16 @@ export class GuestFiles {
     });
     this.opening.set(fileId, opening);
     return opening;
+  }
+
+  async runCells(fileId: string, cellIds: readonly string[]): Promise<void> {
+    this.requireHost();
+    const requestId = randomId();
+    this.send('cell-run', { requestId, fileId, cellIds: cellIds.slice(0, MAX_RUN_CELLS) });
+    const result = await this.await(requestId, 'fs-result');
+    if (!result.ok) {
+      throw new GuestFileError(result.error);
+    }
   }
 
   async readBlob(fileId: string): Promise<Uint8Array> {
@@ -249,7 +276,7 @@ export class GuestFiles {
     return null;
   }
 
-  private async startOpening(fileId: string): Promise<Y.Text> {
+  private async startOpening(fileId: string): Promise<Y.Doc> {
     const shared = this.byId(fileId);
     if (shared === null) {
       throw new GuestFileError('not_found');
@@ -281,15 +308,10 @@ export class GuestFiles {
         'The host did not send this file.',
       );
     }
-    const text = doc.getText('content');
-    const current = this.byId(fileId);
-    if (this.disposed || current === null) {
+    if (this.disposed || this.byId(fileId) === null) {
       throw new GuestFileError('not_found');
     }
-    if (this.options.texts.get(fileId) === null) {
-      this.options.texts.add(fileId, this.options.uriOf(current.entry.path), text);
-    }
-    return text;
+    return doc;
   }
 
   private forget(fileId: string): void {
@@ -386,7 +408,11 @@ export class GuestFiles {
     const liveIds = new Map([...next.values()].map((shared) => [shared.fileId, shared]));
     for (const fileId of [...this.docs.keys()]) {
       const shared = liveIds.get(fileId);
-      if (shared === undefined || shared.entry.protected || shared.entry.kind !== 'text') {
+      if (
+        shared === undefined ||
+        shared.entry.protected ||
+        (shared.entry.kind !== 'text' && shared.entry.kind !== 'notebook')
+      ) {
         this.forget(fileId);
       } else if (this.options.texts.get(fileId) !== null) {
         this.options.texts.move(fileId, this.options.uriOf(shared.entry.path));

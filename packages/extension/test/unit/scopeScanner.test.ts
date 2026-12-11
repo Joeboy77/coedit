@@ -1,7 +1,9 @@
+import { MAX_NOTEBOOK_BYTES } from '@coedit/core';
 import { describe, expect, it } from 'vitest';
 import {
   fileEntry,
   isBinaryPath,
+  isNotebookPath,
   MAX_TEXT_BYTES,
   MAX_TEXT_BYTES_LIMIT,
   MIN_TEXT_BYTES_LIMIT,
@@ -164,5 +166,12 @@ describe('fileEntry', () => {
     expect(fileEntry('logo.png', 10)).toMatchObject({ kind: 'binary', readOnly: true });
     expect(fileEntry('huge.txt', MAX_TEXT_BYTES + 1)).toMatchObject({ kind: 'binary' });
     expect(fileEntry('small.txt', 3)).toMatchObject({ kind: 'text', readOnly: false });
+    expect(fileEntry('analysis.IPYNB', MAX_TEXT_BYTES + 1)).toMatchObject({
+      kind: 'notebook',
+      readOnly: false,
+    });
+    expect(fileEntry('huge.ipynb', MAX_NOTEBOOK_BYTES + 1)).toMatchObject({ kind: 'binary' });
+    expect(isNotebookPath('a/b.ipynb')).toBe(true);
+    expect(isNotebookPath('a/b.py')).toBe(false);
   });
 });

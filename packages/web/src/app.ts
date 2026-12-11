@@ -15,7 +15,7 @@ import { browserFetch, browserSocket } from './browserNet.js';
 import { DISPLAY_NAME_ITEM, loadDeviceKeys } from './deviceKeys.js';
 import { button, clear, el } from './dom.js';
 import { createEditor, type EditorHandle } from './editor.js';
-import { buildTree, openability, type TreeNode } from './fileTree.js';
+import { buildTree, notebookNotice, openability, type TreeNode } from './fileTree.js';
 import {
   aiBannerText,
   aiErrorText,
@@ -410,7 +410,9 @@ export class WebApp {
           ? `${node.name} 🔒`
           : kind === 'binary'
             ? `${node.name} (binary)`
-            : node.name;
+            : kind === 'notebook'
+              ? `${node.name} (notebook)`
+              : node.name;
       const item = button(
         label,
         () => {
@@ -446,6 +448,10 @@ export class WebApp {
     }
     if (kind === 'binary') {
       this.showNotice(`${entry.path} is not a text file, so it cannot be opened here.`);
+      return null;
+    }
+    if (kind === 'notebook') {
+      this.showNotice(notebookNotice(entry.path));
       return null;
     }
     this.showNotice(`Opening ${entry.path}…`);

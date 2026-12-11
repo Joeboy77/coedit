@@ -8,6 +8,8 @@ import {
   aiName,
   HostAiRoom,
   HostClassroom,
+  HostTestResults,
+  RoomTestResults,
   HostDebugRoom,
   writeCredit,
   toBase64,
@@ -54,6 +56,9 @@ import {
 } from '../host/returnMerge.js';
 import { roomKeySecret } from '../identity/deviceKeys.js';
 import { HostRunner } from '../run/hostRunner.js';
+import { HostNotebooks } from '../notebooks/hostNotebooks.js';
+import { HostTestReports } from '../tests/hostTestReports.js';
+import { DEFAULT_REPORT_PATTERNS } from '../tests/reportPaths.js';
 import { readMasker, readRunDefinitions, watchRunInputs } from '../run/runInputs.js';
 import type { RunService } from '../run/runService.js';
 import { SessionPresence } from '../presence/sessionPresence.js';
@@ -152,6 +157,7 @@ interface HostParts {
   readonly runInputs: vscode.Disposable;
   readonly recorder: HistoryRecorder;
   readonly stopPaths: () => void;
+  readonly notebooks: HostNotebooks;
 }
 
 interface KeptMerge {
@@ -346,6 +352,7 @@ export class HostSession implements Session {
   readonly texts: SharedTexts;
   readonly presence: SessionPresence;
   readonly runner: HostRunner;
+  readonly notebooks: HostNotebooks;
   private readonly compactor: Compactor;
   private readonly stopAuthors: Unsubscribe;
   readonly onDidAuthor: Emitter<AuthoredChange>;
@@ -360,6 +367,9 @@ export class HostSession implements Session {
   private readonly debugger: HostDebugger;
   readonly ai: HostAiRoom;
   readonly classroom: HostClassroom;
+  readonly tests: RoomTestResults;
+  private readonly testResults: HostTestResults;
+  private readonly testReports: HostTestReports;
   private agent: HostAi | null = null;
   readonly onDidChangeRecording = new Emitter<boolean>();
   readonly onDidChangeShared = new Emitter<undefined>();
@@ -464,6 +474,29 @@ export class HostSession implements Session {
       hostUserId: environment.userId,
       displayName: environment.displayName,
     });
+    this.tests = new RoomTestResults(room.roomDoc);
+    this.testResults = new HostTestResults(room.roomDoc);
+    this.testReports = new HostTestReports({
+      root: room.scope.root,
+      results: this.testResults,
+      sharedTexts: () =>
+        new Map(parts.files.sharedTextFiles().map(({ fileId, path }) => [path, fileId])),
+      readMask: async () => {
+        const masker = await readMasker(
+          room.scope.root,
+          parts.files.protectedFilePaths(),
+          () => undefined,
+        );
+        return (text) => masker.mask(text);
+      },
+      log: environment.log,
+      enabled: () =>
+        vscode.workspace.getConfiguration('coedit').get<boolean>('shareTestResults', true),
+      patterns: () =>
+        vscode.workspace
+          .getConfiguration('coedit')
+          .get<string[]>('testReports', [...DEFAULT_REPORT_PATTERNS]),
+    });
     this.ai = new HostAiRoom({
       roomId: room.roomId,
       roomDoc: room.roomDoc,
@@ -501,6 +534,7 @@ export class HostSession implements Session {
     this.stopAuthors = parts.stopAuthors;
     this.onDidAuthor = parts.authored;
     this.runner = parts.runner;
+    this.notebooks = parts.notebooks;
     this.runInputs = parts.runInputs;
     this.recorder = parts.recorder;
     this.stopPaths = parts.stopPaths;
@@ -754,7 +788,36 @@ export class HostSession implements Session {
         compactor.untrack(fileId);
       },
     };
-    let files: HostFiles;
+    let files: HostFiles | null = null;
+    let runnerRef: HostRunner | null = null;
+    const notebooks = new HostNotebooks({
+      roomId,
+      connection,
+      texts,
+      log: environment.log,
+      autoSave: autoSaveEnabled(),
+      docs: {
+        added: (fileId, doc) => {
+          compactor.track(fileId, doc);
+          if (compactor.isEnabled) {
+            void compactor.compact(fileId);
+          }
+        },
+        removed: (fileId) => {
+          compactor.untrack(fileId);
+        },
+      },
+      readMask: async () => {
+        const masker = await readMasker(
+          room.scope.root,
+          files?.protectedFilePaths() ?? [],
+          () => undefined,
+        );
+        return (text) => masker.mask(text);
+      },
+      mayRun: (userId) => runnerRef?.mayRun(userId) ?? false,
+      ...(room.preloaded === undefined ? {} : { preloaded: room.preloaded }),
+    });
     try {
       connection.registry.register(roomId, roomDoc);
       files = await HostFiles.start({
@@ -768,6 +831,7 @@ export class HostSession implements Session {
         autoSave: autoSaveEnabled(),
         confirmRuleChange: (path) => environment.approvals.confirmRuleChange(path),
         docs: tracker,
+        notebooks,
         onSaved: () => {
           holder.session?.scheduleCheckpoint();
         },
@@ -781,6 +845,7 @@ export class HostSession implements Session {
       }
     } catch (error) {
       stopPaths();
+      notebooks.dispose();
       void recorder.dispose();
       compactor.dispose();
       room.stored.dispose();
@@ -839,6 +904,7 @@ export class HostSession implements Session {
         environment.log.warn('Could not read the commands to share.');
       });
     };
+    runnerRef = runner;
     refreshRuns();
     const runInputs = watchRunInputs(room.scope.root, refreshRuns);
     const session = new HostSession(
@@ -854,6 +920,7 @@ export class HostSession implements Session {
         runInputs,
         recorder,
         stopPaths,
+        notebooks,
       },
       environment,
     );
@@ -1326,11 +1393,15 @@ export class HostSession implements Session {
     this.agent = null;
     this.ai.dispose();
     this.classroom.dispose();
+    this.testReports.dispose();
+    this.testResults.dispose();
+    this.tests.dispose();
     this.debug.dispose();
     this.status.dispose();
     this.compactor.dispose();
     this.room.stored.dispose();
     this.presence.dispose();
+    this.notebooks.dispose();
     this.files.dispose();
     this.texts.dispose();
     this.room.connection.close();

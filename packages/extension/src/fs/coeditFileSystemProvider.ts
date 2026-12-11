@@ -1,4 +1,4 @@
-import { LOCAL_ORIGIN, toBase64 } from '@coedit/core';
+import { LOCAL_ORIGIN, readNotebook, serializeIpynb, toBase64 } from '@coedit/core';
 import * as vscode from 'vscode';
 import type * as Y from 'yjs';
 import { replaceText } from '../binding/replaceText.js';
@@ -173,7 +173,11 @@ export class CoEditFileSystemProvider implements vscode.FileSystemProvider {
     const shared = this.existing(room, path, uri);
     const { entry } = shared;
     const text = room.files.loadedText(shared.fileId);
-    const readOnly = room.readOnly || entry.readOnly || entry.protected;
+    const readOnly =
+      room.readOnly ||
+      entry.readOnly ||
+      entry.protected ||
+      (entry.kind === 'notebook' && room.drafts !== null);
     return {
       type: entry.kind === 'dir' ? vscode.FileType.Directory : vscode.FileType.File,
       ctime: room.mountedAt,
@@ -210,6 +214,10 @@ export class CoEditFileSystemProvider implements vscode.FileSystemProvider {
     if (entry.kind === 'binary') {
       return guarded(uri, () => room.files.readBlob(shared.fileId));
     }
+    if (entry.kind === 'notebook') {
+      const doc = await guarded(uri, () => room.files.openDoc(shared.fileId));
+      return encoder.encode(serializeIpynb(readNotebook(doc)));
+    }
     const text = await guarded(uri, () => room.files.openText(shared.fileId));
     return encoder.encode(text.toJSON());
   }
@@ -223,7 +231,7 @@ export class CoEditFileSystemProvider implements vscode.FileSystemProvider {
     const { drafts } = suggesting.room;
     if (drafts !== null && !suggesting.room.readOnly) {
       const existing = suggesting.room.files.entryAt(suggesting.path);
-      if (existing === null || !options.overwrite) {
+      if (existing === null || !options.overwrite || existing.entry.kind === 'notebook') {
         throw vscode.FileSystemError.NoPermissions(FS_MESSAGES.suggesting);
       }
       this.requireEditable(existing, uri);
@@ -258,6 +266,11 @@ export class CoEditFileSystemProvider implements vscode.FileSystemProvider {
       throw vscode.FileSystemError.FileExists(uri);
     }
     this.requireEditable(shared, uri);
+    if (shared.entry.kind === 'notebook') {
+      room.files.save(shared.fileId);
+      room.mtimes.set(path, Math.max(Date.now(), (room.mtimes.get(path) ?? 0) + 1));
+      return;
+    }
     const text = await guarded(uri, () => room.files.openText(shared.fileId));
     replaceText(text, decoder.decode(content), LOCAL_ORIGIN);
     room.files.save(shared.fileId);

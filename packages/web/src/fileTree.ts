@@ -8,7 +8,11 @@ export interface TreeNode {
   readonly children: TreeNode[];
 }
 
-export type Openability = 'editable' | 'read_only' | 'protected' | 'binary';
+export function notebookNotice(path: string): string {
+  return `${path} is a notebook. Notebooks are edited together in VS Code, so join from VS Code to open it.`;
+}
+
+export type Openability = 'editable' | 'read_only' | 'protected' | 'binary' | 'notebook';
 
 export function openability(entry: ManifestEntry, canEdit: boolean): Openability {
   if (entry.protected) {
@@ -16,6 +20,9 @@ export function openability(entry: ManifestEntry, canEdit: boolean): Openability
   }
   if (entry.kind === 'binary') {
     return 'binary';
+  }
+  if (entry.kind === 'notebook') {
+    return 'notebook';
   }
   return entry.readOnly || !canEdit ? 'read_only' : 'editable';
 }

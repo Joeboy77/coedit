@@ -125,7 +125,7 @@ export class RecentChanges implements vscode.Disposable {
     const now = this.now();
     this.changes = this.changes.filter((change) => change.until > now);
     for (const editor of vscode.window.visibleTextEditors) {
-      const shared = this.options.texts.at(editor.document.uri);
+      const shared = this.options.texts.textAt(editor.document.uri);
       const byColor = new Map<number, vscode.Range[]>();
       for (const change of this.changes) {
         if (change.fileId !== shared?.fileId) {

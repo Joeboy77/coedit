@@ -47,6 +47,7 @@ export const ENCRYPTED_TYPES = [
   'hand',
   'copy-sync',
   'copy-update',
+  'cell-run',
   'ai-result',
   'terminal-input',
   'terminal-output',

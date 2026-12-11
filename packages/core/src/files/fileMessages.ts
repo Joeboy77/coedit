@@ -18,6 +18,7 @@ import {
 } from '../review/reviewChanges.js';
 
 export const MAX_BLOB_BYTES = 2 * 1024 * 1024;
+export const MAX_RUN_CELLS = 200;
 const MAX_BASE64_LENGTH = Math.ceil(MAX_BLOB_BYTES / 3) * 4;
 
 const requestIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,32}$/);
@@ -222,6 +223,11 @@ export const filePayloadSchemas = {
     answer: z.boolean(),
   }),
   'copy-update': z.strictObject({ copyId: idSchema, update: base64Schema }),
+  'cell-run': z.strictObject({
+    requestId: requestIdSchema,
+    fileId: idSchema,
+    cellIds: z.array(idSchema).min(1).max(MAX_RUN_CELLS),
+  }),
   'ai-result': z.discriminatedUnion('ok', [
     z.strictObject({ requestId: requestIdSchema, ok: z.literal(true), askId: idSchema }),
     z.strictObject({

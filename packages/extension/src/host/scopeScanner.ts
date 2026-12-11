@@ -1,4 +1,5 @@
 import {
+  MAX_NOTEBOOK_BYTES,
   normaliseSharedPath,
   ProtectionRules,
   type GitIgnoreFile,
@@ -87,6 +88,10 @@ export interface ScanResult {
   readonly truncated: boolean;
 }
 
+export function isNotebookPath(path: string): boolean {
+  return path.toLowerCase().endsWith('.ipynb');
+}
+
 export function isBinaryPath(path: string): boolean {
   const name = path.split('/').pop() ?? '';
   const dot = name.lastIndexOf('.');
@@ -111,6 +116,9 @@ export function fileEntry(
   size: number,
   maxTextBytes = MAX_TEXT_BYTES,
 ): ManifestEntry {
+  if (isNotebookPath(path) && size <= MAX_NOTEBOOK_BYTES) {
+    return { path, kind: 'notebook', size, readOnly: false, protected: false };
+  }
   const binary = isBinaryPath(path) || size > maxTextBytes;
   return { path, kind: binary ? 'binary' : 'text', size, readOnly: binary, protected: false };
 }

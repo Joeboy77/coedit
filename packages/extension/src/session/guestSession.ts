@@ -5,6 +5,7 @@ import {
   readRoomMeta,
   GuestAiRoom,
   GuestClassroom,
+  RoomTestResults,
   GuestDebugRoom,
   ROOM_MAPS,
   RoomClientError,
@@ -19,6 +20,7 @@ import * as Y from 'yjs';
 import { CoEditFileSystemProvider, type Mount } from '../fs/coeditFileSystemProvider.js';
 import { SharedTexts } from '../files/sharedTexts.js';
 import { GuestFiles } from '../guest/guestFiles.js';
+import { GuestNotebooks } from '../notebooks/guestNotebooks.js';
 import { OfflineEdits } from '../guest/offlineEdits.js';
 import { roomKeySecret } from '../identity/deviceKeys.js';
 import { GuestRunner } from '../run/guestRunner.js';
@@ -98,6 +100,8 @@ export class GuestSession implements Session {
   readonly debug: GuestDebugRoom;
   readonly ai: GuestAiRoom;
   readonly classroom: GuestClassroom;
+  readonly notebooks: GuestNotebooks;
+  readonly tests: RoomTestResults;
   readonly ports: PortGuest;
   readonly onDidChangeRecording = new Emitter<boolean>();
   readonly onDidChangeShared = new Emitter<undefined>();
@@ -198,6 +202,13 @@ export class GuestSession implements Session {
       },
       environment.displayName,
     );
+    this.tests = new RoomTestResults(kept.roomDoc);
+    this.notebooks = new GuestNotebooks({
+      files,
+      texts,
+      log: environment.log,
+      canEdit: () => canEdit(connection.client.role ?? 'viewer') && !this.suggestions.suggesting,
+    });
     this.debug = new GuestDebugRoom({
       roomId,
       roomDoc: kept.roomDoc,
@@ -525,6 +536,8 @@ export class GuestSession implements Session {
     this.debug.dispose();
     this.ai.dispose();
     this.classroom.dispose();
+    this.notebooks.dispose();
+    this.tests.dispose();
     this.ports.dispose();
     for (const cancel of this.historyRequests) {
       cancel();
