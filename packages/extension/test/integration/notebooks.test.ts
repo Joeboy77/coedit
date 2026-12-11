@@ -335,8 +335,9 @@ describe('shared notebooks', () => {
       },
     );
     await waitFor(
-      () => readOutputs(doc, codeId).outputs.length > 0,
-      'the output at the guest',
+      () =>
+        readOutputs(doc, codeId).outputs.length > 0 && readOutputs(doc, codeId).success !== null,
+      'the finished run at the guest',
       20_000,
     );
     const outputs = readOutputs(doc, codeId);
