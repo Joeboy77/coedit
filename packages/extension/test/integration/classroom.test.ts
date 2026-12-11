@@ -189,7 +189,7 @@ describe('classroom and interview mode', () => {
     const base = await vscode.commands.executeCommand<string | null>(COMMAND_IDS.classroomCollect, {
       folder: target,
     });
-    assert.equal(base, join(target, 'Loops'));
+    assert.equal(base, vscode.Uri.file(join(target, 'Loops')).fsPath);
     for (const student of students) {
       const path = join(target, 'Loops', student.name, 'loops.py');
       assert.ok(existsSync(path), `${path} exists`);
