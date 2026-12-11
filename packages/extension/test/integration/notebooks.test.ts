@@ -95,6 +95,11 @@ function sameSources(left: readonly string[], right: readonly string[]): boolean
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
+function stateOf(notebook: vscode.NotebookDocument, doc: Y.Doc): () => string {
+  return () =>
+    `Editor: ${JSON.stringify(notebookSources(notebook))} Shared: ${JSON.stringify(sources(doc))}`;
+}
+
 function fakeKernel(): vscode.NotebookController {
   const controller = vscode.notebooks.createNotebookController(
     'coedit-test-kernel',
@@ -185,6 +190,8 @@ describe('shared notebooks', () => {
     await waitFor(
       () => sameSources(notebookSources(notebook), expected) && sameSources(sources(doc), expected),
       'both edits on both sides',
+      10_000,
+      stateOf(notebook, doc),
     );
 
     const typed = new vscode.WorkspaceEdit();
@@ -196,6 +203,8 @@ describe('shared notebooks', () => {
     await waitFor(
       () => sameSources(sources(doc), ['# guest\ntotal = 1\ntotal += 2', 'x = 0\nprint(total)']),
       'the host deletion and typing at the guest',
+      10_000,
+      stateOf(notebook, doc),
     );
     placeCells(doc, null, added);
     peer.registry.flush();
@@ -206,10 +215,17 @@ describe('shared notebooks', () => {
           '# guest\ntotal = 1\ntotal += 2',
         ]),
       'the guest move at the host',
+      10_000,
+      stateOf(notebook, doc),
     );
     deleteCells(doc, added);
     peer.registry.flush();
-    await waitFor(() => notebook.cellCount === 1, 'the guest deletion at the host');
+    await waitFor(
+      () => notebook.cellCount === 1,
+      'the guest deletion at the host',
+      10_000,
+      stateOf(notebook, doc),
+    );
 
     await waitFor(
       () => parseIpynb(readFileSync(join(root, 'analysis.ipynb'), 'utf8'))?.cells.length === 1,
@@ -433,6 +449,8 @@ describe('shared notebooks', () => {
     await waitFor(
       () => sameSources(sources(doc), ['a = 1\nb = a', 'c = 3', '# Notes']),
       'the guest edits at the host',
+      10_000,
+      stateOf(notebook, doc),
     );
 
     insertCells(
@@ -457,6 +475,8 @@ describe('shared notebooks', () => {
           '# Notes',
         ]),
       'the host edits in the guest notebook',
+      10_000,
+      stateOf(notebook, doc),
     );
     const decoder = new TextDecoder();
     await waitFor(

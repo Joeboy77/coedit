@@ -288,11 +288,14 @@ export async function waitFor(
   condition: () => boolean,
   description: string,
   timeoutMs = 10_000,
+  detail?: () => string,
 ): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (!condition()) {
     if (Date.now() > deadline) {
-      throw new Error(`Timed out waiting for ${description}.`);
+      throw new Error(
+        `Timed out waiting for ${description}.${detail === undefined ? '' : ` ${detail()}`}`,
+      );
     }
     await new Promise((resolve) => setTimeout(resolve, 20));
   }

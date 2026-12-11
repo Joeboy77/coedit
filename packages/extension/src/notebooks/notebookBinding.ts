@@ -22,6 +22,8 @@ import type { SharedTexts } from '../files/sharedTexts.js';
 import { cellDataOf, kindOf, sameMetadata, toCellData } from './notebookCells.js';
 import { stableIds } from './stableIds.js';
 
+export const SETTLE_MS = 1_000;
+
 export interface NotebookBindingOptions {
   readonly fileId: string;
   readonly doc: Y.Doc;
@@ -44,6 +46,7 @@ export class NotebookBinding implements vscode.Disposable {
   private readonly uris = new Map<string, vscode.Uri>();
   private readonly ids = new Map<string, string>();
   private applying = false;
+  private broken = false;
   private queue: Promise<void> = Promise.resolve();
   private disposed = false;
   private readonly stopObserving: () => void;
@@ -218,6 +221,17 @@ export class NotebookBinding implements vscode.Disposable {
     }
   }
 
+  private async settled(count: number): Promise<boolean> {
+    const deadline = Date.now() + SETTLE_MS;
+    while (this.options.notebook.cellCount !== count) {
+      if (Date.now() >= deadline || this.disposed) {
+        return false;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    return true;
+  }
+
   private async replaceAll(): Promise<void> {
     const ids = cellIds(this.options.doc);
     for (const id of [...this.uris.keys()]) {
@@ -230,11 +244,13 @@ export class NotebookBinding implements vscode.Disposable {
         ids.map((id) => this.cellData(id)),
       ),
     ]);
-    if (!applied || notebook.cellCount !== ids.length) {
+    if (!applied || !(await this.settled(ids.length))) {
       this.mirror = [];
+      this.broken = true;
       this.options.onDrift?.('replace_failed');
       return;
     }
+    this.broken = false;
     this.mirror = ids;
     this.retrack(ids, 0, ids.length);
   }
@@ -259,6 +275,10 @@ export class NotebookBinding implements vscode.Disposable {
   }
 
   private async syncFromDoc(): Promise<void> {
+    if (this.broken) {
+      await this.replaceAll();
+      return;
+    }
     const desired = cellIds(this.options.doc);
     const current = this.mirror;
     if (sameList(desired, current)) {
@@ -288,7 +308,7 @@ export class NotebookBinding implements vscode.Disposable {
         added.map((id) => this.cellData(id)),
       ),
     ]);
-    if (!applied || this.options.notebook.cellCount !== desired.length) {
+    if (!applied || !(await this.settled(desired.length))) {
       await this.replaceAll();
       return;
     }
@@ -334,7 +354,7 @@ export class NotebookBinding implements vscode.Disposable {
     if (this.disposed) {
       return;
     }
-    if (event.contentChanges.length > 0 && !this.applying) {
+    if (event.contentChanges.length > 0) {
       void this.run(() => {
         this.reconcileLocal();
         return Promise.resolve();
@@ -363,6 +383,9 @@ export class NotebookBinding implements vscode.Disposable {
 
   private reconcileLocal(): void {
     const { notebook, doc } = this.options;
+    if (this.broken) {
+      return;
+    }
     const cells = notebook.getCells();
     const seen = cells.map((cell) => this.ids.get(cell.document.uri.toString()) ?? null);
     if (
