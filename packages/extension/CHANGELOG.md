@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.0.1
+
+- **A full guide.** The extension page now explains how to use every feature step by step, who can do what, every setting and what to do when something goes wrong.
+- **Explore everything else.** **CoEdit: Get Started** has a new last step that points to running, debugging, AI, teaching and session history.
+
 ## 3.0.0
 
 - **Browser guests catch up.** With the same permissions as in VS Code, people who join from a browser can now create, rename and delete files, run the host's commands, type in the shared terminal, follow and control debugging, see test results, review the host's changes, edit and run notebooks, open images, lock lines and see the session history. They can open shared ports too, on relays that set up a separate address for them.
