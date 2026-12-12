@@ -1,40 +1,60 @@
 # CoEdit
 
-Real-time collaborative editing for VS Code. Share a file, a folder or a whole workspace with a link, approve who joins, and edit the same code together with everyone's cursors visible.
+Edit code together in VS Code, live, like a shared document. Share a file, a folder or a whole project with a link, approve who joins, and see everyone's cursors as you work. Run, debug, review and even use an AI together. People without VS Code can join from a browser.
 
-CoEdit is in beta.
+Sessions are end-to-end encrypted, no account is needed, and CoEdit is free and open source.
 
-## How it works
+**[Install from the VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=Joeboy.coedit)** · **[Install from Open VSX](https://open-vsx.org/extension/Joeboy/coedit)** · **[Read the full guide](packages/extension/README.md)** · [What's new](packages/extension/CHANGELOG.md)
 
-1. Share a file or folder with "Share with CoEdit". CoEdit shows what will be shared and what stays private, then copies an invite link.
-2. Your teammate opens the link and VS Code asks you to let them in, as an editor or a viewer.
-3. They get your files in their Explorer. Everything is end-to-end encrypted. The relay only forwards ciphertext, and the key never leaves the link.
+## Quick start
 
-Secrets stay on your computer. `.env` files, keys and credentials, anything in `.coeditignore` and the `coedit.protectedPatterns` setting appear to guests by name only, and files ignored by `.gitignore` are not shown at all.
+1. Install CoEdit in VS Code.
+2. Right-click a file or folder in the Explorer and choose **Share with CoEdit**. You see what will be shared and what stays private, and the invite link is copied for you.
+3. Send the link. Your teammate opens it and chooses **Open in VS Code** or **Join in this browser instead**.
+4. Choose what they can do: **Allow Editing**, **Allow Suggesting** or **Allow Viewing**. Then start typing.
 
-No account is needed. You can link GitHub to show a verified badge.
+## Everything you can do
 
-To share only some files, select them in the Explorer and choose "Share with CoEdit". While hosting, right-click a file or folder and choose "Add to Shared Session" or "Stop Sharing with Session".
+Names in bold are commands, buttons or menu items. To find a command, press `Ctrl+Shift+P` (`Cmd+Shift+P` on a Mac) and type "CoEdit". Most appear once you are in a session, and some are only for the host.
 
-Click the eye next to someone in the CoEdit participants view to follow them: your editor shows the file and lines they are looking at until you type, click or scroll. The host can click "Bring Everyone Here" to have everyone follow them.
+| What you can do                                   | How                                                                     | Guide                                                            |
+| ------------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Share files, folders or a whole project           | Right-click in the Explorer and choose **Share with CoEdit**            | [Read](packages/extension/README.md#share-and-invite)            |
+| Choose who joins and what they can do             | Approve each person as an editor, suggester or viewer                   | [Read](packages/extension/README.md#who-can-do-what)             |
+| Keep secrets private                              | Automatic for `.env`, keys and credentials. Add more in `.coeditignore` | [Read](packages/extension/README.md#what-stays-private)          |
+| Keep a room open while you are away               | **Keep This Room Alive (On/Off)**, then **Resume a Kept Room**          | [Read](packages/extension/README.md#share-and-invite)            |
+| See cursors, follow people, bring everyone to you | Click the eye next to a name, or **Bring Everyone Here**                | [Read](packages/extension/README.md#edit-together)               |
+| Lock the lines you are working on                 | Select them and choose **Lock Selected Lines**                          | [Read](packages/extension/README.md#edit-together)               |
+| Edit and run Jupyter notebooks together           | Open a shared `.ipynb`. Guests pick **Host's kernel (CoEdit)**          | [Read](packages/extension/README.md#edit-together)               |
+| Comment on code                                   | Click the **+** in the gutter                                           | [Read](packages/extension/README.md#comment-suggest-and-review)  |
+| Suggest changes instead of editing                | **Allow Suggesting** or **Switch to Suggesting**                        | [Read](packages/extension/README.md#comment-suggest-and-review)  |
+| Review the host's uncommitted changes             | **Review Host's Changes**                                               | [Read](packages/extension/README.md#comment-suggest-and-review)  |
+| Send comments to a GitHub pull request            | **Post Comments as a Pull Request Review**                              | [Read](packages/extension/README.md#comment-suggest-and-review)  |
+| Run scripts and tasks on the host                 | **Run Shared Command**                                                  | [Read](packages/extension/README.md#run-test-and-debug-together) |
+| Share a terminal                                  | **Open Shared Terminal**                                                | [Read](packages/extension/README.md#run-test-and-debug-together) |
+| Share a running web app                           | **Share Port**, then **Open Shared Port**                               | [Read](packages/extension/README.md#run-test-and-debug-together) |
+| See test results                                  | Have your tests write a JUnit XML report                                | [Read](packages/extension/README.md#run-test-and-debug-together) |
+| Debug together                                    | Start debugging, then **Allow Debugging** for someone                   | [Read](packages/extension/README.md#run-test-and-debug-together) |
+| Work with an AI everyone can see                  | **Invite an AI**, or **Connect an AI with Your Own Key**                | [Read](packages/extension/README.md#work-with-an-ai)             |
+| Teach a class                                     | **Turn On Classroom Mode**, then **Start an Exercise**                  | [Read](packages/extension/README.md#teach-and-interview)         |
+| Interview someone                                 | **Start an Interview Timer**                                            | [Read](packages/extension/README.md#teach-and-interview)         |
+| Replay a session                                  | **Session History**                                                     | [Read](packages/extension/README.md#history-summaries-and-git)   |
+| Write up a session                                | **Create Session Summary**                                              | [Read](packages/extension/README.md#history-summaries-and-git)   |
+| Credit everyone in Git                            | **Commit with Co-authors**                                              | [Read](packages/extension/README.md#history-summaries-and-git)   |
+| Join without VS Code                              | Open the link and choose **Join in this browser instead**               | [Read](packages/extension/README.md#join-from-a-browser)         |
 
-Comment on any line or selection of a shared file with the + in the editor gutter. Everyone in the session sees the thread, viewers included, and it stays attached to its code as people edit. Reply, resolve and reopen threads in place.
+The [full guide](packages/extension/README.md) has the steps for each one, all the [settings](packages/extension/README.md#settings) and [help when something goes wrong](packages/extension/README.md#if-something-goes-wrong).
 
-The Explorer marks files other people have open with their initial, text someone just typed is tinted in their colour for a moment, and the participants view shows everyone's connection. On a slow or metered connection, turn on `coedit.lowDataMode`.
+## How your code stays safe
 
-To show guests a web app you are running, use `CoEdit: Share Port…` and enter its port. Guests get it at the same `localhost` address on their own computer, tunnelled through the relay end-to-end encrypted.
+- **The host stays in control.** Files, commands, debugging and Git all stay on the host's computer. Nobody joins without the host's approval, and running commands, typing in the terminal and debugging are off until the host allows them for each person.
+- **The relay cannot read your code.** It only forwards encrypted messages. The key is in the part of the invite link that is never sent to the server.
+- **Secret files never leave the host.** Guests see their names only, and their values are masked in shared output. Masking catches accidents, not someone determined to print a secret, so allow only people you trust to run things.
+- **No telemetry.**
 
-Sessions you host are recorded on your computer so you can replay them with `CoEdit: Session History`: a timeline for each file, text coloured by who wrote it, and a summary of what each person added and removed. Everyone in the session sees a recording indicator. Guests can ask to see the history, and you decide each time. Turn recording off with `coedit.recordHistory` or `CoEdit: Record Session History (On/Off)`, and remove it with `CoEdit: Delete Session History…`.
+### What an AI is sent
 
-Suggestion mode lets people propose changes without editing your files. When someone asks to join, choose **Allow Suggesting**, right-click a participant and choose **Switch to Suggesting**, or turn it on for every guest with `CoEdit: Suggestion Mode for Everyone (On/Off)`. A suggesting guest types as usual, but their changes stay in their own editor and reach you as suggestions: struck-through text and their new text in their colour. Hover a suggestion to accept or reject it, or use `CoEdit: Review Suggestions…`, `CoEdit: Accept All Suggestions…` and `CoEdit: Reject All Suggestions…`. You and editors decide, and the author can withdraw their own. An accepted suggestion lands exactly as suggested, counts as the author's change in history and co-author credit, and cannot be applied if someone has changed that code since. The relay treats suggesting guests as viewers, so a modified client cannot change your files directly. Suggesting guests cannot create, rename or delete files.
-
-Debugging is shared too. Start debugging as usual, with any debugger VS Code supports, and everyone sees in the **Debugging** view that a session is running, where it stopped, the call stack, the variables where it stopped and the debug console. Guests see the line where execution stopped highlighted, and if they are following someone their editor jumps to it. Breakpoints in shared files show for everyone. Right-click a participant and choose **Allow Debugging** to let them add and remove breakpoints, step, pause and continue from the Debugging view or with their usual breakpoint controls. Everyone else watches. The program runs only on your computer. Values that match secrets in your protected files are masked in variables and console output, and when execution stops outside the shared files the variables are not sent at all.
-
-You can invite an AI into a session. As the host, run `CoEdit: Invite an AI…` and pick any language model you already have in VS Code, for example Claude, GPT or Gemini through GitHub Copilot. It joins as a participant with its own name, colour and cursor, and everyone sees a notice and a status bar item while it is there. People you allow, by default editors and people suggesting, ask it from the **AI** view or by starting a comment with `@AI`; everyone sees the question and the answer. Its changes arrive as suggestions labelled with its name, so nothing changes until someone accepts them, unless you choose `CoEdit: Let the AI Edit Directly (On/Off)`. Accepted changes count as the AI's in history and get their own co-author line, which you can turn off with `coedit.ai.coAuthor`. To answer, the model is sent the request, the list of shared paths, and the contents of the file the asker is in and of shared files the request names. Protected and ignored files are never sent, and secret values are masked before anything leaves your computer. Requests run through your own access to the model, run one at a time, and each guest is limited to `coedit.ai.requestsPerHour` requests an hour. The AI also sees the last few messages of the chat, so people can follow up on earlier answers. It can propose creating, renaming and deleting files; these always wait until you or an editor accepts them in the **AI** view or with `CoEdit: Review File Changes from the AI…`, and it can never touch protected files or files outside what you share. Browser guests can chat with the AI and review its file changes too. Remove the AI at any time with `CoEdit: Remove the AI`.
-
-You can also connect an AI with your own key instead of a model from another extension. Run `CoEdit: Connect an AI with Your Own Key…` and choose Claude (Anthropic), ChatGPT (OpenAI), Gemini (Google) or a local model server with an OpenAI-compatible address, such as Ollama or LM Studio. CoEdit checks the key by asking the provider for its model list, and those models then appear in `CoEdit: Invite an AI…`. Keys are kept only in VS Code's secret storage on your computer, are never shown in logs or problem reports, and are sent only to the provider they belong to. A local address must use https, or http on this computer only. `CoEdit: Disconnect an AI and Forget Its Key…` removes a key.
-
-Which provider sees what:
+No AI sees anything until the host invites one. Then requests go to the provider the host chose:
 
 | Provider                                                       | Where requests go                                   | What it is sent                                                                                                          |
 | -------------------------------------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
@@ -44,19 +64,7 @@ Which provider sees what:
 | Gemini (Google)                                                | `generativelanguage.googleapis.com`, with your key  | The same                                                                                                                 |
 | Local model server                                             | The address you entered                             | The same                                                                                                                 |
 
-No provider is ever sent protected or ignored files, secret values, your room key or anything from a session where no AI was invited. The relay never sees your key or the requests, and CoEdit does not call any provider until you connect it.
-
-Jupyter notebooks (`.ipynb`) are edited together too. Cells, their order and their text sync live, and you see everyone's cursors inside cells. Only the host runs code: guests choose **Host's kernel (CoEdit)** and their runs go to the host's own kernel, if the host allowed them to run commands. Everyone sees the outputs, with secret values masked. Browser guests edit and run cells too; they see text outputs, and images only in VS Code.
-
-Test results are shared as well. While you host, CoEdit reads the JUnit XML reports your tests write, however you run them (the testing view, a terminal or a task). Most runners can write one, for example `pytest --junitxml=junit.xml`, or Vitest or Jest with a JUnit reporter. Everyone sees a pass and fail count in the status bar, and failures are marked at the failing line in the shared files. Use `CoEdit: Show Shared Test Failures…` to jump to one. Test names and messages are shared with secret values masked. Change which files are read with `coedit.testReports`, or turn this off with `coedit.shareTestResults`.
-
-For teaching, run `CoEdit: Turn On Classroom Mode`. People who ask to join are offered as viewers first, students raise a hand with `CoEdit: Raise or Lower My Hand` (the host sees a count in the status bar and a ✋ in the participants view), and the usual follow and "Bring Everyone Here" let you watch a student or show everyone your screen. `CoEdit: Start an Exercise…` hands out chosen files: each student gets a private copy that only they and you receive, so students never see each other's work. Open any copy with `CoEdit: Open an Exercise Copy…`, leave notes on its lines, and `CoEdit: Collect Exercise Copies…` writes every copy into a folder you choose, one subfolder per student. Students who join late get their copy when they arrive. Browser guests can raise a hand and work in their copy too.
-
-For interviews, `CoEdit: Start an Interview Timer…` shows a timer to everyone. `CoEdit: Open Private Interview Notes` opens notes that stay on your computer and are never sent to anyone, and `CoEdit: End the Interview and Write a Summary` writes a summary of who took part, how long it ran, which files each person changed and your notes.
-
-When a session ends, choose **Create Summary** in the notification, or run `CoEdit: Create Session Summary` at any time while hosting. It opens a Markdown document with the files changed, with lines added and removed and who changed each one, open comments, accepted suggestions and requests to the AI, ready to paste into a pull request description. Secret values are masked, and the summary stays on your computer until you share it.
-
-Invite links last 7 days by default. Change that with `coedit.inviteExpiry` (1 hour, 24 hours, 7 days or never), make a fresh link with `CoEdit: New Invite Link…`, and stop links working with `CoEdit: Revoke Invite Link…`. Revoking a link keeps out people who have not joined yet. People you already let in stay until you remove them.
+No provider is ever sent protected or ignored files, your room key or anything from a session where no AI was invited. Values from your secret files are masked first. Your own key is kept in VS Code's secret storage and sent only to its provider, and the relay never sees it.
 
 ## Running a relay
 
@@ -119,14 +127,6 @@ With an `audit` section, the relay writes one JSON line per sign-in, room and jo
 ```sh
 curl -H "Authorization: Bearer $AUDIT_EXPORT_TOKEN" "https://relay.example.com/v1/audit?since=2026-12-01"
 ```
-
-To keep a room running while you are away, run `CoEdit: Keep This Room Alive (On/Off)` while hosting, or set `coedit.keepAliveDefault`. Guests keep editing the files they already have open or that the server stored. When you come back, CoEdit offers to resume, shows what changed with per-file diffs, and writes to your disk only after you approve. `CoEdit: End Session` then asks whether to leave the room running or end it and delete what the server stored.
-
-Ctrl+Z in a shared file undoes only your own changes, never someone else's typing. Set `coedit.perUserUndo` to false to use VS Code's normal undo instead.
-
-Guests can run your app without seeing your secrets. CoEdit offers your `package.json` scripts, tasks, node launch configurations and the `coedit.runCommands` setting. Allow someone to run commands from their menu in the participants list, and they can use `CoEdit: Run Shared Command…`. It runs on your computer with your environment, you confirm the first run of each command, and everyone watches the output in a terminal. Values from your protected files are masked as `••••[NAME]`. Add regular expressions to mask with `coedit.redactPatterns`. Masking catches accidents, not someone determined to print a secret, so allow only people you trust.
-
-When you host a Git repository, CoEdit remembers who changed each file on your computer, but it never adds anyone to your commits unless you ask. Run `CoEdit: Commit with Co-authors` to add a `Co-authored-by` line for every collaborator who changed the staged files, or turn on `coedit.autoCoAuthors` to have the lines added as you stage. Delete any line you do not want. Guests choose the email used for credit with `CoEdit: Edit Profile`. Without one, CoEdit uses their public GitHub email or their GitHub noreply address.
 
 ## Development
 

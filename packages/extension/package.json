@@ -1763,6 +1763,17 @@
             "completionEvents": [
               "onCommand:coedit.comments.create"
             ]
+          },
+          {
+            "id": "more",
+            "title": "Explore everything else",
+            "description": "Run, debug, review, teach and work with an AI together.\n[Read the Full Guide](https://github.com/Joeboy77/coedit/blob/main/packages/extension/README.md)",
+            "media": {
+              "markdown": "media/walkthrough/more.md"
+            },
+            "completionEvents": [
+              "onLink:https://github.com/Joeboy77/coedit/blob/main/packages/extension/README.md"
+            ]
           }
         ]
       }
