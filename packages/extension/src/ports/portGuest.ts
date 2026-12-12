@@ -6,6 +6,7 @@ import {
   fromBase64,
   readSharedPorts,
   ROOM_MAPS,
+  splitBytes,
   toBase64,
   type ReceivedMessage,
   type RoomClient,
@@ -14,7 +15,6 @@ import {
 } from '@coedit/core';
 import { randomId } from '@coedit/protocol';
 import type * as Y from 'yjs';
-import { splitBytes } from './portHost.js';
 
 export type GuestPortClient = Pick<RoomClient, 'send' | 'onMessage'>;
 

@@ -1,9 +1,9 @@
+import { reviewPairs, reviewTitle, skippedSummary } from '@coedit/core';
 import { randomId } from '@coedit/protocol';
 import * as vscode from 'vscode';
 import type { GuestSession } from '../session/guestSession.js';
 import type { Session } from '../session/session.js';
 import type { SessionManager } from '../session/sessionManager.js';
-import { reviewPairs, reviewTitle, skippedSummary } from './reviewText.js';
 
 export const REVIEW_BASE_SCHEME = 'coedit-base';
 

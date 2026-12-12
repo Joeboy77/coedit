@@ -60,7 +60,7 @@ import { HostNotebooks } from '../notebooks/hostNotebooks.js';
 import { HostTestReports } from '../tests/hostTestReports.js';
 import { DEFAULT_REPORT_PATTERNS } from '../tests/reportPaths.js';
 import { readMasker, readRunDefinitions, watchRunInputs } from '../run/runInputs.js';
-import type { RunService } from '../run/runService.js';
+import type { RunService } from '@coedit/core';
 import { SessionPresence } from '../presence/sessionPresence.js';
 import {
   DEFAULT_INVITE_EXPIRY,
@@ -77,7 +77,7 @@ import { formatInviteLink } from './inviteLink.js';
 import { HostComments } from '../comments/commentService.js';
 import { HostLocks } from '../locks/lockService.js';
 import { HostSuggestions } from '../suggestions/suggestionService.js';
-import { HostTerminal } from '../terminal/terminalService.js';
+import { HostTerminal } from '@coedit/core';
 import { HostDebugger } from '../debug/hostDebugger.js';
 import { AI_CREDIT_EMAIL } from '../ai/aiPrompt.js';
 import { AI_FORBIDDEN, AI_PROVIDER_FORBIDDEN } from '../ai/aiText.js';
@@ -89,9 +89,12 @@ import { PortHost } from '../ports/portHost.js';
 import { labelOf } from '../host/shareRequests.js';
 import { sameScope, type ScopePaths } from '../host/scopePaths.js';
 import { loadGitApi } from '../git/gitApi.js';
-import { ChangesSharer } from '../review/changesShare.js';
+import { ChangesSharer } from '@coedit/core';
 import { collectChanges } from '../review/collectChanges.js';
 import { repositoryChanges } from '../review/gitChanges.js';
+import { locatedThreads } from '../comments/commentExport.js';
+import { SessionTracker } from '../summary/sessionTracker.js';
+import type { AcceptedChange, AiRequest, SessionSummary } from '../summary/summaryText.js';
 import { openRoomConnection, type RoomConnection } from './roomConnection.js';
 import { sessionEndReason } from './closeReasons.js';
 import { ConnectionStatus } from './connectionStatus.js';
@@ -158,6 +161,7 @@ interface HostParts {
   readonly recorder: HistoryRecorder;
   readonly stopPaths: () => void;
   readonly notebooks: HostNotebooks;
+  readonly tracker: SessionTracker;
 }
 
 interface KeptMerge {
@@ -353,6 +357,12 @@ export class HostSession implements Session {
   readonly presence: SessionPresence;
   readonly runner: HostRunner;
   readonly notebooks: HostNotebooks;
+  private readonly changes: SessionTracker;
+  private readonly accepted: AcceptedChange[] = [];
+  private readonly asked: AiRequest[] = [];
+  private readonly met = new Set<string>();
+  private readonly startedAt = Date.now();
+  private ending: SessionSummary | null = null;
   private readonly compactor: Compactor;
   private readonly stopAuthors: Unsubscribe;
   readonly onDidAuthor: Emitter<AuthoredChange>;
@@ -420,6 +430,7 @@ export class HostSession implements Session {
         environment.log.warn(
           `Reverted an edit by ${name} inside a line lock held by ${lock.name}.`,
         );
+        parts.tracker.undone(lock.fileId, from);
       },
     });
     this.suggestions = new HostSuggestions({
@@ -535,6 +546,23 @@ export class HostSession implements Session {
     this.onDidAuthor = parts.authored;
     this.runner = parts.runner;
     this.notebooks = parts.notebooks;
+    this.changes = parts.tracker;
+    this.suggestions.onDidAccept.on(({ suggestion, reviewerId }) => {
+      this.accepted.push({
+        path: this.texts.pathOf(suggestion.fileId) ?? 'a file that is no longer shared',
+        author: suggestion.name,
+        acceptedBy: this.changes.nameOf(reviewerId),
+        original: suggestion.original,
+        insert: suggestion.insert,
+      });
+    });
+    this.ai.onDidAsk.on((ask) => {
+      this.asked.push({
+        name: ask.name,
+        text: ask.text,
+        path: ask.fileId === null ? null : this.texts.pathOf(ask.fileId),
+      });
+    });
     this.runInputs = parts.runInputs;
     this.recorder = parts.recorder;
     this.stopPaths = parts.stopPaths;
@@ -703,9 +731,11 @@ export class HostSession implements Session {
         holder,
       );
       for (const file of changed) {
-        const people = (merge.fileSenders.get(file.fileId) ?? [])
-          .filter((userId) => userId !== environment.userId)
-          .map((userId) => contributorOf(roomDoc, connection.client, userId));
+        const senders = (merge.fileSenders.get(file.fileId) ?? []).filter(
+          (userId) => userId !== environment.userId,
+        );
+        session.changes.returned(file.fileId, file.disk, senders);
+        const people = senders.map((userId) => contributorOf(roomDoc, connection.client, userId));
         await environment.authorship
           .record(uriIn(scope.root, file.path), people)
           .catch(() => undefined);
@@ -745,6 +775,18 @@ export class HostSession implements Session {
     const texts = new SharedTexts(environment.bindings);
     const compactor = new Compactor(room.stored);
     compactor.track(roomId, roomDoc);
+    const nameOf = (userId: string): string | null =>
+      userId === environment.userId
+        ? environment.displayName
+        : (connection.client.profileOf(userId)?.name ??
+          readCredits(roomDoc).get(userId)?.name ??
+          null);
+    const summaryTracker = new SessionTracker({
+      roomDoc,
+      hostUserId: environment.userId,
+      applied: connection.registry.onApplied,
+      nameOf,
+    });
     const recorder = new HistoryRecorder({
       roomId,
       label: labelOf({ scope: room.scope }),
@@ -752,12 +794,7 @@ export class HostSession implements Session {
       store: environment.historyStore,
       applied: connection.registry.onApplied,
       enabled: readRoomMeta(roomDoc)?.recording === true,
-      nameOf: (userId) =>
-        userId === environment.userId
-          ? environment.displayName
-          : (connection.client.profileOf(userId)?.name ??
-            readCredits(roomDoc).get(userId)?.name ??
-            null),
+      nameOf,
       onError: (error) => {
         environment.log.warn(`Could not write session history: ${messageOf(error)}`);
       },
@@ -778,6 +815,7 @@ export class HostSession implements Session {
       added: (fileId, doc) => {
         notePaths();
         recorder.addDoc(fileId, doc);
+        summaryTracker.addDoc(fileId, doc);
         compactor.track(fileId, doc);
         if (compactor.isEnabled) {
           void compactor.compact(fileId);
@@ -785,6 +823,7 @@ export class HostSession implements Session {
       },
       removed: (fileId) => {
         recorder.removeDoc(fileId);
+        summaryTracker.removeDoc(fileId);
         compactor.untrack(fileId);
       },
     };
@@ -798,12 +837,14 @@ export class HostSession implements Session {
       autoSave: autoSaveEnabled(),
       docs: {
         added: (fileId, doc) => {
+          summaryTracker.addDoc(fileId, doc);
           compactor.track(fileId, doc);
           if (compactor.isEnabled) {
             void compactor.compact(fileId);
           }
         },
         removed: (fileId) => {
+          summaryTracker.removeDoc(fileId);
           compactor.untrack(fileId);
         },
       },
@@ -835,8 +876,12 @@ export class HostSession implements Session {
         onSaved: () => {
           holder.session?.scheduleCheckpoint();
         },
+        onPerformed: (userId, operation) => {
+          summaryTracker.performed(userId, operation);
+        },
         ...(room.preloaded === undefined ? {} : { preloaded: room.preloaded }),
       });
+      summaryTracker.start();
       if (room.preloaded !== undefined) {
         await files.openAll(room.preloaded.keys());
       }
@@ -845,6 +890,7 @@ export class HostSession implements Session {
       }
     } catch (error) {
       stopPaths();
+      summaryTracker.dispose();
       notebooks.dispose();
       void recorder.dispose();
       compactor.dispose();
@@ -921,6 +967,7 @@ export class HostSession implements Session {
         recorder,
         stopPaths,
         notebooks,
+        tracker: summaryTracker,
       },
       environment,
     );
@@ -932,6 +979,8 @@ export class HostSession implements Session {
       );
     });
     connection.client.onParticipantJoined.on((userId) => {
+      session.met.add(userId);
+      session.changes.nameOf(userId);
       session.classroom.assign(userId);
     });
     connection.client.onJoinCancelled.on((userId) => {
@@ -1070,6 +1119,55 @@ export class HostSession implements Session {
     this.recorder.forget();
   }
 
+  get finalSummary(): SessionSummary | null {
+    return this.ending;
+  }
+
+  async summarize(): Promise<SessionSummary> {
+    await this.prepareSummary();
+    return this.ending ?? this.captureSummary();
+  }
+
+  async prepareSummary(): Promise<void> {
+    const fileIds = new Set(
+      [...this.comments.threads().values()]
+        .filter((thread) => !thread.resolved)
+        .map((thread) => thread.fileId),
+    );
+    await Promise.all([...fileIds].map((fileId) => this.texts.ensure(fileId).catch(() => null)));
+  }
+
+  async summaryMask(): Promise<(text: string) => string> {
+    const masker = await readMasker(
+      this.files.scope.root,
+      this.files.protectedFilePaths(),
+      () => undefined,
+    );
+    return (text) => masker.mask(text);
+  }
+
+  private captureSummary(): SessionSummary {
+    const files = this.changes.summary();
+    return {
+      label: this.label,
+      startedAt: this.startedAt,
+      endedAt: Date.now(),
+      people: [
+        ...new Set([
+          ...[this.environment.userId, ...this.met].map((userId) => this.changes.nameOf(userId)),
+          ...files.flatMap((file) => file.people),
+        ]),
+      ],
+      files,
+      comments: locatedThreads(this.comments.threads(), (fileId) => {
+        const path = this.texts.pathOf(fileId);
+        return path === null ? null : { path, text: this.texts.get(fileId)?.text ?? null };
+      }),
+      accepted: [...this.accepted],
+      asked: [...this.asked],
+    };
+  }
+
   get label(): string {
     return labelOf({ scope: this.files.scope });
   }
@@ -1098,7 +1196,7 @@ export class HostSession implements Session {
     if (sameScope(next, this.files.scope)) {
       return true;
     }
-    await this.files.setScope(next);
+    await this.changes.withoutFollowing(() => this.files.setScope(next));
     const { roomDoc } = this.room;
     const meta = readRoomMeta(roomDoc);
     const scopeKind = scopeKindOf(this.files.scope);
@@ -1214,12 +1312,19 @@ export class HostSession implements Session {
             change.path,
             toBase64(new TextEncoder().encode(change.content ?? '')),
           );
+          this.changes.performed(aiId, { op: 'create', path: change.path, kind: 'file' });
           break;
         case 'rename':
           await this.files.perform({ op: 'rename', from: change.path, to: change.to ?? '' });
+          this.changes.performed(aiId, {
+            op: 'rename',
+            from: change.path,
+            to: change.to ?? '',
+          });
           break;
         case 'delete':
           await this.files.perform({ op: 'delete', path: change.path });
+          this.changes.performed(aiId, { op: 'delete', path: change.path });
           return null;
       }
     } catch (error) {
@@ -1373,6 +1478,8 @@ export class HostSession implements Session {
     }
     const keep = this.keepAliveOn && KEEPING_REASONS.has(end.reason);
     const left = keep ? this.files.leaveState() : Promise.resolve([]);
+    this.ending = this.captureSummary();
+    this.changes.dispose();
     this.ended = true;
     const { environment, roomId } = this;
     if (this.checkpointTimer !== null) {

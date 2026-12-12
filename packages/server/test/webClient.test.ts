@@ -11,7 +11,7 @@ function webDir(): string {
   mkdirSync(join(root, 'assets'));
   writeFileSync(
     join(root, 'index.html'),
-    '<!DOCTYPE html><meta name="coedit-style-nonce" content="__COEDIT_NONCE__"><title>CoEdit</title>',
+    '<!DOCTYPE html><meta name="coedit-style-nonce" content="__COEDIT_NONCE__"><meta name="coedit-ports-origin" content="__COEDIT_PORTS_ORIGIN__"><title>CoEdit</title>',
   );
   writeFileSync(join(root, 'assets', 'app.js'), 'console.log("coedit");'.repeat(50));
   writeFileSync(join(root, 'assets', 'app.css'), 'body{margin:0}');
@@ -62,6 +62,21 @@ describe('web client', () => {
     expect(again.body.toString()).not.toContain(nonce);
     expect(page.headers['cache-control']).toBe('no-store');
     expect(page.headers['referrer-policy']).toBe('no-referrer');
+  });
+
+  it('names the ports origin and lets the page keep its popups only when one is set', async () => {
+    const pageWith = async (portsOrigin: string | null): Promise<Captured> => {
+      const client = await WebClient.load(webDir(), 'https://relay.example.com', portsOrigin);
+      return respond((_request, response) => {
+        client?.sendPage(response);
+      });
+    };
+    const without = await pageWith(null);
+    expect(without.body.toString()).toContain('name="coedit-ports-origin" content=""');
+    expect(without.headers['cross-origin-opener-policy']).toBe('same-origin');
+    const withPorts = await pageWith('https://ports.example.com');
+    expect(withPorts.body.toString()).toContain('content="https://ports.example.com"');
+    expect(withPorts.headers['cross-origin-opener-policy']).toBe('same-origin-allow-popups');
   });
 
   it('compresses assets when asked and answers repeat requests with 304', async () => {

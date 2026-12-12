@@ -380,6 +380,12 @@
         "icon": "$(markdown)"
       },
       {
+        "command": "coedit.sessionSummary",
+        "title": "Create Session Summary",
+        "category": "CoEdit",
+        "icon": "$(note)"
+      },
+      {
         "command": "coedit.postReview",
         "title": "Post Comments as a Pull Request Review\u2026",
         "category": "CoEdit",
@@ -928,6 +934,10 @@
         {
           "command": "coedit.exportComments",
           "when": "coedit.inSession"
+        },
+        {
+          "command": "coedit.sessionSummary",
+          "when": "coedit.isHost || coedit.hasSummary"
         },
         {
           "command": "coedit.postReview",

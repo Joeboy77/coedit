@@ -284,8 +284,8 @@ header .status {
   background: color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
-.tree-file.protected,
-.tree-file.binary {
+.tree-file.file-protected,
+.tree-file.file-binary {
   color: var(--muted);
 }
 
@@ -467,4 +467,238 @@ header .status {
   white-space: pre-wrap;
   font-size: 0.85em;
   margin: 0.25rem 0;
+}
+
+.tools {
+  display: flex;
+  flex-direction: column;
+  height: 15rem;
+  flex: none;
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.tools:has(.cm-mergeView) {
+  height: 55%;
+}
+
+.tool-tabs {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.25rem 0.75rem 0;
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+}
+
+.tool-tab {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--muted);
+  padding: 0.35rem 0.6rem;
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tool-tab.current {
+  color: var(--fg);
+  border-bottom-color: var(--accent);
+}
+
+.tool-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0.5rem 1rem 1rem;
+}
+
+.tool ul,
+.tool ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.tool li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.2rem 0;
+}
+
+.tool li.current > .link {
+  font-weight: 600;
+}
+
+.tool h3 {
+  font-size: 0.8rem;
+  margin: 0.75rem 0 0.25rem;
+}
+
+.tool-output,
+.test-message,
+.cell-output {
+  margin: 0.4rem 0;
+  padding: 0.5rem 0.6rem;
+  max-height: 18rem;
+  overflow: auto;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.test-message {
+  flex-basis: 100%;
+}
+
+.terminal-input {
+  width: 100%;
+  padding: 0.4rem 0.6rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.debug-variables {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.15rem 1rem;
+  margin: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8rem;
+}
+
+.debug-variables dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.diff .cm-mergeView {
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.notebook {
+  height: 100%;
+  overflow: auto;
+  padding: 1rem;
+}
+
+.cell {
+  margin-bottom: 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.cell.failed {
+  border-color: var(--danger);
+}
+
+.cell-header {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.3rem 0.6rem;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+
+.cell-order:empty {
+  display: none;
+}
+
+.cell-outputs {
+  padding: 0 0.6rem;
+}
+
+.cell-output.stderr,
+.cell-output.error {
+  color: var(--danger);
+}
+
+.editor .notebook .cm-editor {
+  height: auto;
+}
+
+.notebook-add {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.notebook-add[hidden],
+.terminal-input[hidden],
+.tool-output[hidden] {
+  display: none;
+}
+
+.cm-line-failure {
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+}
+
+.cm-line-breakpoint {
+  box-shadow: inset 4px 0 0 var(--danger);
+}
+
+.cm-line-paused {
+  background: color-mix(in srgb, #d4a72c 30%, transparent);
+}
+
+.file-actions {
+  margin-bottom: 0.5rem;
+}
+
+.file-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.file-buttons .button {
+  padding: 0.15rem 0.5rem;
+  font-size: 0.8rem;
+}
+
+.file-actions input {
+  width: 100%;
+  margin: 0.25rem 0 0.4rem;
+}
+
+.file-actions[hidden] {
+  display: none;
+}
+
+.binary-view {
+  padding: 1rem;
+}
+
+.binary-view img {
+  max-width: 100%;
+  background: repeating-conic-gradient(#ccc 0 25%, #fff 0 50%) 0 0 / 16px 16px;
+}
+
+.history-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.history-controls input {
+  flex: 1;
+}
+
+.history-author {
+  border-bottom: 2px solid var(--coedit-color, transparent);
+}
+
+.tool .error:empty,
+.file-actions .error:empty {
+  display: none;
 }

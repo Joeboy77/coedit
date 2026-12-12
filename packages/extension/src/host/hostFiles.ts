@@ -67,6 +67,7 @@ export interface HostFilesOptions {
   readonly preloaded?: ReadonlyMap<string, Y.Doc>;
   readonly docs?: DocTracker;
   readonly onSaved?: () => void;
+  readonly onPerformed?: (userId: string, operation: FsOperation) => void;
   readonly diskPollMs?: number;
   readonly notebooks?: HostNotebooks;
 }
@@ -389,6 +390,7 @@ export class HostFiles implements vscode.Disposable {
       throw new FileServiceError('forbidden');
     }
     await this.perform(operation);
+    this.options.onPerformed?.(from, operation);
   }
 
   canCreate(path: string): boolean {

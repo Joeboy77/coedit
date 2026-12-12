@@ -1,6 +1,6 @@
 import { basename } from 'node:path';
 import { RunProcess } from '../run/runProcess.js';
-import type { ShellHandlers, ShellProcess } from './terminalService.js';
+import type { ShellHandlers, ShellProcess } from '@coedit/core';
 
 export function shellCommand(
   platform: NodeJS.Platform = process.platform,

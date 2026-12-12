@@ -1,17 +1,10 @@
-import {
-  decodeFilePayload,
-  Emitter,
-  encodeFilePayload,
-  readRunCommands,
-  readRunners,
-  ROOM_MAPS,
-  type ReceivedMessage,
-  type RoomClient,
-  type RunCommand,
-  type Unsubscribe,
-} from '@coedit/core';
 import { randomId } from '@coedit/protocol';
 import type * as Y from 'yjs';
+import { Emitter, type Unsubscribe } from '../emitter.js';
+import { decodeFilePayload, encodeFilePayload } from '../files/fileMessages.js';
+import type { ReceivedMessage, RoomClient } from '../roomClient.js';
+import { ROOM_MAPS } from '../roomDocument.js';
+import { readRunCommands, readRunners, type RunCommand } from './runRoom.js';
 import type { RunOutputEvent, RunService, RunStateEvent } from './runService.js';
 
 export type GuestRunClient = Pick<

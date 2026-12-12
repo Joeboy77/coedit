@@ -7,8 +7,8 @@ import { initCrypto } from '@coedit/protocol';
 import * as vscode from 'vscode';
 import * as Y from 'yjs';
 import { folderShareRequest } from '../../src/host/shareRequests.js';
-import { GuestRunner } from '../../src/run/guestRunner.js';
-import type { RunStateEvent } from '../../src/run/runService.js';
+import { GuestRunner } from '@coedit/core';
+import type { RunStateEvent } from '@coedit/core';
 import { parseInviteLink } from '../../src/session/inviteLink.js';
 import {
   answerJoinsWith,

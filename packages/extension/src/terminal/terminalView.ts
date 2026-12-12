@@ -5,7 +5,7 @@ import type { HostSession } from '../session/hostSession.js';
 import type { Session } from '../session/session.js';
 import type { SessionManager } from '../session/sessionManager.js';
 import { COMMAND_IDS } from '../ui/commandIds.js';
-import type { TerminalService } from './terminalService.js';
+import type { TerminalService } from '@coedit/core';
 import {
   CANNOT_TYPE_NOTICE,
   SHELL_ACCESS_CHOICE,

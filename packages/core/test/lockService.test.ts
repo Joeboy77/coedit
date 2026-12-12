@@ -8,7 +8,7 @@ import {
   ROOM_MAPS,
   type AppliedUpdate,
   type ReceivedMessage,
-} from '@coedit/core';
+} from '../src/index.js';
 import type { Role } from '@coedit/protocol';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
@@ -18,8 +18,8 @@ import {
   lockPositions,
   lockRange,
   type LockClient,
-} from '../../src/locks/lockService.js';
-import { durationLabel, lineSpan, lockErrorText, lockLabel } from '../../src/locks/lockText.js';
+} from '../src/locks/lockService.js';
+import { durationLabel, lineSpan, lockErrorText, lockLabel } from '../src/locks/lockText.js';
 
 const SOURCE = 'function a() {\n  return 1;\n}\nfunction b() {\n  return 2;\n}\n';
 const FUNCTION_B = { from: SOURCE.indexOf('function b'), to: SOURCE.length };

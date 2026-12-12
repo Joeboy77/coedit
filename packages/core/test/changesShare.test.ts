@@ -5,16 +5,15 @@ import {
   encodeFilePayload,
   type ReceivedMessage,
   type ReviewChanges,
-} from '@coedit/core';
-import { initCrypto, type Role } from '@coedit/protocol';
-import { beforeAll, describe, expect, it } from 'vitest';
-import {
   ChangesRequestError,
   ChangesSharer,
+  joinChunks,
   requestChanges,
+  splitChunks,
   type ChangesClient,
-} from '../../src/review/changesShare.js';
-import { joinChunks, splitChunks } from '../../src/session/chunks.js';
+} from '../src/index.js';
+import { initCrypto, type Role } from '@coedit/protocol';
+import { beforeAll, describe, expect, it } from 'vitest';
 
 beforeAll(async () => {
   await initCrypto();

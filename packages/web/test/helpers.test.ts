@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { closeMessage } from '../src/closeText.js';
 import { DEVICE_KEY_ITEM, loadDeviceKeys } from '../src/deviceKeys.js';
-import { buildTree, notebookNotice, openability } from '../src/fileTree.js';
+import { buildTree, openability } from '../src/fileTree.js';
 import { languageOf, languageSupport } from '../src/languages.js';
 import {
   aiBannerText,
@@ -97,7 +97,6 @@ describe('file tree', () => {
     expect(openability(entry('x', { protected: true }), true)).toBe('protected');
     expect(openability(entry('x', { kind: 'binary' }), true)).toBe('binary');
     expect(openability(entry('x.ipynb', { kind: 'notebook' }), true)).toBe('notebook');
-    expect(notebookNotice('a.ipynb')).toContain('join from VS Code');
   });
 });
 

@@ -30,6 +30,8 @@ New to CoEdit? Run **CoEdit: Get Started** for a short walkthrough.
 - **Keep a room alive** while you are away. Guests keep editing, and you review their changes before anything reaches your disk.
 - **Credit everyone in Git.** Turn on `coedit.autoCoAuthors` to add `Co-authored-by` lines for the people who edited the files you commit.
 - **Replay the session** with **CoEdit: Session History**: a timeline of each file, coloured by who wrote what, and a summary of each person's contribution. Everyone sees when a session is recorded.
+- **Summarise the session.** **CoEdit: Create Session Summary** writes a Markdown document of who changed what, open comments, accepted suggestions and AI requests, ready for a pull request description.
+- **Join from a browser.** People without VS Code can edit, run, debug, review and chat with the AI from the invite link, with the same permissions.
 - **Invite in person** with **CoEdit: Show Invite QR Code**, or copy, renew and revoke links from the Session view.
 - **Work on slow connections** with `coedit.lowDataMode`.
 - **Large and binary files** are shared read-only. Files over 2 MB count as large; change that with `coedit.maxEditableFileSizeKB`.

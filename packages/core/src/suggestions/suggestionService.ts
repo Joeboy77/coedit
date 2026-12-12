@@ -190,7 +190,13 @@ export interface HostSuggestionOptions extends SuggestionOptions {
   readonly flush?: () => void;
 }
 
+export interface SuggestionAccepted {
+  readonly suggestion: Suggestion;
+  readonly reviewerId: string;
+}
+
 export class HostSuggestions extends RoomSuggestions {
+  readonly onDidAccept = new Emitter<SuggestionAccepted>();
   private current: Map<string, Suggestion>;
   private suggesters: Map<string, Suggester>;
   private readonly closed = new Set<string>();
@@ -200,6 +206,11 @@ export class HostSuggestions extends RoomSuggestions {
     super(host);
     this.current = readSuggestions(host.roomDoc);
     this.suggesters = readSuggesters(host.roomDoc);
+  }
+
+  override dispose(): void {
+    super.dispose();
+    this.onDidAccept.clear();
   }
 
   override get role(): Role {
@@ -436,6 +447,7 @@ export class HostSuggestions extends RoomSuggestions {
         text.doc.transact(replace, new AcceptedSuggestion(suggestion.authorId));
       }
       this.host.credit(suggestion.fileId, suggestion.authorId);
+      this.onDidAccept.emit({ suggestion, reviewerId: actor.userId });
       accepted.push(id);
     }
     return accepted.length > 0 || error === null

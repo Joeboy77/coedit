@@ -178,6 +178,7 @@ interface Queued {
 }
 
 export class HostAiRoom extends RoomAi {
+  readonly onDidAsk = new Emitter<AiAsk>();
   private current: AiState | null = null;
   private chat = new Map<string, AiMessage>();
   private changes = new Map<string, AiFileChange>();
@@ -416,6 +417,7 @@ export class HostAiRoom extends RoomAi {
       suggestionIds: [],
     });
     this.queue.push({ ask });
+    this.onDidAsk.emit(ask);
     void this.drain();
     return { ok: true, askId };
   }

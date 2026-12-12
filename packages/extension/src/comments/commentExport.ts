@@ -21,16 +21,13 @@ function lineOf(text: Y.Text, thread: CommentThread, edge: 'start' | 'end'): num
   return index === null ? null : lineColumnAt(text.toJSON(), index).line + 1;
 }
 
-export async function openThreads(
+export function locatedThreads(
   threads: ReadonlyMap<string, CommentThread>,
-  locate: (fileId: string) => Promise<ThreadFile | null>,
-): Promise<ExportedThread[]> {
+  locate: (fileId: string) => ThreadFile | null,
+): ExportedThread[] {
   const exported: ExportedThread[] = [];
   for (const [threadId, thread] of threads) {
-    if (thread.resolved) {
-      continue;
-    }
-    const file = await locate(thread.fileId);
+    const file = thread.resolved ? null : locate(thread.fileId);
     if (file === null) {
       continue;
     }
@@ -48,6 +45,19 @@ export async function openThreads(
     (left, right) =>
       left.path.localeCompare(right.path) || (left.startLine ?? 0) - (right.startLine ?? 0),
   );
+}
+
+export async function openThreads(
+  threads: ReadonlyMap<string, CommentThread>,
+  locate: (fileId: string) => Promise<ThreadFile | null>,
+): Promise<ExportedThread[]> {
+  const files = new Map<string, ThreadFile | null>();
+  for (const thread of threads.values()) {
+    if (!thread.resolved && !files.has(thread.fileId)) {
+      files.set(thread.fileId, await locate(thread.fileId));
+    }
+  }
+  return locatedThreads(threads, (fileId) => files.get(fileId) ?? null);
 }
 
 export function lineLabel(thread: ExportedThread): string {
@@ -70,7 +80,7 @@ function quoted(body: string): string {
     .join('\n');
 }
 
-function codeSpan(text: string): string {
+export function codeSpan(text: string): string {
   const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
   const fence = '`'.repeat(longest + 1);
   return `${fence}${text.startsWith('`') || text.endsWith('`') ? ` ${text} ` : text}${fence}`;

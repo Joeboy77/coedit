@@ -8,7 +8,7 @@ import { generateRoomKey, initCrypto, PROTOCOL_VERSION, randomId } from '@coedit
 import * as vscode from 'vscode';
 import * as Y from 'yjs';
 import { folderShareRequest } from '../../src/host/shareRequests.js';
-import { ChangesSharer, requestChanges } from '../../src/review/changesShare.js';
+import { ChangesSharer, requestChanges } from '@coedit/core';
 import type { HostSession } from '../../src/session/hostSession.js';
 import { parseInviteLink } from '../../src/session/inviteLink.js';
 import { COMMAND_IDS } from '../../src/ui/commandIds.js';

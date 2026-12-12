@@ -3,45 +3,72 @@ import { z } from 'zod';
 const port = z.coerce.number().int().min(0).max(65_535);
 const positiveInt = z.coerce.number().int().positive();
 
-const configSchema = z.object({
-  PORT: port.default(8080),
-  HOST: z.string().min(1).default('0.0.0.0'),
-  PUBLIC_URL: z.url({ protocol: /^https?$/ }).default('http://localhost:8080'),
-  DB_PATH: z.string().min(1).default('./data/coedit.sqlite'),
-  DATABASE_URL: z
-    .string()
-    .regex(/^postgres(ql)?:\/\/\S+$/)
-    .optional(),
-  KEEP_ALIVE_MAX_ROOM_MB: positiveInt.default(256),
-  MAX_PARTICIPANTS: positiveInt.default(25),
-  MAX_MESSAGE_BYTES: positiveInt.default(4_194_304),
-  ROOM_RETENTION_DAYS: positiveInt.default(30),
-  HOST_GRACE_SECONDS: positiveInt.default(300),
-  MAX_ROOMS: positiveInt.default(10_000),
-  GITHUB_API_URL: z.url({ protocol: /^https?$/ }).default('https://api.github.com'),
-  TRUST_PROXY: z.enum(['true', 'false']).default('false'),
-  CLIENT_IP_HEADER: z
-    .string()
-    .regex(/^[A-Za-z0-9-]{1,64}$/)
-    .transform((name) => name.toLowerCase())
-    .optional(),
-  TRUSTED_PROXY_HOPS: positiveInt.max(10).default(1),
-  EXTENSION_ID: z
-    .string()
-    .regex(/^[a-z0-9-]+\.[a-z0-9-]+$/)
-    .default('joeboy.coedit'),
-  SERVER_SECRET: z
-    .string()
-    .regex(/^[A-Za-z0-9_-]{43,}$/)
-    .optional(),
-  POLICY_FILE: z.string().min(1).max(1_024).optional(),
-  WEB_CLIENT_DIR: z.string().min(1).max(1_024).optional(),
-  SSO_CLIENT_SECRET: z.string().min(1).max(1_024).optional(),
-  AUDIT_EXPORT_TOKEN: z
-    .string()
-    .regex(/^[A-Za-z0-9_-]{32,256}$/)
-    .optional(),
-});
+function originOf(value: string): string | null {
+  return URL.canParse(value) ? new URL(value).origin : null;
+}
+
+function isPortsOrigin(value: string): boolean {
+  if (!URL.canParse(value)) {
+    return false;
+  }
+  const url = new URL(value);
+  const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
+  return url.protocol === 'https:' || (url.protocol === 'http:' && local);
+}
+
+const configSchema = z
+  .object({
+    PORT: port.default(8080),
+    HOST: z.string().min(1).default('0.0.0.0'),
+    PUBLIC_URL: z.url({ protocol: /^https?$/ }).default('http://localhost:8080'),
+    DB_PATH: z.string().min(1).default('./data/coedit.sqlite'),
+    DATABASE_URL: z
+      .string()
+      .regex(/^postgres(ql)?:\/\/\S+$/)
+      .optional(),
+    KEEP_ALIVE_MAX_ROOM_MB: positiveInt.default(256),
+    MAX_PARTICIPANTS: positiveInt.default(25),
+    MAX_MESSAGE_BYTES: positiveInt.default(4_194_304),
+    ROOM_RETENTION_DAYS: positiveInt.default(30),
+    HOST_GRACE_SECONDS: positiveInt.default(300),
+    MAX_ROOMS: positiveInt.default(10_000),
+    GITHUB_API_URL: z.url({ protocol: /^https?$/ }).default('https://api.github.com'),
+    TRUST_PROXY: z.enum(['true', 'false']).default('false'),
+    CLIENT_IP_HEADER: z
+      .string()
+      .regex(/^[A-Za-z0-9-]{1,64}$/)
+      .transform((name) => name.toLowerCase())
+      .optional(),
+    TRUSTED_PROXY_HOPS: positiveInt.max(10).default(1),
+    EXTENSION_ID: z
+      .string()
+      .regex(/^[a-z0-9-]+\.[a-z0-9-]+$/)
+      .default('joeboy.coedit'),
+    SERVER_SECRET: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{43,}$/)
+      .optional(),
+    POLICY_FILE: z.string().min(1).max(1_024).optional(),
+    WEB_CLIENT_DIR: z.string().min(1).max(1_024).optional(),
+    PORTS_ORIGIN: z
+      .url({ protocol: /^https?$/ })
+      .refine(isPortsOrigin, 'must use https')
+      .transform((value) => new URL(value).origin)
+      .optional(),
+    SSO_CLIENT_SECRET: z.string().min(1).max(1_024).optional(),
+    AUDIT_EXPORT_TOKEN: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{32,256}$/)
+      .optional(),
+  })
+  .refine(
+    (values) =>
+      values.PORTS_ORIGIN === undefined || values.PORTS_ORIGIN !== originOf(values.PUBLIC_URL),
+    {
+      path: ['PORTS_ORIGIN'],
+      error: 'must be a different origin from PUBLIC_URL',
+    },
+  );
 
 export interface ServerConfig {
   readonly port: number;
@@ -65,6 +92,7 @@ export interface ServerConfig {
   readonly ssoClientSecret?: string;
   readonly auditExportToken?: string;
   readonly webClientDir?: string;
+  readonly portsOrigin?: string;
 }
 
 export class ConfigError extends Error {
@@ -107,6 +135,7 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): S
       : { serverSecret: Buffer.from(values.SERVER_SECRET, 'base64url') }),
     ...(values.POLICY_FILE === undefined ? {} : { policyFile: values.POLICY_FILE }),
     ...(values.WEB_CLIENT_DIR === undefined ? {} : { webClientDir: values.WEB_CLIENT_DIR }),
+    ...(values.PORTS_ORIGIN === undefined ? {} : { portsOrigin: values.PORTS_ORIGIN }),
     ...(values.SSO_CLIENT_SECRET === undefined
       ? {}
       : { ssoClientSecret: values.SSO_CLIENT_SECRET }),

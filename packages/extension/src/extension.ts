@@ -17,6 +17,7 @@ import { ProblemReporter } from './log/problemReporter.js';
 import { ReviewBaseProvider, reviewHostChanges } from './review/reviewFlow.js';
 import { postPullReview, type PullReviewDependencies } from './review/pullReviewFlow.js';
 import { exportComments } from './comments/exportFlow.js';
+import { SessionSummaries } from './summary/summaryFlow.js';
 import { RedactingLog } from './log/redactingLog.js';
 import { nodeFetch, RelaySessions } from './net/relaySessions.js';
 import { connectWebSocket } from './net/webSocketConnector.js';
@@ -152,6 +153,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
   const fileBadges = new FileBadges(sessions);
   const portNotices = new PortNotices(sessions);
   const historyPanels = new HistoryPanels();
+  const summaries = new SessionSummaries(sessions);
   const comments = new CommentsView(sessions);
   const undo = new SharedUndo(bindings);
   const locks = new LocksView(sessions, bindings, (error) => {
@@ -197,6 +199,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     fileBadges,
     portNotices,
     historyPanels,
+    summaries,
     comments,
     locks,
     suggestions,
@@ -220,6 +223,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<CoEdit
     }),
     vscode.commands.registerCommand(COMMAND_IDS.exportComments, async () => {
       await exportComments(sessions).catch((error: unknown) => {
+        void problems.showError(log.clean(error instanceof Error ? error.message : String(error)));
+      });
+    }),
+    vscode.commands.registerCommand(COMMAND_IDS.sessionSummary, async () => {
+      await summaries.create().catch((error: unknown) => {
         void problems.showError(log.clean(error instanceof Error ? error.message : String(error)));
       });
     }),

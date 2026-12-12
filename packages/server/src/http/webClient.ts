@@ -12,6 +12,7 @@ export const WEB_ASSETS = {
 export type WebAssetName = keyof typeof WEB_ASSETS;
 
 export const NONCE_PLACEHOLDER = '__COEDIT_NONCE__';
+export const PORTS_ORIGIN_PLACEHOLDER = '__COEDIT_PORTS_ORIGIN__';
 
 interface Asset {
   readonly body: Buffer;
@@ -39,11 +40,17 @@ export class WebClient {
     private readonly page: string,
     private readonly assets: ReadonlyMap<WebAssetName, Asset>,
     private readonly policy: string,
+    private readonly openerPolicy: 'same-origin' | 'same-origin-allow-popups',
   ) {}
 
-  static async load(directory: string, publicUrl: string): Promise<WebClient | null> {
+  static async load(
+    directory: string,
+    publicUrl: string,
+    portsOrigin: string | null = null,
+  ): Promise<WebClient | null> {
     try {
-      const page = await readFile(join(directory, 'index.html'), 'utf8');
+      const template = await readFile(join(directory, 'index.html'), 'utf8');
+      const page = template.replaceAll(PORTS_ORIGIN_PLACEHOLDER, portsOrigin ?? '');
       const assets = new Map<WebAssetName, Asset>();
       for (const [name, contentType] of Object.entries(WEB_ASSETS) as [WebAssetName, string][]) {
         assets.set(name, asset(await readFile(join(directory, 'assets', name)), contentType));
@@ -58,7 +65,12 @@ export class WebClient {
         "form-action 'none'",
         "frame-ancestors 'none'",
       ].join('; ');
-      return new WebClient(page, assets, policy);
+      return new WebClient(
+        page,
+        assets,
+        policy,
+        portsOrigin === null ? 'same-origin' : 'same-origin-allow-popups',
+      );
     } catch {
       return null;
     }
@@ -72,7 +84,7 @@ export class WebClient {
       'content-type': 'text/html; charset=utf-8',
       'content-length': String(body.length),
       'content-security-policy': this.policy.replace('%NONCE%', nonce),
-      'cross-origin-opener-policy': 'same-origin',
+      'cross-origin-opener-policy': this.openerPolicy,
       'referrer-policy': 'no-referrer',
       'x-content-type-options': 'nosniff',
     });

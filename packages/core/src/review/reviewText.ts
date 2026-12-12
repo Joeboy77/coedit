@@ -1,4 +1,4 @@
-import type { ChangedFile, ReviewChanges } from '@coedit/core';
+import type { ChangedFile, ReviewChanges } from './reviewChanges.js';
 
 export interface ReviewPair {
   readonly path: string;

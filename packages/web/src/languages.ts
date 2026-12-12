@@ -120,3 +120,29 @@ export function languageSupport(language: LanguageName | null): Extension {
       return yaml();
   }
 }
+
+const cellExtensions: Readonly<Record<string, string>> = {
+  python: 'py',
+  javascript: 'js',
+  typescript: 'ts',
+  javascriptreact: 'jsx',
+  typescriptreact: 'tsx',
+  markdown: 'md',
+  json: 'json',
+  html: 'html',
+  css: 'css',
+  sql: 'sql',
+  java: 'java',
+  rust: 'rs',
+  go: 'go',
+  cpp: 'cpp',
+  c: 'c',
+  csharp: 'cs',
+  php: 'php',
+  xml: 'xml',
+  yaml: 'yaml',
+};
+
+export function cellPath(languageId: string): string {
+  return `cell.${cellExtensions[languageId] ?? 'txt'}`;
+}

@@ -137,8 +137,17 @@ export async function toggleKeepAlive(sessions: SessionManager): Promise<void> {
   );
 }
 
+const SUMMARY_WAIT_MS = 2_000;
+
+function pause(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
 export async function endHostSession(sessions: SessionManager): Promise<void> {
   const session = sessions.current;
+  if (session instanceof HostSession) {
+    await Promise.race([session.prepareSummary(), pause(SUMMARY_WAIT_MS)]);
+  }
   if (!(session instanceof HostSession) || !session.keepAlive) {
     sessions.end();
     return;

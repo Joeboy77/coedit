@@ -51,6 +51,7 @@ export type RelayServerConfig = Pick<
       | 'ssoClientSecret'
       | 'auditExportToken'
       | 'webClientDir'
+      | 'portsOrigin'
     >
   > & { readonly policy?: RelayPolicy };
 
@@ -112,7 +113,7 @@ export async function createRelayServer(
   const webClient =
     config.webClientDir === undefined
       ? null
-      : await WebClient.load(config.webClientDir, config.publicUrl);
+      : await WebClient.load(config.webClientDir, config.publicUrl, config.portsOrigin ?? null);
   const store = await storeFor(config, timeouts);
   let keepAlive: KeepAlive | null = null;
   const directory = new RoomDirectory({

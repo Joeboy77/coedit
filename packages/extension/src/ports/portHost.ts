@@ -5,8 +5,8 @@ import {
   encodeFilePayload,
   fromBase64,
   MAX_SHARED_PORTS,
-  PORT_CHUNK_BYTES,
   readSharedPorts,
+  splitBytes,
   ROOM_MAPS,
   toBase64,
   writeSharedPorts,
@@ -34,14 +34,6 @@ interface HostStream {
   readonly port: number;
   readonly socket: Socket;
   closed: boolean;
-}
-
-export function splitBytes(bytes: Uint8Array, size = PORT_CHUNK_BYTES): Uint8Array[] {
-  const chunks: Uint8Array[] = [];
-  for (let offset = 0; offset < bytes.length; offset += size) {
-    chunks.push(bytes.subarray(offset, offset + size));
-  }
-  return chunks;
 }
 
 export class PortHost {

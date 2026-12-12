@@ -203,6 +203,12 @@ export function summarise(cases: readonly TestCase[], options: SummaryOptions): 
   };
 }
 
+export function failureTitle(failure: TestFailure): string {
+  const firstLine = failure.message.split('\n').find((line) => line.trim().length > 0) ?? '';
+  const name = failure.suite.length > 0 ? `${failure.suite} › ${failure.name}` : failure.name;
+  return firstLine.length > 0 ? `${name}: ${firstLine.trim()}` : name;
+}
+
 export function resultsText(results: TestResults): string {
   const parts = [`${String(results.passed)} passed`, `${String(results.failed)} failed`];
   if (results.skipped > 0) {

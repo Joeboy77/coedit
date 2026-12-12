@@ -20,7 +20,7 @@ import {
   HostTerminal,
   type ShellHandlers,
   type TerminalClient,
-} from '../../src/terminal/terminalService.js';
+} from '@coedit/core';
 import {
   shellAccessWarning,
   terminalBanner,

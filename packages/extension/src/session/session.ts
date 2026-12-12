@@ -10,7 +10,7 @@ import type { PendingStore } from '../guest/offlineEdits.js';
 import type { CommentService } from '../comments/commentService.js';
 import type { LockService } from '../locks/lockService.js';
 import type { SuggestionService } from '../suggestions/suggestionService.js';
-import type { TerminalService } from '../terminal/terminalService.js';
+import type { TerminalService } from '@coedit/core';
 import type {
   AiService,
   DebugService,
@@ -23,7 +23,7 @@ import type { KeptRooms } from '../host/keptRooms.js';
 import type { LeaveStore } from '../host/leaveFiles.js';
 import type { MergedFile, ReturnSummary } from '../host/returnMerge.js';
 import type { RunAnswer, RunRequest } from '../run/hostRunner.js';
-import type { RunService } from '../run/runService.js';
+import type { RunService } from '@coedit/core';
 import type { ConnectionStatus } from './connectionStatus.js';
 
 export type SessionRole = 'host' | 'guest';

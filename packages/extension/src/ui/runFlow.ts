@@ -1,7 +1,7 @@
 import { canEdit } from '@coedit/protocol';
 import * as vscode from 'vscode';
 import type { Person } from '../presence/person.js';
-import type { RunService } from '../run/runService.js';
+import type { RunService } from '@coedit/core';
 import { commandDetail, GRANT_CHOICE, grantWarning } from '../run/runText.js';
 import { HostSession } from '../session/hostSession.js';
 import type { SessionManager } from '../session/sessionManager.js';

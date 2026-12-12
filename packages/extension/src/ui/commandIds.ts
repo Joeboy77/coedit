@@ -12,6 +12,7 @@ export const COMMAND_IDS = {
   reportProblem: 'coedit.reportProblem',
   reviewHostChanges: 'coedit.reviewHostChanges',
   exportComments: 'coedit.exportComments',
+  sessionSummary: 'coedit.sessionSummary',
   postReview: 'coedit.postReview',
   newInviteLink: 'coedit.newInviteLink',
   revokeInviteLink: 'coedit.revokeInviteLink',

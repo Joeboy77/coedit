@@ -8,10 +8,6 @@ export interface TreeNode {
   readonly children: TreeNode[];
 }
 
-export function notebookNotice(path: string): string {
-  return `${path} is a notebook. Notebooks are edited together in VS Code, so join from VS Code to open it.`;
-}
-
 export type Openability = 'editable' | 'read_only' | 'protected' | 'binary' | 'notebook';
 
 export function openability(entry: ManifestEntry, canEdit: boolean): Openability {

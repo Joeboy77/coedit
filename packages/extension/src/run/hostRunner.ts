@@ -18,7 +18,7 @@ import { randomId } from '@coedit/protocol';
 import type * as Y from 'yjs';
 import type { RunDefinition } from './runDefinitions.js';
 import { RunProcess, type RunExit, type RunProcessOptions } from './runProcess.js';
-import type { RunOutputEvent, RunService, RunStateEvent } from './runService.js';
+import type { RunOutputEvent, RunService, RunStateEvent } from '@coedit/core';
 
 export type RunAnswer = 'once' | 'always' | 'deny';
 

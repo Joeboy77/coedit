@@ -4,11 +4,19 @@ import {
   DocRegistry,
   Emitter,
   encodeFilePayload,
+  fromBase64,
   decodeFilePayload,
   GuestAiRoom,
   GuestClassroom,
   GuestComments,
+  GuestDebugRoom,
+  GuestLocks,
+  GuestRunner,
   GuestSuggestions,
+  GuestTerminal,
+  isNotebookDoc,
+  MAX_RUN_CELLS,
+  PortStreams,
   Presence,
   readLocks,
   readManifest,
@@ -16,7 +24,10 @@ import {
   RelayApi,
   RoomClient,
   RoomClientError,
+  RoomTestResults,
   ROOM_MAPS,
+  requestChanges,
+  requestHistory,
   writeCredit,
   type CloseInfo,
   type ConnectRelaySocket,
@@ -25,16 +36,30 @@ import {
   type Lock,
   type ManifestEntry,
   type PresenceState,
+  type FileError,
+  type FsOperation,
+  type ReviewChanges,
   type RoomMeta,
   type Unsubscribe,
 } from '@coedit/core';
-import { canEdit, initCrypto, type DeviceKeyPair, type Role } from '@coedit/protocol';
+import { canEdit, initCrypto, randomId, type DeviceKeyPair, type Role } from '@coedit/protocol';
 import * as Y from 'yjs';
 import { closeMessage } from './closeText.js';
 import { relaySocketUrl, type WebInvite } from './webInvite.js';
 
 export const OPEN_TIMEOUT_MS = 15_000;
 export const HOST_ANSWER_TIMEOUT_MS = 15_000;
+export const ASK_HOST_TIMEOUT_MS = 15_000;
+export const READ_FILE_TIMEOUT_MS = 60_000;
+
+export type HostFailure = FileError | 'timeout' | 'host_away';
+
+export class HostRequestError extends Error {
+  constructor(readonly code: HostFailure) {
+    super(code);
+    this.name = 'HostRequestError';
+  }
+}
 
 export interface WebGuestOptions {
   readonly invite: WebInvite;
@@ -100,8 +125,14 @@ export class WebGuest {
   readonly comments: GuestComments;
   readonly suggestions: GuestSuggestions;
   readonly presence: Presence;
+  readonly runner: GuestRunner;
+  readonly terminal: GuestTerminal;
+  readonly debug: GuestDebugRoom;
+  readonly tests: RoomTestResults;
+  readonly ports: PortStreams;
+  readonly lockService: GuestLocks;
   private readonly docs = new Map<string, Y.Doc>();
-  private readonly opening = new Map<string, Promise<Y.Text>>();
+  private readonly opening = new Map<string, Promise<Y.Doc>>();
   private readonly unsubscribes: Unsubscribe[] = [];
   private followingUserId: string | null = null;
   private ended = false;
@@ -156,6 +187,24 @@ export class WebGuest {
     this.classroom = new GuestClassroom(
       { roomId, roomDoc, client, userId, hostUserId: meta.hostUserId },
       options.name,
+    );
+    const shared = { roomId, roomDoc, client, userId, hostUserId: meta.hostUserId };
+    this.runner = new GuestRunner(shared);
+    this.terminal = new GuestTerminal(shared);
+    this.debug = new GuestDebugRoom(shared);
+    this.tests = new RoomTestResults(roomDoc);
+    this.ports = new PortStreams(shared);
+    this.lockService = new GuestLocks(
+      {
+        roomId,
+        roomDoc,
+        client,
+        userId,
+        displayName: options.name,
+        textOf: (fileId) => this.docs.get(fileId)?.getText('content') ?? null,
+        ...(options.now === undefined ? {} : { now: options.now }),
+      },
+      meta.hostUserId,
     );
     const manifest = roomDoc.getMap<unknown>(ROOM_MAPS.manifest);
     const locks = roomDoc.getMap<unknown>(ROOM_MAPS.locks);
@@ -407,16 +456,120 @@ export class WebGuest {
       );
   }
 
+  loadedText(fileId: string): Y.Text | null {
+    return this.files().get(fileId)?.kind === 'text'
+      ? (this.docs.get(fileId)?.getText('content') ?? null)
+      : null;
+  }
+
   async openText(fileId: string): Promise<Y.Text> {
+    return (await this.openDoc(fileId, 'text')).getText('content');
+  }
+
+  async openNotebook(fileId: string): Promise<Y.Doc> {
+    const doc = await this.openDoc(fileId, 'notebook');
+    if (!isNotebookDoc(doc)) {
+      throw new WebJoinError('The host did not send this notebook.');
+    }
+    return doc;
+  }
+
+  async runCells(fileId: string, cellIds: readonly string[]): Promise<void> {
+    await this.askHost((requestId) => ({
+      type: 'cell-run',
+      payload: encodeFilePayload('cell-run', {
+        requestId,
+        fileId,
+        cellIds: cellIds.slice(0, MAX_RUN_CELLS),
+      }),
+    }));
+  }
+
+  async changeFiles(operation: FsOperation): Promise<void> {
+    await this.askHost((requestId) => ({
+      type: 'fs-op',
+      payload: encodeFilePayload('fs-op', { requestId, operation }),
+    }));
+  }
+
+  async readFile(fileId: string): Promise<Uint8Array> {
+    const data = await this.askHost(
+      (requestId) => ({
+        type: 'blob-read',
+        payload: encodeFilePayload('blob-read', { requestId, fileId }),
+      }),
+      READ_FILE_TIMEOUT_MS,
+    );
+    return fromBase64(data ?? '');
+  }
+
+  private askHost(
+    ask: (requestId: string) => {
+      readonly type: 'cell-run' | 'fs-op' | 'blob-read';
+      readonly payload: Uint8Array;
+    },
+    timeoutMs = ASK_HOST_TIMEOUT_MS,
+  ): Promise<string | null> {
+    if (!this.hostPresent) {
+      return Promise.reject(new HostRequestError('host_away'));
+    }
+    const requestId = randomId();
+    const { roomId } = this.options.invite;
+    const { type, payload } = ask(requestId);
+    const answerType = type === 'blob-read' ? 'blob-data' : 'fs-result';
+    return new Promise<string | null>((resolve, reject) => {
+      const finish = (settle: () => void): void => {
+        clearTimeout(timer);
+        stop();
+        settle();
+      };
+      const timer = setTimeout(() => {
+        finish(() => {
+          reject(new HostRequestError('timeout'));
+        });
+      }, timeoutMs);
+      const stop = this.client.onMessage.on((message) => {
+        if (
+          message.type !== answerType ||
+          message.docId !== roomId ||
+          message.from !== this.meta.hostUserId
+        ) {
+          return;
+        }
+        const answer = decodeFilePayload(answerType, message.payload);
+        if (answer?.requestId !== requestId) {
+          return;
+        }
+        finish(() => {
+          if (answer.ok) {
+            resolve('data' in answer ? answer.data : null);
+          } else {
+            reject(new HostRequestError(answer.error));
+          }
+        });
+      });
+      this.client.send(type, roomId, payload, this.meta.hostUserId);
+    });
+  }
+
+  requestHistory(): { readonly result: Promise<string>; readonly cancel: () => void } {
+    return requestHistory(this.options.invite.roomId, this.meta.hostUserId, this.client);
+  }
+
+  requestChanges(): { readonly result: Promise<ReviewChanges>; readonly cancel: () => void } {
+    return requestChanges(this.options.invite.roomId, this.meta.hostUserId, this.client);
+  }
+
+  private async openDoc(fileId: string, kind: 'text' | 'notebook'): Promise<Y.Doc> {
     const loaded = this.docs.get(fileId);
     if (loaded !== undefined && this.registry.isSynced(fileId)) {
-      return loaded.getText('content');
+      return loaded;
     }
     const pending = this.opening.get(fileId);
     if (pending !== undefined) {
       return pending;
     }
-    const opening = this.startOpening(fileId).finally(() => {
+    const opening = this.startOpening(fileId, kind).finally(() => {
       this.opening.delete(fileId);
     });
     this.opening.set(fileId, opening);
@@ -434,12 +587,12 @@ export class WebGuest {
     this.finish('You left the session.');
   }
 
-  private async startOpening(fileId: string): Promise<Y.Text> {
+  private async startOpening(fileId: string, kind: 'text' | 'notebook'): Promise<Y.Doc> {
     const entry = this.files().get(fileId);
     if (entry === undefined) {
       throw new WebJoinError('This file is no longer shared.');
     }
-    if (entry.protected || entry.kind !== 'text') {
+    if (entry.protected || entry.kind !== kind) {
       throw new WebJoinError('This file cannot be opened in the browser.');
     }
     let doc = this.docs.get(fileId);
@@ -461,7 +614,7 @@ export class WebGuest {
         ? 'The host did not send this file.'
         : 'The host is away, so files cannot be opened right now.',
     );
-    return doc.getText('content');
+    return doc;
   }
 
   private forgetRemoved(): void {
@@ -498,6 +651,12 @@ export class WebGuest {
       unsubscribe();
     }
     this.comments.dispose();
+    this.runner.dispose();
+    this.terminal.dispose();
+    this.debug.dispose();
+    this.tests.dispose();
+    this.ports.dispose();
+    this.lockService.dispose();
     this.ai.dispose();
     this.classroom.dispose();
     this.suggestions.flushDrafts();

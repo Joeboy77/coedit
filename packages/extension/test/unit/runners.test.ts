@@ -15,10 +15,10 @@ import {
 import { initCrypto, type EncryptedType, type Profile, type Role } from '@coedit/protocol';
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
-import { GuestRunner } from '../../src/run/guestRunner.js';
+import { GuestRunner } from '@coedit/core';
 import { HostRunner, type RunAnswer, type RunRequest } from '../../src/run/hostRunner.js';
 import type { RunDefinition } from '../../src/run/runDefinitions.js';
-import type { RunOutputEvent, RunStateEvent } from '../../src/run/runService.js';
+import type { RunOutputEvent, RunStateEvent } from '@coedit/core';
 
 const ROOM = 'room-1';
 const HOST = 'host-1';

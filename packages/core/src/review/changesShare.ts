@@ -1,21 +1,22 @@
+import { randomId } from '@coedit/protocol';
+import type { Unsubscribe } from '../emitter.js';
+import {
+  decodeFilePayload,
+  encodeFilePayload,
+  fromBase64,
+  toBase64,
+  type FilePayload,
+} from '../files/fileMessages.js';
+import type { ReceivedMessage, RoomClient } from '../roomClient.js';
+import { joinChunks, splitChunks } from './chunks.js';
 import {
   CHANGES_CHUNK_BYTES,
-  decodeFilePayload,
   decodeReviewChanges,
-  encodeFilePayload,
   encodeReviewChanges,
-  fromBase64,
   MAX_SHARED_CHANGES_BYTES,
-  toBase64,
   type ChangesError,
-  type FilePayload,
-  type ReceivedMessage,
   type ReviewChanges,
-  type RoomClient,
-  type Unsubscribe,
-} from '@coedit/core';
-import { randomId } from '@coedit/protocol';
-import { joinChunks, splitChunks } from '../session/chunks.js';
+} from './reviewChanges.js';
 
 export const CHANGES_REQUEST_TIMEOUT_MS = 120_000;
 

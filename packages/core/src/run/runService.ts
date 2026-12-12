@@ -1,5 +1,8 @@
-import type { Emitter, RunCommand, RunState } from '@coedit/core';
-import type { RunStream } from './runProcess.js';
+import type { Emitter } from '../emitter.js';
+import type { RunState } from '../files/fileMessages.js';
+import type { RunCommand } from './runRoom.js';
+
+export type RunStream = 'stdout' | 'stderr';
 
 export interface RunOutputEvent {
   readonly commandId: string;

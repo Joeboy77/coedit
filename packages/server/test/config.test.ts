@@ -100,6 +100,25 @@ describe('loadConfig', () => {
     expect(config.keepAliveMaxRoomBytes).toBe(67_108_864);
   });
 
+  it('reads a ports origin that must be secure and separate from the relay', () => {
+    const PUBLIC_URL = 'https://relay.example.com';
+    expect(loadConfig({ PUBLIC_URL, PORTS_ORIGIN: 'https://ports.example.com/' }).portsOrigin).toBe(
+      'https://ports.example.com',
+    );
+    expect(loadConfig({ PUBLIC_URL, PORTS_ORIGIN: 'http://localhost:4000' }).portsOrigin).toBe(
+      'http://localhost:4000',
+    );
+    expect(loadConfig({ PUBLIC_URL }).portsOrigin).toBeUndefined();
+    for (const PORTS_ORIGIN of [
+      'http://ports.example.com',
+      'https://relay.example.com',
+      'not a url',
+      'javascript:alert(1)',
+    ]) {
+      expect(() => loadConfig({ PUBLIC_URL, PORTS_ORIGIN })).toThrow(ConfigError);
+    }
+  });
+
   it('never echoes a rejected database url', () => {
     try {
       loadConfig({ DATABASE_URL: 'mysql://user:hunter2@host/db' });

@@ -1,4 +1,5 @@
 import {
+  stoppedFrame,
   toAbsoluteIndex,
   toRelativePosition,
   type CommentOutcome,
@@ -15,7 +16,21 @@ import { browserFetch, browserSocket } from './browserNet.js';
 import { DISPLAY_NAME_ITEM, loadDeviceKeys } from './deviceKeys.js';
 import { button, clear, el } from './dom.js';
 import { createEditor, type EditorHandle } from './editor.js';
-import { buildTree, notebookNotice, openability, type TreeNode } from './fileTree.js';
+import { buildTree, openability, type TreeNode } from './fileTree.js';
+import { binaryView } from './binaryView.js';
+import { FileActions } from './fileActions.js';
+import { NotebookView } from './notebookView.js';
+import { portsOriginFrom } from './ports/bridgeProtocol.js';
+import { ChangesPanel } from './tools/changesPanel.js';
+import { DebugPanel } from './tools/debugPanel.js';
+import { HistoryPanel } from './tools/historyPanel.js';
+import { LocksPanel } from './tools/locksPanel.js';
+import { PortsPanel } from './tools/portsPanel.js';
+import { RunPanel } from './tools/runPanel.js';
+import { TerminalPanel } from './tools/terminalPanel.js';
+import { TestsPanel } from './tools/testsPanel.js';
+import { fileErrorText } from './tools/toolText.js';
+import type { ToolContext, ToolPanel } from './tools/toolPanel.js';
 import {
   aiBannerText,
   aiErrorText,
@@ -32,7 +47,7 @@ import {
   suggestionsForFile,
   threadsForFile,
 } from './viewModel.js';
-import { WebGuest } from './webGuest.js';
+import { HostRequestError, WebGuest } from './webGuest.js';
 import type { WebInvite } from './webInvite.js';
 
 export const CLIENT_VERSION = 'web-1';
@@ -47,6 +62,21 @@ function styleNonce(): string | null {
 }
 const PRESENCE_DELAY_MS = 60;
 
+function portsOrigin(): string | null {
+  return portsOriginFrom(
+    document.querySelector('meta[name="coedit-ports-origin"]')?.getAttribute('content'),
+  );
+}
+
+interface OpenNotebook {
+  readonly fileId: string;
+  readonly path: string;
+  readonly doc: Y.Doc;
+  readonly view: NotebookView;
+  active: Y.Text | null;
+  activeEditor: EditorHandle | null;
+}
+
 interface OpenFile {
   readonly fileId: string;
   readonly path: string;
@@ -57,6 +87,14 @@ interface OpenFile {
 export class WebApp {
   private guest: WebGuest | null = null;
   private open: OpenFile | null = null;
+  private notebook: OpenNotebook | null = null;
+  private binaryId: string | null = null;
+  private fileActions: FileActions | null = null;
+  private panels: ToolPanel[] = [];
+  private activeTool = 'run';
+  private readonly toolTabs = el('nav', { className: 'tool-tabs' });
+  private readonly toolBody = el('div', { className: 'tool-body' });
+  private readonly tools = el('section', { className: 'tools' }, this.toolTabs, this.toolBody);
   private presenceTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly collapsed = new Set<string>();
   private readonly status = el('span', { className: 'status' });
@@ -224,6 +262,8 @@ export class WebApp {
         guest.leave();
       }),
     );
+    const fileActions = new FileActions(guest);
+    this.fileActions = fileActions;
     const sidebar = el(
       'aside',
       { className: 'sidebar' },
@@ -231,9 +271,18 @@ export class WebApp {
       this.people,
       this.classPanel,
       el('h2', { text: 'Files' }),
+      fileActions.element,
       this.files,
     );
-    const main = el('section', { className: 'main' }, this.fileTitle, this.notice, this.editorHost);
+    const main = el(
+      'section',
+      { className: 'main' },
+      this.fileTitle,
+      this.notice,
+      this.editorHost,
+      this.tools,
+    );
+    this.startTools(guest);
     this.comments.prepend(this.aiPanel, this.suggestionsPanel);
     this.root.replaceChildren(
       el(
@@ -258,6 +307,8 @@ export class WebApp {
     guest.onRoleChanged.on(() => {
       this.renderStatus();
       this.renderFiles();
+      this.renderTools();
+      this.fileActions?.render();
       this.refreshReadOnly();
     });
     guest.comments.onDidChange.on(() => {
@@ -290,7 +341,130 @@ export class WebApp {
     this.renderSuggestions();
     this.renderAi();
     this.renderClassroom();
+    this.renderTools();
     this.showNotice('Choose a file to open it.');
+  }
+
+  private startTools(guest: WebGuest): void {
+    const context: ToolContext = {
+      guest,
+      styleNonce: styleNonce(),
+      portsOrigin: portsOrigin(),
+      openAt: (fileId, line) => {
+        void this.openAt(fileId, line);
+      },
+      nameOf: (userId) =>
+        userId === null
+          ? null
+          : userId === guest.userId
+            ? 'you'
+            : (guest.client.profileOf(userId)?.name ?? null),
+      openFileId: () => this.open?.fileId ?? null,
+      cursorLine: () => {
+        const open = this.open;
+        if (open === null) {
+          return null;
+        }
+        const { state } = open.editor.view;
+        return state.doc.lineAt(state.selection.main.head).number;
+      },
+      selectedLines: () => {
+        const open = this.open;
+        if (open === null || guest.suggesting) {
+          return null;
+        }
+        const { doc, selection } = open.editor.view.state;
+        return {
+          fileId: open.fileId,
+          text: open.live,
+          from: doc.lineAt(selection.main.from).from,
+          to: doc.lineAt(selection.main.to).to,
+        };
+      },
+    };
+    const marks = (): void => {
+      this.renderMarks();
+      this.renderTools();
+    };
+    this.panels = [
+      new RunPanel(context),
+      new TerminalPanel(context),
+      new DebugPanel(context, marks),
+      new TestsPanel(context, marks),
+      new PortsPanel(context),
+      new ChangesPanel(context),
+      new LocksPanel(context),
+      new HistoryPanel(context),
+    ];
+    const refresh = (): void => {
+      this.renderTools();
+    };
+    guest.runner.onChange.on(refresh);
+    guest.terminal.onDidChange.on(refresh);
+    guest.ports.onDidChange.on(refresh);
+    guest.lockService.onDidChange.on(refresh);
+  }
+
+  private renderTools(): void {
+    const active = this.panels.find((panel) => panel.id === this.activeTool) ?? this.panels[0];
+    this.toolTabs.replaceChildren(
+      ...this.panels.map((panel) => {
+        const badge = panel.badge();
+        const tab = button(
+          badge === null ? panel.label : `${panel.label} ${badge}`,
+          () => {
+            this.activeTool = panel.id;
+            this.renderTools();
+          },
+          `tool-tab${panel === active ? ' current' : ''}`,
+        );
+        tab.setAttribute('aria-pressed', String(panel === active));
+        return tab;
+      }),
+    );
+    if (active !== undefined) {
+      active.render();
+      if (this.toolBody.firstElementChild !== active.element) {
+        this.toolBody.replaceChildren(active.element);
+      }
+    }
+  }
+
+  private async openAt(fileId: string, line: number | null): Promise<void> {
+    this.guest?.follow(null);
+    await this.openFile(fileId);
+    if (line !== null && this.open?.fileId === fileId) {
+      this.open.editor.revealLine(line);
+    }
+  }
+
+  private renderMarks(): void {
+    const { guest, open } = this;
+    if (guest === null || open === null) {
+      return;
+    }
+    const failures = (guest.tests.results()?.failures ?? []).filter(
+      (failure) => failure.fileId === open.fileId && failure.line !== null,
+    );
+    open.editor.setLineMarks(
+      'failure',
+      failures.map((failure) => ({
+        line: (failure.line ?? 0) + 1,
+        title: `${failure.name}: ${failure.message.split('\n')[0] ?? ''}`,
+      })),
+    );
+    open.editor.setLineMarks(
+      'breakpoint',
+      guest.debug
+        .breakpoints()
+        .filter((breakpoint) => breakpoint.fileId === open.fileId)
+        .map((breakpoint) => ({ line: breakpoint.line, title: 'Breakpoint' })),
+    );
+    const frame = stoppedFrame(guest.debug.state());
+    open.editor.setLineMarks(
+      'paused',
+      frame?.fileId === open.fileId ? [{ line: frame.line, title: 'Paused here' }] : [],
+    );
   }
 
   private async reopen(): Promise<void> {
@@ -389,6 +563,7 @@ export class WebApp {
         const toggle = button(
           `${open ? '▾' : '▸'} ${node.name}`,
           () => {
+            this.fileActions?.select({ path: node.path, isFolder: true });
             if (open) {
               this.collapsed.add(node.path);
             } else {
@@ -417,9 +592,10 @@ export class WebApp {
         label,
         () => {
           guest?.follow(null);
+          this.fileActions?.select({ path: node.path, isFolder: false });
           void this.openFile(fileId);
         },
-        `tree-file ${kind}${this.open?.fileId === fileId ? ' current' : ''}`,
+        `tree-file file-${kind}${[this.open?.fileId, this.notebook?.fileId, this.binaryId].includes(fileId) ? ' current' : ''}`,
       );
       if (kind === 'protected') {
         item.title = 'Protected files never leave the host.';
@@ -437,6 +613,9 @@ export class WebApp {
     if (this.open?.fileId === fileId) {
       return this.open.live;
     }
+    if (this.notebook?.fileId === fileId) {
+      return null;
+    }
     const entry = guest.files().get(fileId);
     if (entry === undefined) {
       return null;
@@ -447,11 +626,11 @@ export class WebApp {
       return null;
     }
     if (kind === 'binary') {
-      this.showNotice(`${entry.path} is not a text file, so it cannot be opened here.`);
+      await this.openBinary(fileId, entry.path);
       return null;
     }
     if (kind === 'notebook') {
-      this.showNotice(notebookNotice(entry.path));
+      await this.openNotebook(fileId, entry.path);
       return null;
     }
     this.showNotice(`Opening ${entry.path}…`);
@@ -491,13 +670,94 @@ export class WebApp {
     this.renderLocks();
     this.renderComments();
     this.renderSuggestions();
+    this.renderMarks();
     this.sharePresence(false);
     return live;
+  }
+
+  private async openBinary(fileId: string, path: string): Promise<void> {
+    const guest = this.guest;
+    if (guest === null) {
+      return;
+    }
+    this.showNotice(`Opening ${path}…`);
+    let content: Uint8Array;
+    try {
+      content = await guest.readFile(fileId);
+    } catch (error) {
+      this.showNotice(fileErrorText(error instanceof HostRequestError ? error.code : 'failed'));
+      return;
+    }
+    this.closeEditor();
+    this.notice.hidden = true;
+    this.binaryId = fileId;
+    this.editorHost.replaceChildren(binaryView(path, content));
+    this.fileTitle.textContent = `${path} (read-only)`;
+    this.renderFiles();
+    this.sharePresence(false);
+  }
+
+  private async openNotebook(fileId: string, path: string): Promise<void> {
+    const guest = this.guest;
+    if (guest === null) {
+      return;
+    }
+    this.showNotice(`Opening ${path}…`);
+    let doc: Y.Doc;
+    try {
+      doc = await guest.openNotebook(fileId);
+    } catch (error) {
+      this.showNotice(error instanceof Error ? error.message : 'Could not open this notebook.');
+      return;
+    }
+    this.closeEditor();
+    this.notice.hidden = true;
+    clear(this.editorHost);
+    const opened: OpenNotebook = {
+      fileId,
+      path,
+      doc,
+      active: null,
+      activeEditor: null,
+      view: new NotebookView({
+        parent: this.editorHost,
+        doc,
+        styleNonce: styleNonce(),
+        readOnly: !guest.canEdit,
+        canRun: () => guest.hostPresent,
+        run: (cellIds) => guest.runCells(fileId, cellIds),
+        onActivity: (text, update) => {
+          const current = this.notebook;
+          if (current === null) {
+            return;
+          }
+          if (update.focusChanged || update.selectionSet || update.docChanged) {
+            current.active = text;
+            current.activeEditor =
+              current.view.cellTexts().find((entry) => entry.text === text)?.editor ?? null;
+          }
+          this.activity(update);
+        },
+        onError: (message) => {
+          this.status.textContent = message;
+        },
+      }),
+    };
+    this.notebook = opened;
+    this.fileTitle.textContent = guest.canEdit
+      ? `${path} (notebook)`
+      : `${path} (notebook, read-only)`;
+    this.renderFiles();
+    this.renderRemote();
+    this.sharePresence(false);
   }
 
   private closeEditor(): void {
     this.open?.editor.destroy();
     this.open = null;
+    this.notebook?.view.destroy();
+    this.notebook = null;
+    this.binaryId = null;
     this.copyEditor?.destroy();
     this.copyEditor = null;
   }
@@ -621,8 +881,8 @@ export class WebApp {
   }
 
   private refreshOpen(): void {
-    const open = this.open;
-    if (open !== null && this.guest?.files().has(open.fileId) !== true) {
+    const fileId = this.open?.fileId ?? this.notebook?.fileId ?? this.binaryId;
+    if (fileId !== null && this.guest?.files().has(fileId) !== true) {
       this.closeEditor();
       clear(this.editorHost);
       this.fileTitle.textContent = '';
@@ -631,6 +891,9 @@ export class WebApp {
   }
 
   private refreshReadOnly(): void {
+    if (this.notebook !== null && this.guest !== null) {
+      this.notebook.view.setReadOnly(!this.guest.canEdit);
+    }
     const open = this.open;
     const entry = open === null ? undefined : this.guest?.files().get(open.fileId);
     if (open !== null && entry !== undefined && this.guest !== null) {
@@ -639,7 +902,11 @@ export class WebApp {
   }
 
   private renderRemote(): void {
-    const { guest, open } = this;
+    const { guest, open, notebook } = this;
+    if (guest !== null && notebook !== null) {
+      const people = guest.people();
+      notebook.view.setRemote((text) => remoteMarks(people, notebook.fileId, text));
+    }
     if (guest === null || open === null) {
       return;
     }
@@ -688,8 +955,27 @@ export class WebApp {
     }
     this.presenceTimer = setTimeout(() => {
       this.presenceTimer = null;
-      const { guest, open } = this;
+      const { guest, open, notebook } = this;
       if (guest === null || guest.isEnded) {
+        return;
+      }
+      if (notebook !== null) {
+        const text = notebook.active;
+        const editor = notebook.activeEditor;
+        if (text === null || editor === null) {
+          guest.presence.update({ fileId: notebook.fileId, selections: [], visible: null });
+          return;
+        }
+        const at = (offset: number) => toRelativePosition(text, offset);
+        guest.presence.update({
+          fileId: notebook.fileId,
+          selections: editor.view.state.selection.ranges.slice(0, 64).map((range) => ({
+            anchor: at(range.anchor),
+            head: at(range.head),
+          })),
+          visible: null,
+          ...(typed ? { typingAt: Date.now() } : {}),
+        });
         return;
       }
       if (open === null) {
@@ -719,6 +1005,20 @@ export class WebApp {
       return;
     }
     const text = await this.openFile(state.fileId);
+    const notebook = this.notebook;
+    if (notebook?.fileId === state.fileId) {
+      const position = state.selections[0]?.head ?? state.visible?.start;
+      if (position !== undefined) {
+        for (const entry of notebook.view.cellTexts()) {
+          const index = toAbsoluteIndex(entry.text, position);
+          if (index !== null) {
+            notebook.view.revealText(entry.text, index);
+            break;
+          }
+        }
+      }
+      return;
+    }
     const open = this.open;
     if (text === null || open?.fileId !== state.fileId) {
       return;
@@ -1074,6 +1374,9 @@ export class WebApp {
 
   private end(message: string): void {
     this.closeEditor();
+    for (const panel of this.panels.splice(0)) {
+      panel.dispose();
+    }
     if (this.timerTick !== null) {
       clearInterval(this.timerTick);
       this.timerTick = null;

@@ -1,13 +1,13 @@
 import { spawn as spawnChild, type ChildProcess, type SpawnOptions } from 'node:child_process';
 import { StringDecoder } from 'node:string_decoder';
-import { MAX_RUN_CHUNK_LENGTH, StreamRedactor, type SecretMasker } from '@coedit/core';
+import { splitText, StreamRedactor, type RunStream, type SecretMasker } from '@coedit/core';
 
 export const OUTPUT_BATCH_MS = 50;
 export const OUTPUT_LIMIT_PER_SECOND = 512 * 1024;
 export const KILL_GRACE_MS = 2_000;
 export const OUTPUT_SKIPPED_NOTICE = '\n[CoEdit: output is too fast to share, some was skipped]\n';
 
-export type RunStream = 'stdout' | 'stderr';
+export type { RunStream };
 
 export interface RunExit {
   readonly code: number | null;
@@ -28,20 +28,7 @@ export interface RunProcessOptions {
   readonly now?: () => number;
 }
 
-export function splitChunk(text: string, limit = MAX_RUN_CHUNK_LENGTH): string[] {
-  const chunks: string[] = [];
-  let start = 0;
-  while (start < text.length) {
-    let end = Math.min(start + limit, text.length);
-    const last = text.charCodeAt(end - 1);
-    if (end < text.length && last >= 0xd800 && last <= 0xdbff) {
-      end -= 1;
-    }
-    chunks.push(text.slice(start, end));
-    start = end;
-  }
-  return chunks;
-}
+export const splitChunk = splitText;
 
 class OutputStream {
   private readonly decoder = new StringDecoder('utf8');

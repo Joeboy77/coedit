@@ -23,7 +23,7 @@ import { GuestFiles } from '../guest/guestFiles.js';
 import { GuestNotebooks } from '../notebooks/guestNotebooks.js';
 import { OfflineEdits } from '../guest/offlineEdits.js';
 import { roomKeySecret } from '../identity/deviceKeys.js';
-import { GuestRunner } from '../run/guestRunner.js';
+import { GuestRunner } from '@coedit/core';
 import { SessionPresence } from '../presence/sessionPresence.js';
 import {
   joinFailureMessage,
@@ -36,8 +36,8 @@ import { GuestComments } from '../comments/commentService.js';
 import { GuestLocks } from '../locks/lockService.js';
 import { GuestSuggestions } from '../suggestions/suggestionService.js';
 import { suggestionErrorText } from '../suggestions/suggestionText.js';
-import { GuestTerminal } from '../terminal/terminalService.js';
-import { requestChanges } from '../review/changesShare.js';
+import { GuestTerminal } from '@coedit/core';
+import { requestChanges } from '@coedit/core';
 import { requestHistory } from '../history/historyShare.js';
 import { PortGuest } from '../ports/portGuest.js';
 import { lowDataMode } from './networkMode.js';

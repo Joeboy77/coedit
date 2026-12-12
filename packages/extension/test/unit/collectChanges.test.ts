@@ -1,7 +1,6 @@
-import { MAX_CHANGED_FILES } from '@coedit/core';
+import { MAX_CHANGED_FILES, reviewPairs, reviewTitle, skippedSummary } from '@coedit/core';
 import { describe, expect, it } from 'vitest';
 import { collectChanges, type CollectInput } from '../../src/review/collectChanges.js';
-import { reviewPairs, reviewTitle, skippedSummary } from '../../src/review/reviewText.js';
 
 const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
 

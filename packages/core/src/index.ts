@@ -88,6 +88,8 @@ export {
   type RunCommand,
   type RunSource,
 } from './run/runRoom.js';
+export { GuestRunner, type GuestRunClient, type GuestRunnerOptions } from './run/guestRunner.js';
+export type { RunOutputEvent, RunService, RunStateEvent, RunStream } from './run/runService.js';
 export {
   MASK,
   maskFor,
@@ -143,6 +145,14 @@ export {
   type HistoryStep,
 } from './history/historyReplay.js';
 export {
+  HISTORY_REQUEST_TIMEOUT_MS,
+  HistoryRequestError,
+  HistorySharer,
+  requestHistory,
+  type HistoryClient,
+  type HistorySource,
+} from './history/historyShare.js';
+export {
   CHANGE_STATUSES,
   CHANGES_CHUNK_BYTES,
   CHANGES_ERRORS,
@@ -166,6 +176,30 @@ export {
   writeSharedPorts,
   type SharedPort,
 } from './ports/portRoom.js';
+export {
+  PortStreams,
+  splitBytes,
+  type PortStream,
+  type PortStreamClient,
+  type PortStreamsOptions,
+  type StreamEnd,
+} from './ports/portStreams.js';
+export {
+  encodeHttpRequest,
+  exchangeHttp,
+  MAX_TUNNEL_HEADER_BYTES,
+  MAX_TUNNEL_HEADERS,
+  MAX_TUNNEL_REQUEST_BYTES,
+  MAX_TUNNEL_RESPONSE_BYTES,
+  parseHttpResponse,
+  TUNNEL_METHODS,
+  TUNNEL_TIMEOUT_MS,
+  TunnelError,
+  tunnelFailureText,
+  tunnelRequestSchema,
+  type TunnelRequest,
+  type TunnelResponse,
+} from './ports/httpTunnel.js';
 export { assignColors, PARTICIPANT_COLORS, preferredColorIndex } from './presence/colors.js';
 export {
   Presence,
@@ -268,6 +302,19 @@ export {
   type OffsetRange,
 } from './locks/lockRoom.js';
 export {
+  GuestLocks,
+  HostLocks,
+  LOCK_END_ASSOC,
+  LOCK_TIMEOUT_MS,
+  lockPositions,
+  lockRange,
+  type HostLockOptions,
+  type LockClient,
+  type LockOptions,
+  type LockService,
+} from './locks/lockService.js';
+export { durationLabel, lineSpan, lockErrorText, lockLabel } from './locks/lockText.js';
+export {
   MAX_TERMINAL_LINE,
   MAX_TERMINAL_WRITERS,
   mayType,
@@ -278,6 +325,18 @@ export {
   writeTerminal,
   type TerminalState,
 } from './terminal/terminalRoom.js';
+export {
+  echoLine,
+  exitNotice,
+  GuestTerminal,
+  HostTerminal,
+  type HostTerminalOptions,
+  type ShellHandlers,
+  type ShellProcess,
+  type TerminalClient,
+  type TerminalOptions,
+  type TerminalService,
+} from './terminal/terminalService.js';
 export {
   applyDraftEdits,
   applyHunks,
@@ -525,6 +584,7 @@ export {
   MAX_REPORT_BYTES,
   parseJunit,
   readTestResults,
+  failureTitle,
   resultsText,
   RoomTestResults,
   summarise,
@@ -537,3 +597,15 @@ export {
   type TestResults,
   type TestStatus,
 } from './tests/testResults.js';
+export {
+  CHANGES_REQUEST_TIMEOUT_MS,
+  ChangesRequestError,
+  ChangesSharer,
+  requestChanges,
+  type ChangesClient,
+  type ChangesSource,
+} from './review/changesShare.js';
+export { joinChunks, splitChunks } from './review/chunks.js';
+export { commandDetail, stateLine } from './run/runText.js';
+export { reviewPairs, reviewTitle, skippedSummary, type ReviewPair } from './review/reviewText.js';
+export { debugErrorText, debugStatusText, HIDDEN_VARIABLES } from './debug/debugText.js';

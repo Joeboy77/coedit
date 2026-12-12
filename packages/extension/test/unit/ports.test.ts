@@ -1,11 +1,18 @@
 import { createServer as createHttpServer, type Server } from 'node:http';
 import { createServer as createTcpServer, connect } from 'node:net';
-import { Emitter, ROOM_MAPS, type ReceivedMessage } from '@coedit/core';
+import {
+  Emitter,
+  exchangeHttp,
+  PortStreams,
+  ROOM_MAPS,
+  splitBytes,
+  type ReceivedMessage,
+} from '@coedit/core';
 import { initCrypto, type Role } from '@coedit/protocol';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { PortGuest } from '../../src/ports/portGuest.js';
-import { PortHost, splitBytes, type PortClient } from '../../src/ports/portHost.js';
+import { PortHost, type PortClient } from '../../src/ports/portHost.js';
 import { localAddress, parsePort, portLabel } from '../../src/ports/portText.js';
 
 beforeAll(async () => {
@@ -64,7 +71,16 @@ function room(roles: Record<string, Role>) {
     guest.dispose();
     host.dispose();
   });
-  return { host, guest, hostDoc, guestDoc, left, toHost };
+  const streams = new PortStreams({
+    roomId: 'room',
+    roomDoc: guestDoc,
+    hostUserId: 'host',
+    client: guestClient,
+  });
+  cleanups.push(() => {
+    streams.dispose();
+  });
+  return { host, guest, hostDoc, guestDoc, left, toHost, streams };
 }
 
 async function httpServer(body: string): Promise<{ server: Server; port: number }> {
@@ -101,6 +117,23 @@ function closedWithin(localPort: number): Promise<string> {
 }
 
 describe('port sharing', () => {
+  it('answers a browser guest’s HTTP request through the tunnel', async () => {
+    const big = 'y'.repeat(200_000);
+    const { port } = await httpServer(big);
+    const { host, streams } = room({ host: 'host', ama: 'viewer' });
+    host.share(port, 'web');
+    const response = await exchangeHttp(streams.open(port), {
+      method: 'GET',
+      path: '/',
+      headers: [['Accept', '*/*']],
+      body: null,
+    });
+    expect(response.status).toBe(200);
+    expect(new TextDecoder().decode(response.body)).toBe(big);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(host.openStreams).toBe(0);
+  });
+
   it('serves a host web server to the guest, including large responses', async () => {
     const big = 'x'.repeat(300_000);
     const { port } = await httpServer(big);

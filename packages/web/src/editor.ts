@@ -64,8 +64,18 @@ export interface EditorHandle {
   setReadOnly(readOnly: boolean): void;
   setCommentLines(lines: readonly number[]): void;
   setSuggestions(marks: readonly SuggestionMark[]): void;
+  setLineMarks(kind: LineMarkKind, marks: readonly LineMark[]): void;
   reveal(index: number): void;
+  revealLine(line: number): void;
   destroy(): void;
+}
+
+export const LINE_MARK_KINDS = ['failure', 'breakpoint', 'paused'] as const;
+export type LineMarkKind = (typeof LINE_MARK_KINDS)[number];
+
+export interface LineMark {
+  readonly line: number;
+  readonly title: string;
 }
 
 export interface EditorOptions {
@@ -82,6 +92,10 @@ const setRemoteEffect = StateEffect.define<readonly RemoteMark[]>();
 const setLocksEffect = StateEffect.define<readonly LockBand[]>();
 const setCommentsEffect = StateEffect.define<readonly number[]>();
 const setSuggestionsEffect = StateEffect.define<readonly SuggestionMark[]>();
+const setLineMarksEffect = StateEffect.define<{
+  readonly kind: LineMarkKind;
+  readonly marks: readonly LineMark[];
+}>();
 
 class InsertWidget extends WidgetType {
   constructor(
@@ -302,6 +316,38 @@ const commentLinesField = StateField.define<DecorationSet>({
   provide: (field) => EditorView.decorations.from(field),
 });
 
+type LineMarks = Readonly<Record<LineMarkKind, readonly LineMark[]>>;
+
+const noLineMarks: LineMarks = { failure: [], breakpoint: [], paused: [] };
+
+const lineMarksField = StateField.define<LineMarks>({
+  create: () => noLineMarks,
+  update: (value, transaction) => {
+    let next = value;
+    for (const effect of transaction.effects) {
+      if (effect.is(setLineMarksEffect)) {
+        next = { ...next, [effect.value.kind]: effect.value.marks };
+      }
+    }
+    return next;
+  },
+  provide: (field) =>
+    EditorView.decorations.from(field, (marks) => (view: EditorView) => {
+      const { doc } = view.state;
+      const ranges = LINE_MARK_KINDS.flatMap((kind) =>
+        marks[kind]
+          .filter((mark) => mark.line >= 1 && mark.line <= doc.lines)
+          .map((mark) =>
+            Decoration.line({
+              class: `cm-line-${kind}`,
+              attributes: { title: mark.title },
+            }).range(doc.line(mark.line).from),
+          ),
+      );
+      return Decoration.set(ranges, true);
+    }),
+});
+
 function touchesLock(transaction: Transaction, locks: readonly LockBand[]): boolean {
   let touched = false;
   transaction.changes.iterChanges((fromA, toA) => {
@@ -342,6 +388,7 @@ export function createEditor(options: EditorOptions): EditorHandle {
     remoteField,
     lockRangesField,
     commentLinesField,
+    lineMarksField,
     suggestionsField,
     lockGuard,
     EditorView.updateListener.of(options.onActivity),
@@ -368,6 +415,17 @@ export function createEditor(options: EditorOptions): EditorHandle {
     },
     setSuggestions: (marks) => {
       view.dispatch({ effects: setSuggestionsEffect.of(marks) });
+    },
+    setLineMarks: (kind, marks) => {
+      view.dispatch({ effects: setLineMarksEffect.of({ kind, marks }) });
+    },
+    revealLine: (line) => {
+      const { doc } = view.state;
+      const target = doc.line(Math.max(1, Math.min(line, doc.lines)));
+      view.dispatch({
+        selection: { anchor: target.from },
+        effects: EditorView.scrollIntoView(target.from, { y: 'center' }),
+      });
     },
     reveal: (index) => {
       view.dispatch({

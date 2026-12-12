@@ -1,7 +1,7 @@
 import type { Unsubscribe } from '@coedit/core';
 import * as vscode from 'vscode';
 import type { Session } from '../session/session.js';
-import type { RunService, RunStateEvent } from './runService.js';
+import type { RunService, RunStateEvent } from '@coedit/core';
 import { stateLine, toTerminal } from './runText.js';
 
 interface SharedTerminal {

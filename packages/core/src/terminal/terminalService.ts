@@ -1,23 +1,20 @@
+import { randomId } from '@coedit/protocol';
+import type * as Y from 'yjs';
+import { splitText } from '../debug/debugService.js';
+import { Emitter, type Unsubscribe } from '../emitter.js';
+import { decodeFilePayload, encodeFilePayload } from '../files/fileMessages.js';
+import type { ReceivedMessage, RoomClient } from '../roomClient.js';
+import { ROOM_MAPS } from '../roomDocument.js';
+import type { SecretMasker } from '../run/secretMasker.js';
 import {
-  decodeFilePayload,
-  Emitter,
-  encodeFilePayload,
   mayType,
   MAX_TERMINAL_WRITERS,
   readTerminal,
-  ROOM_MAPS,
   TERMINAL_BACKLOG_CHARS,
   terminalLineSchema,
   writeTerminal,
-  type ReceivedMessage,
-  type RoomClient,
-  type SecretMasker,
   type TerminalState,
-  type Unsubscribe,
-} from '@coedit/core';
-import { randomId } from '@coedit/protocol';
-import type * as Y from 'yjs';
-import { splitChunk } from '../run/runProcess.js';
+} from './terminalRoom.js';
 
 export type TerminalClient = Pick<
   RoomClient,
@@ -303,7 +300,7 @@ export class HostTerminal extends RoomTerminal {
     if (state === null || text.length === 0) {
       return;
     }
-    for (const piece of splitChunk(text)) {
+    for (const piece of splitText(text)) {
       this.seq += 1;
       const chunk = { seq: this.seq, text: piece };
       this.keep(chunk);
