@@ -68,6 +68,23 @@ describe('ai prompt', () => {
     expect(prompt).toContain('Request from Ama');
   });
 
+  it('masks a secret that the conversation limit would cut in half', () => {
+    const prompt = buildPrompt(
+      {
+        asker: 'Ama',
+        request: 'go on',
+        paths: [],
+        files: [],
+        focus: null,
+        thread: [],
+        history: [{ name: 'Kofi', text: `${'x'.repeat(MAX_HISTORY_ENTRY - 12)}${SECRET} more` }],
+        direct: false,
+      },
+      (text) => masker.mask(text),
+    );
+    expect(prompt).not.toContain(SECRET.slice(0, 8));
+  });
+
   it('keeps the context within budget and handles focus without lines', () => {
     const big = 'x'.repeat(MAX_CONTEXT_CHARS + 100);
     const prompt = buildPrompt(
@@ -204,6 +221,9 @@ describe('ai prompt', () => {
       'Done.\n\nI could not apply 2 changes (a.ts): the code to replace was not found exactly once, or the file is not shared.',
     );
     expect(replyWithNotes('', ['b.ts'], 0)).toContain('1 change (b.ts)');
+    expect(replyWithNotes('Done.', [], 0, [], ['a.ts'])).toBe(
+      'Done.\n\nI left out 1 change (a.ts): someone locked those lines.',
+    );
   });
 });
 

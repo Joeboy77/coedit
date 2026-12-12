@@ -1,6 +1,7 @@
 import {
   decodeFilePayload,
   encodeFilePayload,
+  HIDE_ALL,
   LOCAL_ORIGIN,
   NO_OUTPUTS,
   writeNotebook,
@@ -171,7 +172,7 @@ export class HostNotebooks implements vscode.Disposable {
   private async currentMask(): Promise<Mask> {
     const now = Date.now();
     if (this.mask === null || now - this.mask.at > MASKER_TTL_MS) {
-      const value = this.options.readMask().catch((): Mask => (text) => text);
+      const value = this.options.readMask().catch((): Mask => HIDE_ALL);
       this.mask = { value, at: now };
     }
     return this.mask.value;

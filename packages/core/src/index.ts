@@ -100,6 +100,7 @@ export {
   readSecrets,
   SecretMasker,
   StreamRedactor,
+  HIDE_ALL,
   type Secret,
 } from './run/secretMasker.js';
 export {

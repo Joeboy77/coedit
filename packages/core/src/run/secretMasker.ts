@@ -18,6 +18,7 @@ const TOKEN = /[A-Za-z0-9+/_\-.~]{16,}={0,2}/g;
 const LETTER = /[A-Za-z]/;
 const DIGIT = /[0-9]/;
 const PEM_MARKER = /^-----(BEGIN|END) [A-Z0-9 ]+-----$/;
+export const HIDE_ALL = (): string => MASK;
 const NAME_CHARACTERS = /[^A-Za-z0-9_.-]/g;
 
 function isSecretLike(value: string): boolean {
@@ -120,8 +121,15 @@ interface Match {
 }
 
 function variants(secret: Secret): Secret[] {
-  const encoded = encodeURIComponent(secret.value);
-  return encoded === secret.value ? [secret] : [secret, { name: secret.name, value: encoded }];
+  const { name, value } = secret;
+  const lines = /[\r\n]/.test(value)
+    ? value
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => isSecretLike(line) && !PEM_MARKER.test(line))
+    : [];
+  const forms = [value, encodeURIComponent(value), JSON.stringify(value).slice(1, -1), ...lines];
+  return [...new Set(forms)].map((form) => ({ name, value: form }));
 }
 
 function globalPattern(pattern: RegExp): RegExp {

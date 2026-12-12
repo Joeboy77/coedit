@@ -43,6 +43,8 @@ const APP = [
   `const token = '${SECRET}';`,
   'const result = add(40, 2);',
   "console.log('result', result, token);",
+  'process.stdout.write(token.slice(0, 12));',
+  'process.stdout.write(token.slice(12));',
   '',
 ].join('\n');
 
@@ -185,6 +187,7 @@ describe('debugging together', () => {
     await waitFor(() => ama.debug.backlog().includes('result 42'), 'the program output', 30_000);
     await waitFor(() => ama.debug.state() === null, 'the debug session to end', 30_000);
     assert.equal(ama.debug.backlog().includes(SECRET), false);
+    assert.equal(ama.debug.backlog().includes(SECRET.slice(0, 12)), false);
     assert.equal(kofi.debug.backlog().includes('result 42'), true);
 
     ama.debug.dispose();

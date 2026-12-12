@@ -112,8 +112,12 @@ abstract class RoomLocks implements LockService {
   }
 
   lockAt(fileId: string, edit: EditSpan): Lock | null {
+    return this.lockAgainst(this.options.userId, fileId, edit);
+  }
+
+  lockAgainst(userId: string, fileId: string, edit: EditSpan): Lock | null {
     for (const lock of this.locks().values()) {
-      if (lock.fileId !== fileId || lock.userId === this.options.userId) {
+      if (lock.fileId !== fileId || lock.userId === userId) {
         continue;
       }
       const range = this.rangeOf(lock);

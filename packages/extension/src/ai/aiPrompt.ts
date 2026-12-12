@@ -112,10 +112,12 @@ export function buildPrompt(input: PromptInput, mask: (text: string) => string):
       parts.push(`${input.asker} is looking at ${input.focus.path}.`);
     }
   }
-  const history = recentHistory(input.history);
+  const history = recentHistory(
+    input.history.map((entry) => ({ name: entry.name, text: mask(entry.text) })),
+  );
   if (history.length > 0) {
     parts.push(
-      `Conversation so far, oldest first:\n${history.map((entry) => `${entry.name}: ${mask(entry.text)}`).join('\n')}`,
+      `Conversation so far, oldest first:\n${history.map((entry) => `${entry.name}: ${entry.text}`).join('\n')}`,
     );
   }
   if (input.thread.length > 0) {
@@ -237,11 +239,17 @@ export function replyWithNotes(
   failed: readonly string[],
   count: number,
   refused: readonly string[] = [],
+  locked: readonly string[] = [],
 ): string {
   const notes: string[] = [];
   if (refused.length > 0) {
     notes.push(
       `I could not propose ${String(refused.length)} file change${refused.length === 1 ? '' : 's'} (${refused.join(', ')}): the path is not shared, is protected, or already exists.`,
+    );
+  }
+  if (locked.length > 0) {
+    notes.push(
+      `I left out ${String(locked.length)} change${locked.length === 1 ? '' : 's'} (${[...new Set(locked)].join(', ')}): someone locked those lines.`,
     );
   }
   if (failed.length > 0) {

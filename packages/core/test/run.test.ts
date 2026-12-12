@@ -17,6 +17,7 @@ import {
   MAX_PATTERNS,
   MAX_SECRETS,
   readSecrets,
+  HIDE_ALL,
   SecretMasker,
   StreamRedactor,
   type Secret,
@@ -209,6 +210,18 @@ describe('SecretMasker', () => {
     expect(new SecretMasker([]).mask('plain')).toBe('plain');
     expect(maskFor(null)).toBe(MASK);
     expect(maskFor('')).toBe(MASK);
+  });
+
+  it('masks each line of a multi-line secret and its JSON-escaped form', () => {
+    const pem = '-----BEGIN KEY-----\nabcDEF123456\nghiJKL789012\n-----END KEY-----';
+    const masker = new SecretMasker([{ name: 'PEM', value: pem }]);
+    const shown = masker.mask(
+      `1: abcDEF123456\n2: ghiJKL789012\n${JSON.stringify({ key: pem })}\n${pem}`,
+    );
+    expect(shown).not.toContain('abcDEF123456');
+    expect(shown).not.toContain('ghiJKL789012');
+    expect(shown).toContain(`1: ${maskFor('PEM')}\n2: ${maskFor('PEM')}`);
+    expect(HIDE_ALL()).toBe(MASK);
   });
 
   it('masks pattern matches without a name and ignores empty matches', () => {

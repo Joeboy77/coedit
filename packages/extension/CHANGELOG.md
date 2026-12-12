@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.0.0
 
 - **Browser guests catch up.** With the same permissions as in VS Code, people who join from a browser can now create, rename and delete files, run the host's commands, type in the shared terminal, follow and control debugging, see test results, review the host's changes, edit and run notebooks, open images, lock lines and see the session history. They can open shared ports too, on relays that set up a separate address for them.
 - **Session summaries.** When a session ends, choose **Create Summary**, or run **CoEdit: Create Session Summary** while hosting, for a Markdown document of the files changed, who changed what, open comments, accepted suggestions and AI requests. Use it as a pull request description. Secret values are masked.
@@ -12,6 +12,7 @@
 - **AI policy for team relays.** A relay's policy file can forbid AI in every room, or allow only certain providers. The relay then drops AI requests between participants, and CoEdit will not invite a forbidden AI.
 - **Debugging together.** When the host starts debugging, with any debugger VS Code supports, everyone sees in the new **Debugging** view that a session is running, where it stopped, the call stack, the variables where it stopped and the debug console. Guests see the stopped line highlighted, and following someone jumps to it. Breakpoints in shared files are shared. Right-click a participant and choose **Allow Debugging** to let them set and remove breakpoints, step, pause and continue; everyone else watches. Values that match your secrets are masked, and variables are not sent when execution stops outside the shared files.
 - **Suggestion mode.** Let people propose changes instead of editing your files directly, like suggesting in a shared document. Choose **Allow Suggesting** when someone asks to join, right-click a participant and choose **Switch to Suggesting**, or turn it on for every guest with **CoEdit: Suggestion Mode for Everyone (On/Off)**. Suggestions show as struck-through text and new text in the author's colour. Accept or reject them from the hover or with **CoEdit: Review Suggestions…**, **Accept All Suggestions…** and **Reject All Suggestions…**. Accepted suggestions land exactly as suggested and credit their author. The relay treats suggesting guests as viewers, so a modified client cannot change your files. Browser guests can suggest too, and browser editors can review suggestions.
+- **Better secret masking.** Multi-line secrets, such as private keys, and secrets printed inside JSON text are now masked in shared command output, the shared terminal and review diffs.
 
 ## 2.0.0
 

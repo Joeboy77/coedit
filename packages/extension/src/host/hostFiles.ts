@@ -395,7 +395,10 @@ export class HostFiles implements vscode.Disposable {
 
   canCreate(path: string): boolean {
     return (
-      !this.isFileScope && this.reviewable(path, false) === 'text' && this.fileIdOf(path) === null
+      !this.isFileScope &&
+      normaliseSharedPath(path) === path &&
+      this.reviewable(path, false) === 'text' &&
+      this.fileIdOf(path) === null
     );
   }
 

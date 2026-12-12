@@ -1,10 +1,10 @@
 import {
   clip,
+  HIDE_ALL,
   maskDebugState,
   MAX_DEBUG_FRAMES,
   MAX_DEBUG_NAME,
   MAX_DEBUG_SCOPES,
-  MAX_DEBUG_VALUE,
   MAX_DEBUG_VARIABLES,
   type DebugAction,
   type DebugError,
@@ -14,7 +14,9 @@ import {
   type DebugScope,
   type DebugState,
   type HostDebugRoom,
+  type SecretMasker,
   type SharedBreakpoint,
+  StreamRedactor,
 } from '@coedit/core';
 import { randomId } from '@coedit/protocol';
 import * as vscode from 'vscode';
@@ -22,19 +24,16 @@ import { z } from 'zod';
 
 export type DebugPlace = { readonly fileId: string } | 'hidden' | 'outside';
 
-export interface Masking {
-  mask(text: string): string;
-}
-
 export interface HostDebuggerOptions {
   readonly room: HostDebugRoom;
   readonly placeOf: (uri: vscode.Uri) => DebugPlace;
   readonly uriOfFile: (fileId: string) => vscode.Uri | null;
-  readonly readMasker: () => Promise<Masking>;
+  readonly readMasker: () => Promise<SecretMasker>;
   readonly newId?: () => string;
   readonly now?: () => number;
 }
 
+export const OUTPUT_IDLE_MS = 50;
 export const HIDDEN_FRAME = '(not shared)';
 
 const RESUMING = new Set([
@@ -142,8 +141,10 @@ export class HostDebugger implements DebugHandler, vscode.Disposable {
   private readonly disposables: vscode.Disposable[] = [];
   private readonly live = new Set<vscode.DebugSession>();
   private shared: Shared | null = null;
-  private masker: Promise<Masking> | null = null;
+  private masker: Promise<SecretMasker> | null = null;
   private outputs: Promise<void> = Promise.resolve();
+  private readonly redactors = new Map<string, StreamRedactor>();
+  private outputTimer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
 
   constructor(private readonly options: HostDebuggerOptions) {
@@ -224,6 +225,7 @@ export class HostDebugger implements DebugHandler, vscode.Disposable {
       return;
     }
     this.disposed = true;
+    this.releaseOutput(true);
     this.options.room.setHandler(null);
     this.options.room.publish(null);
     this.options.room.setBreakpoints([]);
@@ -243,6 +245,7 @@ export class HostDebugger implements DebugHandler, vscode.Disposable {
 
   private share(root: vscode.DebugSession): void {
     this.masker = this.options.readMasker();
+    this.masker.catch(() => undefined);
     this.shared = {
       root,
       id: (this.options.newId ?? (() => randomId()))(),
@@ -265,6 +268,7 @@ export class HostDebugger implements DebugHandler, vscode.Disposable {
     if (session !== shared.root) {
       return;
     }
+    this.releaseOutput(true);
     this.shared = null;
     this.options.room.publish(null);
     const next = [...this.live].find((candidate) => candidate.parentSession === undefined);
@@ -294,7 +298,7 @@ export class HostDebugger implements DebugHandler, vscode.Disposable {
     } else if (event === 'output') {
       const output = outputBodySchema.safeParse(body);
       if (output.success && output.data.category !== 'telemetry') {
-        this.output(session, output.data.output);
+        this.output(session, output.data.category ?? 'console', output.data.output);
       }
     }
   }
@@ -308,7 +312,7 @@ export class HostDebugger implements DebugHandler, vscode.Disposable {
     this.publishRunning();
   }
 
-  private output(session: vscode.DebugSession, text: string): void {
+  private output(session: vscode.DebugSession, category: string, text: string): void {
     const shared = this.sharing(session);
     const masker = this.masker;
     if (shared === null || masker === null) {
@@ -318,10 +322,28 @@ export class HostDebugger implements DebugHandler, vscode.Disposable {
       .then(async () => {
         const masking = await masker;
         if (this.shared === shared) {
-          this.options.room.output(masking.mask(text));
+          const redactor = this.redactors.get(category) ?? new StreamRedactor(masking);
+          this.redactors.set(category, redactor);
+          this.options.room.output(redactor.push(text));
+          this.outputTimer ??= setTimeout(() => {
+            this.releaseOutput(false);
+          }, OUTPUT_IDLE_MS);
         }
       })
       .catch(() => undefined);
+  }
+
+  private releaseOutput(ending: boolean): void {
+    if (this.outputTimer !== null) {
+      clearTimeout(this.outputTimer);
+      this.outputTimer = null;
+    }
+    for (const redactor of this.redactors.values()) {
+      this.options.room.output(ending ? redactor.flush() : redactor.idle());
+    }
+    if (ending) {
+      this.redactors.clear();
+    }
   }
 
   private async stopped(
@@ -343,9 +365,11 @@ export class HostDebugger implements DebugHandler, vscode.Disposable {
     } catch {
       state = this.base(shared, 'stopped', reason);
     }
-    const masking = await (this.masker ?? this.options.readMasker());
+    const masking = await (this.masker ?? this.options.readMasker()).catch(() => null);
     if (this.shared === shared && shared.generation === generation) {
-      this.options.room.publish(maskDebugState(state, (text) => masking.mask(text)));
+      this.options.room.publish(
+        maskDebugState(state, masking === null ? HIDE_ALL : (text) => masking.mask(text)),
+      );
     }
   }
 
@@ -398,7 +422,7 @@ export class HostDebugger implements DebugHandler, vscode.Disposable {
         name: clip(scope.name, MAX_DEBUG_NAME),
         variables: variables.slice(0, MAX_DEBUG_VARIABLES).map((variable) => ({
           name: clip(variable.name, MAX_DEBUG_NAME),
-          value: clip(variable.value, MAX_DEBUG_VALUE),
+          value: variable.value,
           type: variable.type === undefined ? null : clip(variable.type, MAX_DEBUG_NAME),
         })),
         more: variables.length > MAX_DEBUG_VARIABLES,

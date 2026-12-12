@@ -9,6 +9,7 @@ import {
   type AiState,
   type CommentThread,
   type DraftSuggestion,
+  type EditSpan,
   type HostAiRoom,
   type HostComments,
   type HostSuggestions,
@@ -62,6 +63,7 @@ export interface HostAiOptions {
   readonly readMasker: () => Promise<Masking>;
   readonly credit: (fileId: string, authorId: string) => void;
   readonly flush: () => void;
+  readonly locked: (aiId: string, fileId: string, edit: EditSpan) => boolean;
   readonly newToken: () => { token: vscode.CancellationToken; cancel(): void; dispose(): void };
   readonly now?: () => number;
 }
@@ -168,12 +170,24 @@ export class HostAi implements AiHandler {
     const current = this.options.room.state();
     const direct = current?.direct ?? state.direct;
     const suggestionIds: string[] = [];
+    const locked: string[] = [];
     let applied = 0;
     let firstFile: string | null = null;
     for (const [fileId, located] of byFile) {
       firstFile ??= fileId;
       if (direct) {
-        applied += this.applyDirect(state.aiId, fileId, located);
+        const free = located.filter(
+          ({ from, to }) =>
+            !this.options.locked(state.aiId, fileId, {
+              offset: from,
+              deleteLength: to - from,
+            }),
+        );
+        if (free.length < located.length) {
+          const path = files.find((file) => file.fileId === fileId)?.path ?? 'a file';
+          locked.push(...Array.from({ length: located.length - free.length }, () => path));
+        }
+        applied += this.applyDirect(state.aiId, fileId, free);
         continue;
       }
       const drafts: DraftSuggestion[] = located.map((item) => ({
@@ -231,6 +245,7 @@ export class HostAi implements AiHandler {
       failed,
       applied,
       refused,
+      locked,
     );
     if (ask.threadId !== null) {
       this.options.comments.replyAs(

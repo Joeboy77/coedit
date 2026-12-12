@@ -6,8 +6,8 @@ CoEdit is built so that people can share code without trusting the server in bet
 
 | Version         | Security fixes                          |
 | --------------- | --------------------------------------- |
-| 2.x             | Yes                                     |
-| 1.x and earlier | No. Please update to the latest version |
+| 3.x             | Yes                                     |
+| 2.x and earlier | No. Please update to the latest version |
 
 The hosted relay always runs the latest code.
 
@@ -38,8 +38,10 @@ These are the guarantees we treat as security bugs if broken:
 - **The relay cannot read your code.** Everything in a session is end-to-end encrypted. The key travels only in the part of the invite link after `#`, which browsers and VS Code never send to servers.
 - **Protected files never leave the host's computer.** Files like `.env`, private keys, credentials, and anything in `.coeditignore` or the `coedit.protectedPatterns` setting are never sent to guests, to the relay or to anyone else.
 - **Nobody joins without the host's approval.** An invite link alone is not enough.
-- **Only the host runs things.** Commands, the shared terminal and Git run only on the host's computer, and only for guests the host allows.
-- **Secret values are masked** in shared command output, the shared terminal, review diffs and problem reports.
+- **Only the host runs things.** Commands, the shared terminal, debugging, notebook cells and Git run only on the host's computer, and only for guests the host allows.
+- **Secret values are masked** in shared command output, the shared terminal, debugging values and output, notebook outputs, test results, review diffs, session summaries and problem reports, and in everything sent to an AI.
+- **An AI sees only what it is asked about.** It is never sent protected or ignored files, its file changes always wait for a person, and your provider key stays in VS Code's secret storage and goes only to that provider.
+- **A shared web app cannot reach your session.** In the browser it runs on a separate address from the CoEdit page.
 - **Every network message is validated** before it is used.
 
 ## In scope
@@ -47,7 +49,9 @@ These are the guarantees we treat as security bugs if broken:
 - Reading session content without the room key, or getting the key from the relay or its logs.
 - Getting the contents or paths of protected files from a host.
 - Joining a room, or keeping access after removal, without the host's approval.
-- Running commands, typing into the shared terminal or editing locked lines without permission.
+- Running commands or notebook cells, typing into the shared terminal, controlling debugging, asking the AI or editing locked lines without permission.
+- Getting secret values past masking, for example through the AI, debugging, notebooks or test results.
+- A shared web app opened in the browser reading the CoEdit page, another session or the room key.
 - Bypassing sign-in rules, room restrictions or the audit log on a relay with a policy file.
 - Cross-site scripting or other attacks on the browser client or the relay's pages.
 - Crashing or taking over the relay with crafted messages.

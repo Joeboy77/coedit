@@ -64,7 +64,10 @@ function message(from: string, type: ReceivedMessage['type'], payload: Uint8Arra
   return { type, docId: 'room', from, payload, directed: true } as ReceivedMessage;
 }
 
-function hostRoom(roles: Record<string, Role> = { host: 'host', ama: 'viewer', kofi: 'editor' }) {
+function hostRoom(
+  roles: Record<string, Role> = { host: 'host', ama: 'viewer', kofi: 'editor' },
+  lockedFor: readonly string[] = [],
+) {
   const roomDoc = new Y.Doc();
   const text = new Y.Doc().getText('content');
   text.insert(0, SOURCE);
@@ -85,6 +88,7 @@ function hostRoom(roles: Record<string, Role> = { host: 'host', ama: 'viewer', k
     credit: (fileId, authorId) => {
       credited.push(`${authorId}@${fileId}`);
     },
+    locked: (userId, _fileId, edit) => lockedFor.includes(userId) && edit.offset < 17,
     newId: counter('r'),
     now: () => 1_000,
   });
@@ -152,6 +156,19 @@ describe('HostSuggestions', () => {
     expect(room.text.toJSON()).toBe('const answer = 42;\n');
     expect(room.credited).toEqual(['ama@f1']);
     expect(readSuggestions(room.roomDoc).size).toBe(0);
+  });
+
+  it('does not let a reviewer accept a change inside lines someone else locked', async () => {
+    const room = hostRoom(undefined, ['host']);
+    room.suggestions.setSuggesting('ama', true);
+    room.propose('ama', ['a1', 15, 17, '42']);
+    await settle();
+    expect(await room.suggestions.request({ kind: 'accept', ids: ['a1'] })).toEqual({
+      ok: false,
+      error: 'forbidden',
+    });
+    expect(room.text.toJSON()).toBe(SOURCE);
+    expect(readSuggestions(room.roomDoc).has('a1')).toBe(true);
   });
 
   it('refuses a suggestion whose code changed and suggestions from people not suggesting', async () => {

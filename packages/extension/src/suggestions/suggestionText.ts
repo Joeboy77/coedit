@@ -7,7 +7,7 @@ export function suggestionErrorText(error: SuggestionError): string {
     case 'not_found':
       return 'That suggestion is no longer open.';
     case 'forbidden':
-      return 'Only the host and editors can accept suggestions, and only they or the author can reject one.';
+      return 'Only the host and editors can accept suggestions, and not inside lines someone else locked. Only they or the author can reject one.';
     case 'too_many':
       return 'This session already has as many suggestions as it can hold. Ask the host to accept or reject some first.';
     case 'stale':

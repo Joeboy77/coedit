@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  lockPositions,
   encodeFilePayload,
   GuestAiRoom,
   readCommentThreads,
@@ -146,6 +147,15 @@ describe('AI participant', () => {
         'module.exports = { add, version: 1 };',
         '>>>>>>> REPLACE',
       ].join('\n'),
+      [
+        'Bumped the version.',
+        'FILE: app.js',
+        '<<<<<<< SEARCH',
+        'module.exports = { add, version: 1 };',
+        '=======',
+        'module.exports = { add, version: 9 };',
+        '>>>>>>> REPLACE',
+      ].join('\n'),
     ];
     const state = await session.inviteAi(fakeModel(prompts, replies));
     assert.equal(state.name, 'Fake Model (AI)');
@@ -238,7 +248,24 @@ describe('AI participant', () => {
       false,
     );
 
-    assert.equal(prompts.length, 3);
+    const live = session.texts.at(document.uri)?.text;
+    assert.ok(live);
+    const locked = await session.locks.request({
+      kind: 'add',
+      fileId,
+      ...lockPositions(live, { from: 0, to: live.length }),
+      minutes: 15,
+    });
+    assert.equal(locked.ok, true);
+    await vscode.commands.executeCommand(COMMAND_IDS.aiAsk, 'Bump the version in app.js');
+    await waitFor(
+      () =>
+        session.ai.messages().some(([, item]) => item.text.includes('someone locked those lines')),
+      'the AI to say the lines are locked',
+    );
+    assert.equal(document.getText().includes('version: 9'), false);
+
+    assert.equal(prompts.length, 4);
     for (const prompt of prompts) {
       assert.equal(prompt.includes(SECRET), false);
       assert.equal(prompt.includes('protected_only_value_2718'), false);
@@ -304,6 +331,10 @@ describe('AI participant', () => {
         '<<<<<<< CONTENT',
         'overwrite',
         '>>>>>>> END',
+        'CREATE FILE: ../outside.js',
+        '<<<<<<< CONTENT',
+        'outside',
+        '>>>>>>> END',
       ].join('\n'),
       'Yes, the helper doubles a value.',
     ];
@@ -312,7 +343,7 @@ describe('AI participant', () => {
     assert.equal((await ai.ask({ text: 'Tidy up the files', fileId: null, lines: null })).ok, true);
     await waitFor(() => ai.files().size === 3, 'three file proposals');
     const reply = ai.messages().find(([, item]) => item.kind === 'reply')?.[1];
-    assert.ok(reply?.text.includes('could not propose 2 file changes'));
+    assert.ok(reply?.text.includes('could not propose 3 file changes'));
     assert.equal(existsSync(join(root, 'lib', 'helper.js')), false);
     const byPath = (path: string) =>
       [...ai.files()].find(([, change]) => change.path === path)?.[0] ?? '';

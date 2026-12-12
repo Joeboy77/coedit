@@ -1,4 +1,5 @@
 import {
+  HIDE_ALL,
   MAX_REPORT_BYTES,
   parseJunit,
   summarise,
@@ -238,7 +239,7 @@ export class HostTestReports implements vscode.Disposable {
   }
 
   private async publish(): Promise<void> {
-    const mask = await this.options.readMask().catch(() => (text: string) => text);
+    const mask = await this.options.readMask().catch(() => HIDE_ALL);
     const reports = [...this.reports.values()];
     if (reports.length === 0) {
       this.options.results.publish(null);

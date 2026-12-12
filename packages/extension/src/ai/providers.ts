@@ -47,6 +47,7 @@ export const nodeProviderFetch: ProviderFetch = async (url, request) => {
   const response = await fetch(url, {
     method: request.method,
     headers: request.headers,
+    redirect: 'error',
     ...(request.body === undefined ? {} : { body: request.body }),
     ...(request.signal === undefined ? {} : { signal: request.signal }),
   });

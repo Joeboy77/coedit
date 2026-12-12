@@ -202,7 +202,8 @@ export function describeChange(original: string, insert: string): string {
 
 const suggestionErrors: Readonly<Record<SuggestionError, string>> = {
   not_found: 'That suggestion is no longer open.',
-  forbidden: 'Only the host and editors can accept suggestions.',
+  forbidden:
+    'Only the host and editors can accept suggestions, and not inside lines someone else locked.',
   too_many: 'This session has too many suggestions waiting.',
   stale: 'The code changed since this was suggested, so it can only be rejected.',
   invalid_range: 'That suggestion no longer matches the file.',

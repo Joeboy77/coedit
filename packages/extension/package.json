@@ -2,7 +2,7 @@
   "name": "coedit",
   "displayName": "CoEdit",
   "description": "Real-time collaborative editing for VS Code: share a file, folder or project with a link and edit code together, end-to-end encrypted.",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
   "publisher": "Joeboy",
   "license": "MIT",

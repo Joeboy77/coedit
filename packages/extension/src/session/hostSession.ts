@@ -447,6 +447,7 @@ export class HostSession implements Session {
       credit: (fileId, authorId) => {
         this.creditFile(fileId, authorId);
       },
+      locked: (userId, fileId, edit) => this.locks.lockAgainst(userId, fileId, edit) !== null,
       flush: () => {
         room.connection.registry.flush();
       },
@@ -1278,6 +1279,7 @@ export class HostSession implements Session {
       flush: () => {
         this.room.connection.registry.flush();
       },
+      locked: (aiId, fileId, edit) => this.locks.lockAgainst(aiId, fileId, edit) !== null,
       newToken: () => {
         const source = new vscode.CancellationTokenSource();
         return {
@@ -1330,9 +1332,7 @@ export class HostSession implements Session {
     } catch (error) {
       return error instanceof FileServiceError
         ? `the change was refused (${error.code.replace(/_/g, ' ')})`
-        : error instanceof Error
-          ? error.message
-          : String(error);
+        : 'the host could not change that file';
     }
     const fileId = this.files.fileIdOf(change.kind === 'rename' ? (change.to ?? '') : change.path);
     if (fileId !== null && change.kind === 'create') {

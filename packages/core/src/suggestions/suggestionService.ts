@@ -3,6 +3,7 @@ import type * as Y from 'yjs';
 import { Emitter, type Unsubscribe } from '../emitter.js';
 import { decodeFilePayload, encodeFilePayload } from '../files/fileMessages.js';
 import type { OffsetRange } from '../locks/lockRoom.js';
+import type { EditSpan } from '../locks/lockRoom.js';
 import { AcceptedSuggestion } from '../origins.js';
 import { toAbsoluteIndex } from '../presence/positions.js';
 import type { ReceivedMessage, RoomClient } from '../roomClient.js';
@@ -187,6 +188,7 @@ export interface HostSuggestionOptions extends SuggestionOptions {
   readonly load: (fileId: string) => Promise<Y.Text | null>;
   readonly setRole: (userId: string, role: GuestRole) => void;
   readonly credit: (fileId: string, authorId: string) => void;
+  readonly locked?: (userId: string, fileId: string, edit: EditSpan) => boolean;
   readonly flush?: () => void;
 }
 
@@ -427,6 +429,14 @@ export class HostSuggestions extends RoomSuggestions {
       }
       if (text.toJSON().slice(range.from, range.to) !== suggestion.original) {
         error ??= 'stale';
+        continue;
+      }
+      const edit = {
+        offset: range.from,
+        deleteLength: range.to - range.from,
+      };
+      if (this.host.locked?.(actor.userId, suggestion.fileId, edit) === true) {
+        error ??= 'forbidden';
         continue;
       }
       this.current.delete(id);
